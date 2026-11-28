@@ -1,4 +1,4 @@
-# Relatorios IoT
+# Nexus Industrial
 
 App web pra consultar dados historicos, calcular **OEE de injetoras** e fazer **analise com IA** das plataformas
 **Ubidots Industrial** e **JKControl (NEXUS CORE)**.

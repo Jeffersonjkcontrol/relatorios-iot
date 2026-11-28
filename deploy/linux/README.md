@@ -1,6 +1,6 @@
 # Deploy em Mini PC com Ubuntu 24.04 LTS
 
-Guia passo-a-passo pra preparar um mini PC industrial com o Relatorios IoT
+Guia passo-a-passo pra preparar um mini PC industrial com o Nexus Industrial
 rodando 24/7 na rede da fabrica.
 
 ## 1. Preparar o mini PC
@@ -56,7 +56,7 @@ Aplicar:
 sudo netplan apply
 ```
 
-## 3. Instalar o Relatorios IoT (1 comando)
+## 3. Instalar o Nexus Industrial (1 comando)
 
 ### Opcao A: via curl (recomendado)
 ```bash

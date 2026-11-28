@@ -1,5 +1,5 @@
 # ========================================================================
-# Multi-stage build do app Relatorios IoT
+# Multi-stage build do app Nexus Industrial
 # Imagem final ~200MB, sem build tools, sem cache de pip
 # ========================================================================
 
@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir --target=/install -r requirements.txt
 FROM python:3.12-slim
 
 # Metadata
-LABEL org.opencontainers.image.title="Relatorios IoT" \
+LABEL org.opencontainers.image.title="Nexus Industrial" \
       org.opencontainers.image.description="App de relatorios, OEE e IA para plataformas Ubidots / NEXUS CORE" \
       org.opencontainers.image.vendor="JKControl" \
       org.opencontainers.image.licenses="Proprietary"

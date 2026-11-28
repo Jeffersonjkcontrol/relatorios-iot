@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ================================================================
-# Instalador do Relatorios IoT para Ubuntu 22.04 / 24.04 LTS
+# Instalador do Nexus Industrial para Ubuntu 22.04 / 24.04 LTS
 # Mini PC industrial - operacao 24/7
 #
 # O QUE FAZ:
@@ -156,7 +156,7 @@ fi
 log "Instalando systemd service (autostart no boot)"
 cat > /etc/systemd/system/${APP_NAME}.service <<UNIT
 [Unit]
-Description=Relatorios IoT (Docker Compose)
+Description=Nexus Industrial (Docker Compose)
 Requires=docker.service
 After=docker.service network-online.target
 
@@ -194,7 +194,7 @@ chmod +x /usr/local/bin/${APP_NAME}-backup
 
 cat > /etc/systemd/system/${APP_NAME}-backup.service <<'UNIT'
 [Unit]
-Description=Backup do volume Relatorios IoT
+Description=Backup do volume Nexus Industrial
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/relatorios-iot-backup

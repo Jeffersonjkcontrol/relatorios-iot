@@ -182,7 +182,7 @@ def _decor(canvas, doc):
     # rodapé
     canvas.setFont("Helvetica", 7.6)
     canvas.setFillColor(SUBTLE)
-    canvas.drawString(MARGIN, 11 * mm, "Relatórios IoT  ·  JKControl")
+    canvas.drawString(MARGIN, 11 * mm, "Nexus Industrial  ·  JKControl")
     canvas.drawRightString(PAGE_W - MARGIN, 11 * mm, f"{doc.page}")
     canvas.setStrokeColor(LINE)
     canvas.setLineWidth(0.4)
@@ -195,7 +195,7 @@ def build(dest: Path):
         str(dest), pagesize=A4,
         leftMargin=MARGIN, rightMargin=MARGIN,
         topMargin=MARGIN, bottomMargin=20 * mm,
-        title="Relatórios IoT — Apresentação",
+        title="Nexus Industrial — Apresentação",
         author="JKControl", subject="Sistema de monitoramento e análise de produção",
     )
     frame = Frame(MARGIN, 20 * mm, CONTENT_W, PAGE_H - MARGIN - 20 * mm, id="main")
@@ -220,7 +220,7 @@ def build(dest: Path):
                               ("LEFTPADDING", (0, 0), (-1, -1), 0),
                               ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
     st += [wrap, Spacer(1, 9 * mm)]
-    st.append(Paragraph("Relatórios IoT", S["h1"]))
+    st.append(Paragraph("Nexus Industrial", S["h1"]))
     st.append(Spacer(1, 2 * mm))
     st.append(Paragraph("Sua fábrica na palma da mão", S["sub"]))
     st.append(Spacer(1, 5 * mm))

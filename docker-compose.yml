@@ -1,4 +1,4 @@
-# docker-compose.yml - Relatorios IoT
+# docker-compose.yml - Nexus Industrial
 #
 # Uso:
 #   docker compose up -d        # sobe em background

@@ -1,4 +1,4 @@
-# 📊 Relatórios IoT — Sua fábrica na palma da mão
+# 📊 Nexus Industrial — Sua fábrica na palma da mão
 
 **Sistema de monitoramento e análise de produção para máquinas injetoras**
 

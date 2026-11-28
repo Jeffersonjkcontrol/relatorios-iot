@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Desinstalador completo do Relatorios IoT
+# Desinstalador completo do Nexus Industrial
 set -e
 APP_DIR="/opt/relatorios-iot"
 APP_NAME="relatorios-iot"

@@ -1,4 +1,4 @@
-# 📊 Relatórios IoT — Documentação Completa
+# 📊 Nexus Industrial — Documentação Completa
 
 Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat com IA sobre dados de máquinas injetoras conectadas às plataformas **Ubidots Industrial** e **JKControl (NEXUS CORE)**.
 

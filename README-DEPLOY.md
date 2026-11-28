@@ -1,4 +1,4 @@
-# Deploy do Relatorios IoT (Docker)
+# Deploy do Nexus Industrial (Docker)
 
 App de relatorios, OEE e IA para plataformas Ubidots Industrial / NEXUS CORE (jkcontrol.online).
 Roda em qualquer servidor com Docker. Recomendado: servidor local da fabrica acessivel na LAN.
