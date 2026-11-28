@@ -20,7 +20,22 @@
   </div>
   <div class="stats-grid">
     <div class="stat"><span class="lbl">Código da instalação</span><span class="val"><code id="inst-id">{{ instalacao }}</code>
-      <button type="button" class="btn-secondary" style="padding:2px 8px; margin-left:6px;" onclick="navigator.clipboard.writeText('{{ instalacao }}'); this.textContent='Copiado';">Copiar</button></span></div>
+      <button type="button" class="btn-secondary" style="padding:2px 8px; margin-left:6px;" onclick="copiarCodigo(this, '{{ instalacao }}')">Copiar</button></span></div>
+    <script>
+    // navigator.clipboard só existe em HTTPS/localhost; pelo NetBird ou IP (http://) usa a cópia antiga
+    async function copiarCodigo(botao, texto) {
+      let ok = false;
+      try { await navigator.clipboard.writeText(texto); ok = true; } catch (e) {
+        const t = document.createElement('textarea');
+        t.value = texto; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+        document.body.appendChild(t); t.select();
+        try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+        t.remove();
+      }
+      if (ok) { botao.textContent = 'Copiado'; setTimeout(() => botao.textContent = 'Copiar', 2000); }
+      else window.prompt('Copie o código da instalação:', texto);
+    }
+    </script>
     {% if lic.cliente %}<div class="stat"><span class="lbl">Cliente</span><span class="val">{{ lic.cliente }}</span></div>{% endif %}
     {% if lic.libera or lic.situacao == 'vencida' %}
     <div class="stat"><span class="lbl">Validade</span><span class="val">{% if lic.validade %}{{ lic.validade[8:10] }}/{{ lic.validade[5:7] }}/{{ lic.validade[:4] }}{% else %}sem vencimento{% endif %}</span></div>
