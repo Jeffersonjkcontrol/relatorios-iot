@@ -43,7 +43,9 @@ CATALOGO: tuple[Modulo, ...] = (
     Modulo("pcp", "PCP / Programação", "Sequência de OPs por máquina (arrastar e soltar), Gantt que respeita "
            "os turnos e a troca de molde, carga das máquinas e atraso previsto contra o prazo.", "mes",
            disponivel=True, menu=(("PCP", "/pcp"),), perms=("op_planejar",)),
-    Modulo("mao_obra", "Produção por operador", "Produção, refugo e habilitação por operador e máquina.", "mes"),
+    Modulo("mao_obra", "Produção por operador", "Quem esteve em cada máquina (cartão RFID), com peças, refugo, "
+           "paradas e desempenho por operador, máquina e dia; habilitação do operador por máquina com alerta. "
+           "Só produção: não é ponto nem folha.", "mes", disponivel=True, perms=("operadores",)),
     Modulo("processo", "Processo e receitas", "Parâmetros-padrão por produto e molde, alerta fora da faixa.", "mes"),
     Modulo("energia", "Energia", "kWh por máquina, por peça e por OP (requer medidor).", "mes"),
     # ---- Gestão fabril

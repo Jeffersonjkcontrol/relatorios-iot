@@ -363,7 +363,31 @@ carga, não nota fiscal — a nota sai no emissor da empresa e aqui só se anota
 
 Permissão *Expedição* (o supervisor tem por padrão).
 
-## 6h. Gravar cartões RFID
+## 6h. Produção por operador (módulo Produção por operador)
+
+Aba **Operadores** da Fábrica. Usa o cartão RFID que o operador bate na leitora
+da máquina (sinal `funcionario`, que a Nitron já publica). Só produção: não é
+ponto, jornada nem folha — o tempo é tempo de máquina.
+
+- **Período no posto**: cada batida vale naquela máquina até a próxima batida nela
+  (troca de operador), o fim do turno em que caiu (batida até 1 h antes do turno
+  conta para ele) ou 12 h, o que vier primeiro. A mesma pessoa batendo de novo só
+  emenda o período; batida em outra máquina não encerra (um operador pode cuidar
+  de várias).
+- **Por operador**: máquinas, tempo no posto, tempo parado, peças, refugo, peças/h
+  e **desempenho** = tempo-padrão das peças (peças ÷ cavidades × ciclo padrão, como
+  no OEE) ÷ (tempo no posto − paradas). Asterisco = parte das peças sem ciclo padrão.
+  *Detalhes* abre a quebra por máquina, por dia e cada período (com as OPs). CSV.
+- **Peças sem operador**: o que a máquina contou sem nenhum cartão válido — mostra
+  quanto falta para o hábito de bater o cartão pegar.
+- **Habilitação**: em quais máquinas (ou todas) cada operador está treinado, com
+  validade opcional. Com pelo menos uma cadastrada, operador numa máquina fora da
+  lista aparece em *Agora nas máquinas*, no detalhe e como alerta na Visão geral;
+  habilitação vencida ou a vencer em 30 dias também avisa. Nunca bloqueia a produção.
+
+Permissão *Produção por operador* (o supervisor tem por padrão; o operador não).
+
+## 6i. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
 **ACR122U** plugado num PC da mesma rede do app.
@@ -457,6 +481,7 @@ Documentação interativa em `/docs` (com login).
 | GET | `/api/v1/romaneios?filtro=expedidos\|abertos\|todos`, `/api/v1/romaneios/{numero}` | romaneios com itens, volumes, peso e lotes |
 | POST | `/api/v1/romaneios/{numero}/documento` | `{documento}` — o emissor devolve o nº da nota emitida |
 | GET | `/api/v1/rastrear/{codigo}` | de um lote (MP ou produção) ou OP até os clientes que receberam |
+| GET | `/api/v1/operadores?periodo=hoje\|ontem\|7d\|30d&maquina_id=` | produção por operador: tempo no posto, peças, refugo, desempenho, por máquina e por dia (módulo Produção por operador) |
 
 As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas aceitam
 um objeto ou uma lista e devolvem o resultado item a item.

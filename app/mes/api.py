@@ -9,7 +9,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
-from app.mes import cadastros, compras, custos, estoque, expedicao, ficha, integracao, mrp, ordens, parceiros, pedidos, \
+from app.mes import cadastros, compras, custos, estoque, expedicao, ficha, integracao, mrp, operadores, ordens, \
+    parceiros, pedidos, \
     producao, rastreabilidade, tempo
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor
@@ -355,3 +356,15 @@ def rastrear(codigo: str, info: dict = Depends(chave)):
         return expedicao.rastrear(codigo)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/operadores", summary="Produção por operador no período (peças, refugo, tempo no posto, desempenho)")
+def producao_por_operador(periodo: str = "hoje", inicio: str = "", fim: str = "", maquina_id: int | None = None,
+                          info: dict = Depends(chave)):
+    _exigir("mao_obra")
+    try:
+        p = producao.resolver_periodo(periodo, inicio, fim)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    rel = operadores.relatorio(p["ini_ms"], p["fim_ms"], maquina_id)
+    return {"periodo": p, "geral": rel["geral"], "operadores": rel["operadores"]}

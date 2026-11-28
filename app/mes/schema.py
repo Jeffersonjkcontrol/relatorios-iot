@@ -673,4 +673,20 @@ CREATE INDEX ix_romaneio_lotes_codigo ON romaneio_lotes (lote_codigo);
 ALTER TABLE pedido_entregas ADD COLUMN romaneio_id INTEGER REFERENCES romaneios(id) ON DELETE SET NULL;
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10]
+# V11 — Produção por operador: em que máquinas cada operador está habilitado
+# (treinado/autorizado). Só produção — nada de ponto, jornada ou folha.
+V11 = """
+CREATE TABLE operador_habilitacoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    funcionario_codigo TEXT NOT NULL,          -- código do cartão (legenda 'funcionario')
+    maquina_id INTEGER REFERENCES maquinas(id) ON DELETE CASCADE,   -- NULL = todas as máquinas
+    valida_ate TEXT,                           -- YYYY-MM-DD; NULL = sem vencimento
+    observacao TEXT NOT NULL DEFAULT '',
+    criado_por TEXT NOT NULL DEFAULT '',
+    criado_ms INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX ux_operador_hab ON operador_habilitacoes (funcionario_codigo, COALESCE(maquina_id, 0));
+CREATE INDEX ix_sinais_maq_papel ON sinais (maquina_id, variavel, ts_ms);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11]

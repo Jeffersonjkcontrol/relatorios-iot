@@ -37,6 +37,7 @@ CAMPOS = (
     "lote_codigo", "contado", "minimo", "estoque_minimo", "fornecedor", "molde_codigo", "peso_galho_g", "uf",
     "cidade", "data_entrega", "data_pedido", "ordem_ids", "data_prevista", "preco_unitario", "prazo_compra_dias",
     "lote_compra", "custo_hora_padrao", "placa", "motorista", "transportadora", "sim", "automatico",
+    "funcionario_codigo", "maquinas", "valida_ate",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -104,6 +105,8 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/api/mes/romaneios/(?P<id>\d+)/reabrir", "Reabriu romaneio"),
     ("DELETE", r"/api/mes/romaneios/(?P<id>\d+)", "Excluiu romaneio"),
     ("POST", r"/api/mes/romaneios", "Salvou romaneio"),
+    ("POST", r"/api/mes/operadores/habilitacoes", "Salvou habilitação de operador"),
+    ("DELETE", r"/api/mes/operadores/habilitacoes/(?P<id>\d+)", "Excluiu habilitação de operador"),
     ("POST", r"/api/mes/clientes", "Salvou cliente"),
     ("DELETE", r"/api/mes/clientes/(?P<id>\d+)", "Excluiu cliente"),
     ("POST", r"/api/mes/fornecedores", "Salvou fornecedor"),

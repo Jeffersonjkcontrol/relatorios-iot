@@ -3,6 +3,9 @@
 
 {% block content %}
 {% set mod_qualidade = (modulos.modulos|selectattr('id', 'equalto', 'qualidade')|first).estado %}
+{% set m_op = (modulos.modulos|selectattr('id', 'equalto', 'mao_obra')|first).estado %}
+{% set ver_op = m_op != 'desligado' and pode.operadores %}
+{% import '_mes_operadores.html' as operadores_ui %}
 <div class="mes-wide"></div>
 <div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
   <div style="flex:1; min-width:260px;">
@@ -29,6 +32,7 @@
   <button class="tab" data-aba="oee">OEE</button>
   <button class="tab" data-aba="ordens">Ordens</button>
   <button class="tab" data-aba="rastreabilidade">Rastreabilidade</button>
+  {% if ver_op %}<button class="tab" data-aba="operadores">Operadores</button>{% endif %}
   <button class="tab" data-aba="saude">Saúde da contagem</button>
   <a class="tab" href="/mes/tv" target="_blank" style="margin-left:auto; text-decoration:none; display:inline-flex; align-items:center;">Abrir tela de TV ↗</a>
 </div>
@@ -37,6 +41,7 @@
   <div class="card warnings" id="alerta-preventiva" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-inspecao" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-estoque" hidden style="margin-top:0;"></div>
+  <div class="card warnings" id="alerta-operador" hidden style="margin-top:0;"></div>
   <div class="stats-grid" id="kpis"></div>
   <div class="card" style="padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
     <span class="hint">Mostrar:</span>
@@ -209,6 +214,8 @@
   </form>
 </dialog>
 
+{% if ver_op %}{{ operadores_ui.secao(m_op == 'ativo') }}{% endif %}
+
 <dialog id="dlg-mp" class="dlg">
   <form method="dialog" id="form-mp">
     <h2 class="card-titulo">Matéria-prima da OP <span id="mp-num"></span></h2>
@@ -233,6 +240,11 @@
 {% endblock %}
 
 {% block scripts %}
+{# as variáveis do topo do template não chegam a este bloco: recalcula aqui #}
+{% set mod_qualidade = (modulos.modulos|selectattr('id', 'equalto', 'qualidade')|first).estado %}
+{% set m_op = (modulos.modulos|selectattr('id', 'equalto', 'mao_obra')|first).estado %}
+{% set ver_op = m_op != 'desligado' and pode.operadores %}
+{% import '_mes_operadores.html' as operadores_ui %}
 <script>
 const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 'false' }};
 const PODE = {{ pode | tojson }};
@@ -289,6 +301,7 @@ async function geral() {
   alertasPreventiva();
   alertasInspecao();
   alertasEstoque();
+  if (typeof alertasOperador === 'function') alertasOperador();
 }
 async function alertasEstoque() {
   if (!ESTOQUE_VISIVEL) return;
@@ -656,6 +669,7 @@ $('r-busca').onkeydown = ev => { if (ev.key === 'Enter') lotes(); };
 
 /* ---------------- ciclo de atualização ---------------- */
 const ABAS = {geral, producao, paradas, oee, ordens: ordensAba, rastreabilidade: lotes, saude};
+{% if ver_op %}{{ operadores_ui.script(m_op == 'ativo') }}{% endif %}
 async function carregar() {
   try { await ABAS[aba](); } catch (e) { $('mes-aviso').innerHTML = `<div class="card warnings">${esc(e.message)}</div>`; }
 }

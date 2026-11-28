@@ -54,6 +54,7 @@ python_runtime\python.exe tools\licenca\gerar_licenca.py ver licenca_JK-ABCD-EFG
 - Gestão fabril completa: `--modulos cadastros_mestres,ficha_tecnica,estoque,pedidos,pcp,mrp_compras,custos,expedicao`.
 - `mrp_compras` exige `estoque` (usa os pedidos e o PCP se estiverem na licença); `custos` exige `ficha_tecnica`; `expedicao` exige `estoque` e `pedidos`.
 - `pedidos` exige `cadastros_mestres`; `pcp` não depende de nenhum (usa as OPs, turnos e ciclos do MES).
+- `mao_obra` (Produção por operador) não depende de nenhum: usa o cartão do operador que a máquina já publica.
 - Módulo "em breve" pode ir na licença: liga sozinho quando sair numa atualização.
 - Dependências são conferidas na emissão (ex.: `estoque` exige `ficha_tecnica`).
 

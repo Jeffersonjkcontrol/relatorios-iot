@@ -1,0 +1,176 @@
+{# Aba Operadores da Fábrica (módulo Produção por operador). Importado por mes.html:
+   secao(escrita) vai no conteúdo; script(escrita) vai DENTRO do script da página, logo depois de ABAS. #}
+
+{% macro secao(escrita) %}
+<section class="aba hidden" id="aba-operadores">
+  <div class="card warnings" id="op-alertas" hidden style="margin-top:0;"></div>
+  <div class="stats-grid" id="op-kpis"></div>
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+      <h2 class="card-titulo" style="margin:0; flex:1;">Produção por operador</h2>
+      <a class="btn-secondary" id="op-csv" href="#" style="text-decoration:none;">Baixar CSV</a>
+    </div>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Operador</th><th class="num">Máquinas</th><th class="num">No posto</th><th class="num">Parado</th>
+      <th class="num">Peças</th><th class="num">Refugo</th><th class="num">Peças/h</th><th class="num">Desempenho</th><th></th>
+    </tr></thead><tbody id="op-tabela"></tbody></table></div>
+    <p class="hint">Quem estava na máquina sai do cartão do operador: cada batida vale até a próxima batida na mesma máquina ou o fim do turno.
+      Desempenho = tempo-padrão das peças (ciclo padrão ÷ cavidades) ÷ tempo no posto sem as paradas. Só produção — não é ponto nem jornada.</p>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Agora nas máquinas</h2>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th>Operador</th><th>Desde</th><th>Habilitação</th>
+    </tr></thead><tbody id="op-agora"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Habilitação por máquina</h2>
+    <p class="hint">Em quais máquinas cada operador está treinado. Com pelo menos uma habilitação cadastrada, operador fora da lista vira alerta (a produção nunca é bloqueada).</p>
+    {% if escrita %}
+    <form id="form-hab" style="display:grid; gap:var(--space-3); margin-bottom:var(--space-4);">
+      <div class="grid">
+        <label>Operador<select name="funcionario_codigo" required></select></label>
+        <label>Válida até <span class="hint">(opcional)</span><input name="valida_ate" type="date"></label>
+        <label>Observação<input name="observacao" maxlength="300" placeholder="ex.: treinamento 10/11"></label>
+      </div>
+      <fieldset style="border:1px solid var(--border); border-radius:var(--radius); padding:var(--space-2) var(--space-3);">
+        <legend class="hint">Máquinas</legend>
+        <label style="flex-direction:row; align-items:center; gap:6px; font-weight:600;"><input type="checkbox" id="hab-todas" style="height:auto;"> Todas as máquinas</label>
+        <div id="hab-maquinas" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:4px 12px; max-height:180px; overflow:auto; margin-top:6px;"></div>
+      </fieldset>
+      <p class="error" id="hab-erro"></p>
+      <div><button type="submit" class="btn-primary">Salvar habilitação</button></div>
+    </form>
+    {% endif %}
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Operador</th><th>Máquina</th><th>Válida até</th><th>Observação</th><th></th>
+    </tr></thead><tbody id="op-habs"></tbody></table></div>
+  </div>
+</section>
+
+<dialog id="dlg-operador" class="dlg" style="max-width:960px;">
+  <div>
+    <h2 class="card-titulo" id="dop-titulo"></h2>
+    <div class="stats-grid" id="dop-kpis"></div>
+    <h3 class="sub">Por máquina</h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th class="num">No posto</th><th class="num">Parado</th><th class="num">Peças</th><th class="num">Refugo</th><th class="num">Peças/h</th><th class="num">Desempenho</th>
+    </tr></thead><tbody id="dop-maq"></tbody></table></div>
+    <h3 class="sub" style="margin-top:var(--space-4);">Por dia</h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Dia</th><th class="num">No posto</th><th class="num">Peças</th><th class="num">Refugo</th><th class="num">Peças/h</th><th class="num">Desempenho</th>
+    </tr></thead><tbody id="dop-dia"></tbody></table></div>
+    <h3 class="sub" style="margin-top:var(--space-4);">Períodos no posto</h3>
+    <div class="table-wrap" style="max-height:320px; overflow:auto;"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th>Início</th><th>Fim</th><th class="num">Peças</th><th class="num">Refugo</th><th class="num">Paradas</th><th>OP</th><th class="num">Desempenho</th>
+    </tr></thead><tbody id="dop-periodos"></tbody></table></div>
+    <div class="actions"><button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+  </div>
+</dialog>
+{% endmacro %}
+
+{% macro script(escrita) %}
+/* ---------------- operadores (módulo Produção por operador) ---------------- */
+const OP_ESCRITA = {{ 'true' if escrita else 'false' }};
+let OP_REL = null, OP_MAQS_OK = false;
+const fmtDec = (v, casas) => v == null ? '—' : Number(v).toFixed(casas).replace('.', ',');
+const chipHab = h => h == null ? '<span class="hint">—</span>' : (h ? '<span class="chip chip-ok">habilitado</span>' : '<span class="chip chip-critico">sem habilitação</span>');
+const desemp = (v, parcial) => v == null ? '—' : pct(v) + (parcial ? ' <span class="hint" title="parte das peças sem ciclo padrão cadastrado">*</span>' : '');
+const nomeOp = o => o.nome ? `<strong>${esc(o.nome)}</strong> <span class="hint">${esc(o.codigo)}</span>` : `<strong>${esc(o.codigo)}</strong> <span class="chip">sem nome na legenda</span>`;
+
+async function operadoresAba() {
+  const [r, ag, hb] = await Promise.all([jget('/api/mes/operadores?' + q()), jget('/api/mes/operadores/agora'),
+                                         jget('/api/mes/operadores/habilitacoes')]);
+  OP_REL = r;
+  const g = r.geral;
+  $('mes-sub').textContent = r.periodo.rotulo + ' · produção por operador';
+  $('op-csv').href = '/api/mes/operadores.csv?' + q();
+  $('op-kpis').innerHTML = stat('Operadores identificados', g.operadores) + stat('Horas no posto', fmtDec(g.posto_s / 3600, 1)) +
+    stat('Peças com operador', num(g.pecas)) +
+    stat('Peças sem operador', num(g.pecas_sem_operador) + (g.cobertura_pct == null ? '' : ` <span class="hint">(${fmtDec(100 - g.cobertura_pct, 1)}%)</span>`)) +
+    stat('Refugo', g.refugo_pct == null ? '—' : fmtDec(g.refugo_pct, 2) + '%') + stat('Desempenho', desemp(g.desempenho, g.desempenho_parcial));
+  $('op-tabela').innerHTML = r.operadores.length ? r.operadores.map((o, i) => `<tr>
+      <td>${nomeOp(o)}${o.sem_habilitacao ? ' <span class="chip chip-critico" title="períodos em máquina sem habilitação">' + o.sem_habilitacao + ' sem habilitação</span>' : ''}</td>
+      <td class="num">${o.maquinas}</td><td class="num">${dur(o.posto_s)}</td><td class="num">${dur(o.parado_s)}</td>
+      <td class="num">${num(o.pecas)}</td><td class="num">${num(o.refugo)}${o.refugo_pct ? ` <span class="hint">${fmtDec(o.refugo_pct, 1)}%</span>` : ''}</td>
+      <td class="num">${o.pecas_hora == null ? '—' : num(Math.round(o.pecas_hora))}</td><td class="num">${desemp(o.desempenho, o.desempenho_parcial)}</td>
+      <td><button type="button" class="btn-secondary" style="padding:2px 10px;" data-op="${i}">detalhes</button></td></tr>`).join('')
+    : '<tr><td colspan="9" class="hint">Nenhuma batida de cartão de operador no período. O operador bate o cartão na leitora da máquina ao assumir o posto.</td></tr>';
+  $('op-tabela').querySelectorAll('[data-op]').forEach(b => b.onclick = () => abrirOperador(OP_REL.operadores[+b.dataset.op]));
+
+  $('op-agora').innerHTML = ag.postos.length ? ag.postos.map(p => `<tr><td>${esc(p.maquina)}</td>
+      <td>${p.cadastrado ? esc(p.operador) : esc(p.codigo) + ' <span class="chip">sem nome</span>'}</td><td>${hora(p.desde_ms)}</td>
+      <td>${chipHab(p.habilitado)}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="hint">Nenhum operador identificado nas máquinas agora.</td></tr>';
+  const al = [];
+  if (ag.alertas.length) al.push(`<strong>Operador sem habilitação:</strong> ${ag.alertas.map(a => `${esc(a.operador)} na ${esc(a.maquina)}`).join(', ')}.`);
+  const venc = ag.habilitacoes_vencendo;
+  if (venc.length) al.push(`<strong>Habilitação vencida ou vencendo:</strong> ${venc.slice(0, 6).map(h => `${esc(h.funcionario || h.funcionario_codigo)} (${h.maquina_nome ? esc(h.maquina_nome) : 'todas'}, ${dataBr(h.valida_ate)})`).join(', ')}${venc.length > 6 ? ` e mais ${venc.length - 6}` : ''}.`);
+  $('op-alertas').hidden = !al.length;
+  $('op-alertas').innerHTML = al.join('<br>');
+
+  $('op-habs').innerHTML = hb.length ? hb.map(h => `<tr><td>${h.funcionario ? esc(h.funcionario) + ' <span class="hint">' + esc(h.funcionario_codigo) + '</span>' : esc(h.funcionario_codigo)}</td>
+      <td>${h.maquina_nome ? esc(h.maquina_nome) : '<em>todas as máquinas</em>'}</td>
+      <td>${h.valida_ate ? dataBr(h.valida_ate) : 'sem vencimento'} ${h.situacao === 'vencida' ? '<span class="chip chip-critico">vencida</span>' : h.situacao === 'vencendo' ? '<span class="chip chip-alerta">vence em ' + h.dias + ' dia(s)</span>' : ''}</td>
+      <td>${esc(h.observacao)}</td>
+      <td>${OP_ESCRITA ? `<button type="button" class="btn-secondary" style="padding:2px 10px;" data-hab="${h.id}">excluir</button>` : ''}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="hint">Nenhuma habilitação cadastrada — a checagem está desligada.</td></tr>';
+  $('op-habs').querySelectorAll('[data-hab]').forEach(b => b.onclick = async () => {
+    if (!confirm('Excluir esta habilitação?')) return;
+    const resp = await fetch('/api/mes/operadores/habilitacoes/' + b.dataset.hab, {method: 'DELETE'});
+    if (!resp.ok) { alert((await resp.json().catch(() => ({}))).detail || 'Falha ao excluir.'); return; }
+    operadoresAba();
+  });
+  if (OP_ESCRITA && !OP_MAQS_OK) prepararFormHab();
+}
+function dataBr(d) { return d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—'; }
+
+async function prepararFormHab() {
+  const [leg, ms] = await Promise.all([jget('/api/mes/legenda?tipo=funcionario'), jget('/api/mes/maquinas')]);
+  const f = $('form-hab');
+  const opcoes = leg.cadastrados.filter(c => c.ativo).map(c => `<option value="${esc(c.codigo)}">${esc(c.nome)} (${esc(c.codigo)})</option>`)
+    .concat(leg.sem_nome.map(v => `<option value="${esc(v.codigo)}">${esc(v.codigo)} — sem nome</option>`));
+  f.funcionario_codigo.innerHTML = '<option value="">Escolha…</option>' + opcoes.join('');
+  $('hab-maquinas').innerHTML = ms.map(m => `<label style="flex-direction:row; align-items:center; gap:6px; font-weight:400;"><input type="checkbox" value="${m.id}" style="height:auto;"> ${esc(m.nome)}</label>`).join('');
+  $('hab-todas').onchange = () => $('hab-maquinas').querySelectorAll('input').forEach(i => { i.disabled = $('hab-todas').checked; });
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    $('hab-erro').textContent = '';
+    const maqs = $('hab-todas').checked ? [null] : [...$('hab-maquinas').querySelectorAll('input:checked')].map(i => +i.value);
+    if (!maqs.length) { $('hab-erro').textContent = 'Marque ao menos uma máquina (ou todas).'; return; }
+    try {
+      await post('/api/mes/operadores/habilitacoes', {funcionario_codigo: f.funcionario_codigo.value, maquinas: maqs,
+        valida_ate: f.valida_ate.value, observacao: f.observacao.value});
+      f.reset(); $('hab-todas').onchange();
+      operadoresAba();
+    } catch (e) { $('hab-erro').textContent = e.message; }
+  };
+  OP_MAQS_OK = true;
+}
+
+function abrirOperador(o) {
+  $('dop-titulo').innerHTML = (o.nome ? esc(o.nome) + ' <span class="hint">' + esc(o.codigo) + '</span>' : 'Cartão ' + esc(o.codigo)) + ' · ' + esc(OP_REL.periodo.rotulo);
+  $('dop-kpis').innerHTML = stat('No posto', dur(o.posto_s)) + stat('Parado', dur(o.parado_s)) + stat('Peças', num(o.pecas)) +
+    stat('Boas', num(o.boas)) + stat('Refugo', o.refugo_pct == null ? '—' : fmtDec(o.refugo_pct, 2) + '%') + stat('Desempenho', desemp(o.desempenho, o.desempenho_parcial));
+  const linha = (rot, x, comParado) => `<tr><td>${rot}</td><td class="num">${dur(x.posto_s)}</td>${comParado ? `<td class="num">${dur(x.parado_s)}</td>` : ''}
+    <td class="num">${num(x.pecas)}</td><td class="num">${num(x.refugo)}</td><td class="num">${x.pecas_hora == null ? '—' : num(Math.round(x.pecas_hora))}</td>
+    <td class="num">${desemp(x.desempenho, x.desempenho_parcial)}</td></tr>`;
+  $('dop-maq').innerHTML = o.por_maquina.map(x => linha(esc(x.maquina) + (x.sem_habilitacao ? ' <span class="chip chip-critico">sem habilitação</span>' : ''), x, true)).join('');
+  $('dop-dia').innerHTML = o.por_dia.map(x => linha(dataBr(x.dia), x, false)).join('');
+  $('dop-periodos').innerHTML = OP_REL.periodos.filter(p => p.codigo === o.codigo).map(p => `<tr><td>${esc(p.maquina)}${p.habilitado === false ? ' <span class="chip chip-critico">sem habilitação</span>' : ''}</td>
+    <td>${hora(p.inicio)}</td><td>${p.aberto ? '<span class="chip chip-ok">no posto</span>' : hora(p.fim)}</td>
+    <td class="num">${num(p.pecas)}</td><td class="num">${num(p.refugo)}</td><td class="num">${p.paradas ? p.paradas + ' · ' + dur(p.parado_s) : '—'}</td>
+    <td>${esc((p.ordens || []).join(', '))}</td><td class="num">${pct(p.desempenho)}</td></tr>`).join('');
+  $('dlg-operador').showModal();
+}
+
+async function alertasOperador() {
+  const ag = await jget('/api/mes/operadores/agora').catch(() => null);
+  const el = $('alerta-operador');
+  if (!el || !ag) return;
+  el.hidden = !ag.alertas.length;
+  if (ag.alertas.length) el.innerHTML = `<strong>Operador sem habilitação:</strong> ${ag.alertas.map(a => `${esc(a.operador)} na ${esc(a.maquina)}`).join(', ')}.
+    <a href="#operadores" onclick="mostrar('operadores'); return false;">Ver operadores</a>`;
+}
+ABAS.operadores = operadoresAba;
+{% endmacro %}
