@@ -38,6 +38,45 @@ A chave privada fica em `C:\Users\JKControl\.jkcontrol\licenca_privada.pem`,
 **fora do repositório**. Guarde uma cópia em local seguro: sem ela não dá para
 emitir licenças novas, e trocar a chave invalida todas as licenças já emitidas.
 
+### Jeito fácil: assistente com modelos
+
+Dois cliques em **`tools\licenca\Nova licença.bat`** e responda:
+
+1. **Código da instalação** — o cliente copia em *Admin → Licença e módulos* (pode
+   colar com ou sem traços).
+2. **Cliente**.
+3. **Modelo** — e, em cima dele, marque/desmarque módulos pelo número. O que um
+   módulo exige entra sozinho (ex.: Expedição puxa Estoque e Pedidos).
+4. **Máquinas** (número ou `sem`) e **validade** (`DD/MM/AAAA`, `+12m`, `+30d` ou
+   `sem`). Enter = o que o modelo diz.
+
+| Modelo | Módulos | Máquinas / validade |
+|---|---|---|
+| Completo (sem ERP) | todos os prontos (os que saírem depois entram ao reemitir) | sem limite |
+| Completo integrado ao ERP | todos; cadastros, ficha, estoque, pedidos, compras e expedição em modo integrado | sem limite |
+| MES avançado | moldes, qualidade, manutenção, PCP, produção por operador | sem limite |
+| Gestão fabril | cadastros, ficha técnica, estoque, pedidos, MRP/compras, custos, expedição | sem limite |
+| Entrada (só Moldes) | moldes | sem limite |
+| Teste de 30 dias | todos | 3 máquinas, 30 dias |
+
+A licença vai para **Área de Trabalho → Licenças JKControl** com o nome
+`Cliente_JK-XXXX-XXXX-XXXX_data.lic`, o texto fica **copiado** (no cliente: colar e
+*Instalar licença*) e cada emissão entra em `licencas_emitidas.csv` na mesma pasta.
+**Reemitir** (módulo novo, renovação): digite o mesmo código — o assistente lembra
+cliente, modelo, módulos, máquinas e validade da última vez e mostra o que o modelo
+tem de novo.
+
+Os modelos ficam em `tools\licenca\modelos.json` — dá para criar outros (lista de
+módulos ou `"todos"`, modo, máquinas, validade em dias). Sem perguntas, para script:
+
+```bash
+python_runtime\python.exe tools\licenca\nova_licenca.py --listar
+python_runtime\python.exe tools\licenca\nova_licenca.py --instalacao JK-ABCD-EFGH-JKLM --cliente "Fábrica X" --modelo completo --sim
+python_runtime\python.exe tools\licenca\nova_licenca.py --instalacao JK-ABCD-EFGH-JKLM --cliente "Fábrica X" --modelo mes --mais estoque --maquinas 20 --validade +12m --sim
+```
+
+### Linha de comando (avançado)
+
 ```bash
 # lista os módulos (pronto / em breve)
 python_runtime\python.exe tools\licenca\gerar_licenca.py modulos

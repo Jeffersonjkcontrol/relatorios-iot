@@ -11,6 +11,9 @@ Uso (na pasta do projeto):
   python_runtime\\python.exe tools\\licenca\\gerar_licenca.py emitir --instalacao JK-ABCD-EFGH-JKLM \\
         --cliente "Fábrica X" --modulos moldes --maquinas 45 --validade 2027-12-31
   python_runtime\\python.exe tools\\licenca\\gerar_licenca.py ver arquivo.lic
+
+Para o dia a dia, use o assistente com modelos: tools\\licenca\\nova_licenca.py
+(ou dê dois cliques em "tools\\licenca\\Nova licença.bat").
 """
 from __future__ import annotations
 
@@ -62,36 +65,84 @@ def cmd_modulos(a):
         print(f"{m.id:<18} {'pronto' if m.disponivel else 'em breve':<9} {m.nome}")
 
 
-def cmd_emitir(a):
-    catalogo, por_id, proprio = _catalogo()
-    if not re.fullmatch(r"JK-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}", a.instalacao):
-        sys.exit("Código de instalação inválido (formato JK-XXXX-XXXX-XXXX, veja em Admin → Licença).")
-    modulos = {}
-    for item in [x.strip() for x in a.modulos.split(",") if x.strip()]:
+FORMATO_INSTALACAO = r"JK-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}"
+
+
+def validar_instalacao(codigo: str) -> str:
+    """Aceita com ou sem traços e em minúsculas: 'jk rnnl wy62 bds2' → 'JK-RNNL-WY62-BDS2'."""
+    limpo = re.sub(r"[^A-Z0-9]", "", (codigo or "").upper())
+    if limpo.startswith("JK"):
+        limpo = limpo[2:]
+    texto = f"JK-{limpo[0:4]}-{limpo[4:8]}-{limpo[8:12]}" if len(limpo) == 12 else (codigo or "").strip().upper()
+    if not re.fullmatch(FORMATO_INSTALACAO, texto):
+        raise ValueError("Código de instalação inválido (formato JK-XXXX-XXXX-XXXX, veja em Admin → Licença).")
+    return texto
+
+
+def montar_modulos(itens: list[str]) -> tuple[dict, list[str]]:
+    """['moldes', 'estoque:integrado'] → ({id: modo}, avisos). Confere modo e dependências."""
+    _, por_id, proprio = _catalogo()
+    modulos, avisos = {}, []
+    for item in [x.strip() for x in itens if x and x.strip()]:
         mid, _, modo = item.partition(":")
         if mid not in por_id:
-            sys.exit(f"Módulo desconhecido: {mid}. Rode o comando 'modulos' para ver a lista.")
+            raise ValueError(f"Módulo desconhecido: {mid}. Rode o comando 'modulos' para ver a lista.")
         modo = modo or proprio
         if modo not in por_id[mid].modos:
-            sys.exit(f"Módulo {mid} não aceita o modo '{modo}' (aceita: {', '.join(por_id[mid].modos)}).")
+            raise ValueError(f"Módulo {mid} não aceita o modo '{modo}' (aceita: {', '.join(por_id[mid].modos)}).")
         if not por_id[mid].disponivel:
-            print(f"Aviso: {mid} ainda não está pronto; fica na licença e liga sozinho quando sair.")
+            avisos.append(f"{mid} ainda não está pronto; fica na licença e liga sozinho quando sair.")
         modulos[mid] = modo
+    if not modulos:
+        raise ValueError("Escolha ao menos um módulo.")
     for mid in list(modulos):
         for dep in por_id[mid].depende:
             if dep not in modulos:
-                sys.exit(f"{mid} depende de {dep}: inclua os dois.")
-    if a.validade:
-        date.fromisoformat(a.validade)
-    payload = {"v": 1, "instalacao": a.instalacao, "cliente": a.cliente, "emitida": date.today().isoformat(),
-               "validade": a.validade or None, "maquinas": a.maquinas, "modulos": modulos}
-    chave = serialization.load_pem_private_key(Path(a.chave).read_bytes(), password=None)
-    texto = _formato().codificar(payload, chave)
-    saida = Path(a.saida or f"licenca_{a.instalacao}.lic")
+                raise ValueError(f"{mid} depende de {dep}: inclua os dois.")
+    return modulos, avisos
+
+
+def emitir(instalacao: str, cliente: str, modulos: dict, maquinas: int | None = None,
+           validade: str | None = None, chave: str | Path = PADRAO_CHAVE,
+           conferir_app: bool = True) -> tuple[str, dict]:
+    """Assina e devolve (texto da licença, conteúdo). `conferir_app`: exige que a
+    chave seja a que o app aceita (a pública em app/modulos/assinatura.py)."""
+    if not (cliente or "").strip():
+        raise ValueError("Informe o nome do cliente.")
+    if validade:
+        date.fromisoformat(validade)
+    if maquinas is not None and maquinas < 1:
+        raise ValueError("Limite de máquinas deve ser 1 ou mais (vazio = sem limite).")
+    payload = {"v": 1, "instalacao": validar_instalacao(instalacao), "cliente": cliente.strip(),
+               "emitida": date.today().isoformat(), "validade": validade or None, "maquinas": maquinas,
+               "modulos": modulos}
+    caminho = Path(chave)
+    if not caminho.exists():
+        raise ValueError(f"Chave privada não encontrada em {caminho}. Sem ela não dá para emitir licença.")
+    privada = serialization.load_pem_private_key(caminho.read_bytes(), password=None)
+    texto = _formato().codificar(payload, privada)
+    if conferir_app:
+        _formato().decodificar(texto)      # ValueError se o app não aceitar esta licença
+    return texto, payload
+
+
+def cmd_emitir(a):
+    try:
+        modulos, avisos = montar_modulos(a.modulos.split(","))
+        texto, payload = emitir(a.instalacao, a.cliente, modulos, a.maquinas, a.validade, a.chave,
+                                conferir_app=False)
+    except ValueError as e:
+        sys.exit(str(e))
+    try:
+        _formato().decodificar(texto)
+    except ValueError:
+        print("Aviso: esta chave não é a que o app aceita (CHAVE_PUBLICA_B64 em app/modulos/assinatura.py).")
+    for aviso in avisos:
+        print("Aviso:", aviso)
+    saida = Path(a.saida or f"licenca_{payload['instalacao']}.lic")
     saida.write_text(texto + "\n", encoding="utf-8")
     print(f"Licença salva em {saida.resolve()}")
     print(json.dumps(payload, ensure_ascii=False, indent=2))
-
 
 def cmd_ver(a):
     texto = Path(a.arquivo).read_text(encoding="utf-8").strip()

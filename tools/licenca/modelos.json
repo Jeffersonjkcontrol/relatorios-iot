@@ -1,0 +1,59 @@
+{
+  "_como_usar": "Modelos do assistente nova_licenca.py. 'modulos': lista de ids ou \"todos\" (todos os prontos, inclusive os que saírem depois). 'modo': proprio (fábrica sem ERP) ou integrado (o ERP do cliente é o dono; vale só para os módulos que aceitam). 'validade_dias' e 'maquinas': null = sem vencimento / sem limite. Pode acrescentar modelos novos aqui.",
+  "modelos": [
+    {
+      "id": "completo",
+      "nome": "Completo (sem ERP)",
+      "descricao": "Todos os módulos prontos, a fábrica não tem ERP. Ex.: Nitron.",
+      "modulos": "todos",
+      "modo": "proprio",
+      "validade_dias": null,
+      "maquinas": null
+    },
+    {
+      "id": "completo_integrado",
+      "nome": "Completo integrado ao ERP",
+      "descricao": "Todos os módulos; cadastros, ficha, estoque, pedidos, compras e expedição vêm/vão para o ERP do cliente.",
+      "modulos": "todos",
+      "modo": "integrado",
+      "validade_dias": null,
+      "maquinas": null
+    },
+    {
+      "id": "mes",
+      "nome": "MES avançado",
+      "descricao": "Chão de fábrica: moldes, qualidade, manutenção, PCP e produção por operador. Sem gestão fabril.",
+      "modulos": ["moldes", "qualidade", "manutencao", "pcp", "mao_obra"],
+      "modo": "proprio",
+      "validade_dias": null,
+      "maquinas": null
+    },
+    {
+      "id": "fabril",
+      "nome": "Gestão fabril",
+      "descricao": "Cadastros, ficha técnica, estoque, pedidos, MRP/compras, custos e expedição (sem os módulos de MES avançado).",
+      "modulos": ["cadastros_mestres", "ficha_tecnica", "estoque", "pedidos", "mrp_compras", "custos", "expedicao"],
+      "modo": "proprio",
+      "validade_dias": null,
+      "maquinas": null
+    },
+    {
+      "id": "moldes",
+      "nome": "Entrada (só Moldes)",
+      "descricao": "Núcleo MES + análise por molde. Para começar barato.",
+      "modulos": ["moldes"],
+      "modo": "proprio",
+      "validade_dias": null,
+      "maquinas": null
+    },
+    {
+      "id": "teste",
+      "nome": "Teste de 30 dias",
+      "descricao": "Tudo liberado por 30 dias, até 3 máquinas. Para demonstração/piloto.",
+      "modulos": "todos",
+      "modo": "proprio",
+      "validade_dias": 30,
+      "maquinas": 3
+    }
+  ]
+}
