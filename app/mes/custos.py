@@ -62,7 +62,22 @@ def _calcular(c: sqlite3.Connection, o: dict, custo_maq: dict[int, tuple[str, fl
     hora_std = (custo_maq.get(maq_plan, ("", None))[1] if maq_plan else None) or hora_padrao
     ritmo = 3600 / o["ciclo_efetivo_s"] * (o["cavidades_efetivas"] or 1) if o.get("ciclo_efetivo_s") else None
     maq_std = None
-    if not ritmo:
+    if o.get("linhas"):
+        # conjunto: soma, peça a peça, a hora da máquina dela × tempo das peças de 1 conjunto
+        maq_std = 0.0
+        for l in o["linhas"]:
+            hora_l = (custo_maq.get(l["maquina_id"], ("", None))[1] if l["maquina_id"] else None) or hora_padrao
+            ritmo_l = 3600 / l["ciclo_s"] * (l["cavidades"] or 1) if l.get("ciclo_s") else None
+            if not ritmo_l:
+                faltando.append(f"ciclo padrão do molde {l['molde_codigo']}")
+                maq_std = None
+                break
+            if hora_l is None:
+                faltando.append("custo da hora-máquina")
+                maq_std = None
+                break
+            maq_std += hora_l * l["pecas_por_conjunto"] / ritmo_l
+    elif not ritmo:
         faltando.append("ciclo padrão")
     elif hora_std is None:
         faltando.append("custo da hora-máquina")

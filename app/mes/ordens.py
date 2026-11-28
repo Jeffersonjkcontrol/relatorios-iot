@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from app.mes import cadastros, eventos, lotes, tempo
+from app.mes import cadastros, conjunto, eventos, lotes, tempo
 from app.mes.db import agora_ms, get_conn
 
 ESTADOS = ("planejada", "liberada", "em_producao", "pausada", "concluida", "cancelada")
@@ -49,7 +49,8 @@ _SQL = """
              WHERE e.ordem_id = o.id AND e.fim_ms IS NULL) AS exec_inicio_ms,
            (SELECT GROUP_CONCAT(nome, ', ') FROM (
                 SELECT q2.nome FROM ordem_execucoes e JOIN maquinas q2 ON q2.id = e.maquina_id
-                WHERE e.ordem_id = o.id AND e.fim_ms IS NULL ORDER BY e.inicio_ms)) AS exec_maquinas
+                WHERE e.ordem_id = o.id AND e.fim_ms IS NULL ORDER BY e.inicio_ms)) AS exec_maquinas,
+           (SELECT COUNT(*) FROM ordem_moldes l WHERE l.ordem_id = o.id) AS n_moldes
     FROM ordens o
     LEFT JOIN produtos p ON p.id = o.produto_id
     LEFT JOIN moldes m ON m.id = o.molde_id
@@ -78,6 +79,8 @@ def _enriquecer(row: sqlite3.Row) -> dict:
     o["ciclo_efetivo_s"] = o["ciclo_padrao_s"] or o["molde_ciclo_s"] or o["produto_ciclo_s"]
     o["em_execucao"] = o["exec_abertas"] > 0
     o["cadastro_incompleto"] = o["produto_id"] is None or o["quantidade"] == 0
+    o["conjunto"] = o.pop("n_moldes", 0) > 0          # produto completo de vários moldes
+    o["linhas"] = []
     return o
 
 
@@ -85,7 +88,7 @@ def _obter(c: sqlite3.Connection, ordem_id: int) -> dict:
     row = c.execute(_SQL + " WHERE o.id = ?", (ordem_id,)).fetchone()
     if not row:
         raise OrdemNaoEncontrada("Ordem de produção não encontrada.")
-    return _enriquecer(row)
+    return conjunto.anexar(c, [_enriquecer(row)])[0]
 
 
 def obter(ordem_id: int) -> dict | None:
@@ -99,7 +102,7 @@ def obter(ordem_id: int) -> dict | None:
 def obter_por_numero(numero: str) -> dict | None:
     with get_conn() as c:
         row = c.execute(_SQL + " WHERE o.numero = ?", (str(numero or "").strip(),)).fetchone()
-    return _enriquecer(row) if row else None
+        return conjunto.anexar(c, [_enriquecer(row)])[0] if row else None
 
 
 def listar(status: str | list[str] | None = None, maquina_id: int | None = None,
@@ -112,8 +115,9 @@ def listar(status: str | list[str] | None = None, maquina_id: int | None = None,
         sql += f" AND o.status IN ({','.join('?' * len(lista))})"
         args += lista
     if maquina_id:
-        sql += " AND o.maquina_id = ?"
-        args.append(maquina_id)
+        sql += (" AND (o.maquina_id = ? OR EXISTS (SELECT 1 FROM ordem_moldes l "
+                "WHERE l.ordem_id = o.id AND l.maquina_id = ?))")
+        args += [maquina_id, maquina_id]
     if busca:
         like = f"%{busca.strip()}%"
         sql += (" AND (o.numero LIKE ? OR p.codigo LIKE ? OR p.descricao LIKE ? "
@@ -132,7 +136,7 @@ def listar(status: str | list[str] | None = None, maquina_id: int | None = None,
                LIMIT ?"""
     args.append(limite)
     with get_conn() as c:
-        return [_enriquecer(r) for r in c.execute(sql, args)]
+        return conjunto.anexar(c, [_enriquecer(r) for r in c.execute(sql, args)])
 
 
 def contagem_por_status() -> dict[str, int]:
@@ -166,7 +170,7 @@ def ordem_na_maquina(maquina_id: int) -> dict | None:
         row = c.execute(
             _SQL + " WHERE o.id = (SELECT ordem_id FROM ordem_execucoes "
                    "WHERE maquina_id = ? AND fim_ms IS NULL)", (maquina_id,)).fetchone()
-    return _enriquecer(row) if row else None
+        return conjunto.anexar(c, [_enriquecer(row)])[0] if row else None
 
 
 # ------------------------------------------------------------------ auxiliares
@@ -196,6 +200,10 @@ def payload(c: sqlite3.Connection, ordem_id: int) -> dict:
         "data_inicio_prev": o["data_inicio_prev"], "data_fim_prev": o["data_fim_prev"],
         "liberada_em": _iso(o["liberada_ms"]), "iniciada_em": _iso(o["iniciada_ms"]),
         "concluida_em": _iso(o["concluida_ms"]), "atualizada_em": _iso(o["atualizado_ms"]),
+        # OP de conjunto: produzida/refugo/boas acima são CONJUNTOS completos
+        "moldes": [{"molde_codigo": l["molde_codigo"], "maquina": l["maquina_codigo"],
+                    "pecas_por_conjunto": l["pecas_por_conjunto"], "pecas": l["pecas"],
+                    "refugo": l["refugo"], "conjuntos_boas": l["conjuntos_boas"]} for l in o["linhas"]],
     }
 
 
@@ -323,12 +331,38 @@ def _aplicar_roteiro(refs: dict) -> None:
             refs[campo] = rot[campo]
 
 
+def _linhas_recebidas(dados: dict, origem: str) -> list[dict] | None:
+    """'moldes' da tela/ERP: None = não mexer; [] = OP de um molde só."""
+    if "moldes" not in dados:
+        return None
+    return conjunto.normalizar(dados["moldes"], origem)
+
+
+def _aplicar_linhas(refs: dict, campos: dict, linhas: list[dict] | None) -> list[dict]:
+    """Molde/máquina da OP a partir das linhas. Devolve as linhas do conjunto (2+)
+    ou [] — uma linha só vira OP normal com aquele molde."""
+    if not linhas:
+        return []
+    refs["molde_id"] = linhas[0]["molde_id"]
+    if linhas[0]["maquina_id"]:
+        refs["maquina_id"] = linhas[0]["maquina_id"]
+    if len(linhas) == 1:
+        return []
+    # ciclo/cavidades da OP valeriam para todas as peças: no conjunto vêm de cada molde
+    campos["ciclo_padrao_s"] = None
+    campos["cavidades"] = None
+    return linhas
+
+
 def criar(dados: dict, usuario: str = "", origem: str = "manual") -> int:
+    linhas = _linhas_recebidas(dados, origem)
     refs = _resolver_referencias(dados, origem)
     if not refs["produto_id"]:
         raise ValueError("Informe o produto da ordem.")
-    _aplicar_roteiro(refs)
     campos = _campos_comuns(dados)
+    linhas = _aplicar_linhas(refs, campos, linhas)
+    if not linhas:
+        _aplicar_roteiro(refs)
     if "quantidade" not in campos:
         raise ValueError("Quantidade: valor obrigatório.")
     numero = cadastros._opcional(dados.get("numero"), 40)
@@ -349,7 +383,12 @@ def criar(dados: dict, usuario: str = "", origem: str = "manual") -> int:
             f"INSERT INTO ordens ({nomes}) VALUES ({', '.join('?' * len(colunas))})",
             list(colunas.values()),
         ).lastrowid
-        _evento(c, ordem_id, "criada", f"origem: {ORIGENS.get(origem, origem)}", usuario, agora)
+        detalhe = f"origem: {ORIGENS.get(origem, origem)}"
+        if linhas:
+            conjunto.gravar(c, ordem_id, linhas)
+            detalhe += " — conjunto: " + ", ".join(
+                f"{l['pecas_por_conjunto']}× {l['molde_codigo']}" for l in linhas)
+        _evento(c, ordem_id, "criada", detalhe, usuario, agora)
         eventos.publicar(c, "ordem.criada", payload(c, ordem_id))
     return ordem_id
 
@@ -381,6 +420,7 @@ def atualizar(ordem_id: int, dados: dict, usuario: str = "", origem: str = "manu
         "produto_id", "produto_codigo", "molde_id", "molde_codigo", "maquina_id", "maquina"))
     refs = _resolver_referencias(dados, origem) if refs_enviadas else {}
     campos = _campos_comuns(dados)
+    linhas = _linhas_recebidas(dados, origem)
     with get_conn() as c:
         o = _obter(c, ordem_id)
         if o["status"] in ("concluida", "cancelada"):
@@ -413,15 +453,31 @@ def atualizar(ordem_id: int, dados: dict, usuario: str = "", origem: str = "manu
                     raise ValueError("A OP está em produção — pause antes de trocar a máquina.")
                 mudancas["maquina_id"] = refs.get("maquina_id")
 
+        estrutura = None                       # nova lista de moldes do conjunto, se mudou
+        if linhas is not None:
+            r_linhas: dict = {}
+            novas = _aplicar_linhas(r_linhas, mudancas, linhas)
+            mudancas.update(r_linhas)
+            if conjunto.assinatura(novas) != conjunto.assinatura(o["linhas"]):
+                estrutura = novas
+
         alteradas = [k for k, v in mudancas.items() if o.get(k) != v]
-        if not alteradas:
+        if not alteradas and estrutura is None:
             return
-        sets = ", ".join(f"{k} = ?" for k in alteradas)
-        c.execute(f"UPDATE ordens SET {sets}, atualizado_ms = ? WHERE id = ?",
-                  [mudancas[k] for k in alteradas] + [agora_ms(), ordem_id])
+        if alteradas:
+            sets = ", ".join(f"{k} = ?" for k in alteradas)
+            c.execute(f"UPDATE ordens SET {sets}, atualizado_ms = ? WHERE id = ?",
+                      [mudancas[k] for k in alteradas] + [agora_ms(), ordem_id])
         if "quantidade" in alteradas:
             c.execute("UPDATE ordens SET meta_notificada = 0 WHERE id = ?", (ordem_id,))
-        _evento(c, ordem_id, "editada", "campos: " + ", ".join(alteradas), usuario)
+        detalhe = "campos: " + ", ".join(alteradas) if alteradas else ""
+        if estrutura is not None:
+            conjunto.gravar(c, ordem_id, estrutura)
+            lotes.recalcular_ordens(c, [ordem_id])
+            texto = (", ".join(f"{l['pecas_por_conjunto']}× {l['molde_codigo']}" for l in estrutura)
+                     if estrutura else "virou OP de um molde só")
+            detalhe = " — ".join(x for x in (detalhe, "conjunto: " + texto) if x)
+        _evento(c, ordem_id, "editada", detalhe, usuario)
 
 
 def upsert_externo(dados: dict, origem: str, autor: str = "") -> tuple[int, bool]:
@@ -475,12 +531,17 @@ def abrir_execucao(c: sqlite3.Connection, ordem_id: int, maquina: dict, inicio_m
         "INSERT INTO ordem_execucoes (ordem_id, maquina_id, inicio_ms, iniciado_por, origem) "
         "VALUES (?, ?, ?, ?, ?)", (ordem_id, maquina["id"], inicio_ms, quem, origem))
     c.execute(
-        "UPDATE ordens SET status = 'em_producao', maquina_id = ?, concluida_ms = NULL, "
+        # no conjunto cada peça tem a sua máquina: a da OP (a da 1ª peça) não muda
+        "UPDATE ordens SET status = 'em_producao', concluida_ms = NULL, maquina_id = CASE WHEN EXISTS "
+        "(SELECT 1 FROM ordem_moldes l WHERE l.ordem_id = ordens.id) THEN maquina_id ELSE ? END, "
         "iniciada_ms = MIN(COALESCE(iniciada_ms, ?), ?), liberada_ms = COALESCE(liberada_ms, ?), "
         "atualizado_ms = ? WHERE id = ?",
         (maquina["id"], inicio_ms, inicio_ms, inicio_ms, agora_ms(), ordem_id))
 
     detalhe = f"máquina {maquina['nome']} às {tempo.fmt(inicio_ms)}"
+    peca = next((l["molde_codigo"] for l in o["linhas"] if l["maquina_id"] == maquina["id"]), None)
+    if peca:
+        detalhe += f" (peça do molde {peca})"
     if origem == "rfid":
         detalhe += " — cartão da OP batido no leitor"
     elif origem == "molde":
@@ -633,47 +694,65 @@ def iniciar(ordem_id: int, usuario: str = "", maquina_id: int | None = None,
 
     inicio_ms permite apontamento retroativo ("começou às 6h, só registrei agora").
     substituir = 'pausar' | 'concluir' encerra a OP que estiver na máquina (troca de OP).
+    OP de conjunto sem máquina indicada: inicia em todas as máquinas das peças
+    que ainda não estão rodando esta OP.
     """
     turnos = cadastros.turnos_ativos()
     with get_conn() as c:
         o = _obter(c, ordem_id)
         if o["status"] not in ("planejada", "liberada", "pausada", "em_producao"):
             raise ValueError(f"OP {o['numero']} está {o['status_rotulo'].lower()} — não pode ser iniciada.")
+        inicio = _validar_instante(inicio_ms, "O início")
+        if o["conjunto"] and not maquina_id:
+            sem_maquina = [l["molde_codigo"] for l in o["linhas"] if not l["maquina_id"]]
+            alvo = [l["maquina_id"] for l in o["linhas"] if l["maquina_id"] and not l["rodando"]]
+            if not alvo:
+                raise ValueError(
+                    f"Defina a máquina de cada peça na OP {o['numero']} (falta: {', '.join(sem_maquina)})."
+                    if sem_maquina else f"OP {o['numero']} já está em execução em todas as máquinas do conjunto.")
+            for mid in alvo:
+                _iniciar_na_maquina(c, o, mid, inicio, usuario, substituir, turnos)
+            return
         mid = maquina_id or o["maquina_id"]
         if not mid:
             raise ValueError("Informe a máquina em que a OP vai rodar.")
-        maquina = c.execute("SELECT * FROM maquinas WHERE id = ?", (mid,)).fetchone()
-        if not maquina:
-            raise ValueError("Máquina informada não existe.")
-        if not maquina["ativo"]:
-            raise ValueError(f"A máquina {maquina['nome']} está desativada para coleta — ative-a em Cadastros.")
-        inicio = _validar_instante(inicio_ms, "O início")
+        _iniciar_na_maquina(c, o, mid, inicio, usuario, substituir, turnos)
 
-        ocupante = c.execute(
-            "SELECT e.ordem_id, e.inicio_ms, x.numero FROM ordem_execucoes e "
-            "JOIN ordens x ON x.id = e.ordem_id WHERE e.maquina_id = ? AND e.fim_ms IS NULL", (mid,)
-        ).fetchone()
-        if ocupante and ocupante["ordem_id"] == ordem_id:
-            raise ValueError(f"OP {o['numero']} já está em execução na máquina {maquina['nome']}.")
-        if ocupante:
-            if substituir not in ("pausar", "concluir"):
-                raise ValueError(
-                    f"A máquina {maquina['nome']} está executando a OP {ocupante['numero']}. "
-                    "Pause ou conclua essa OP antes — ou use a troca de OP.")
-            if inicio <= ocupante["inicio_ms"]:
-                raise ValueError(
-                    f"O início informado é anterior ao início da OP {ocupante['numero']} que está na máquina.")
-            _encerrar(c, ocupante["ordem_id"], "concluida" if substituir == "concluir" else "pausada",
-                      inicio, usuario, turnos, reatribuir=False,
-                      maquina_id=None if substituir == "concluir" else mid)
 
-        ultimo_fim = c.execute(
-            "SELECT MAX(fim_ms) FROM ordem_execucoes WHERE maquina_id = ?", (mid,)).fetchone()[0]
-        if ultimo_fim and inicio < ultimo_fim:
+def _iniciar_na_maquina(c: sqlite3.Connection, o: dict, mid: int, inicio: int, usuario: str,
+                        substituir: str | None, turnos: list) -> None:
+    ordem_id = o["id"]
+    maquina = c.execute("SELECT * FROM maquinas WHERE id = ?", (mid,)).fetchone()
+    if not maquina:
+        raise ValueError("Máquina informada não existe.")
+    if not maquina["ativo"]:
+        raise ValueError(f"A máquina {maquina['nome']} está desativada para coleta — ative-a em Cadastros.")
+
+    ocupante = c.execute(
+        "SELECT e.ordem_id, e.inicio_ms, x.numero FROM ordem_execucoes e "
+        "JOIN ordens x ON x.id = e.ordem_id WHERE e.maquina_id = ? AND e.fim_ms IS NULL", (mid,)
+    ).fetchone()
+    if ocupante and ocupante["ordem_id"] == ordem_id:
+        raise ValueError(f"OP {o['numero']} já está em execução na máquina {maquina['nome']}.")
+    if ocupante:
+        if substituir not in ("pausar", "concluir"):
             raise ValueError(
-                f"Nesse horário a máquina {maquina['nome']} ainda executava outra OP (até {tempo.fmt(ultimo_fim)}). "
-                "Informe um início a partir daí.")
-        abrir_execucao(c, ordem_id, dict(maquina), inicio, usuario, "manual", turnos)
+                f"A máquina {maquina['nome']} está executando a OP {ocupante['numero']}. "
+                "Pause ou conclua essa OP antes — ou use a troca de OP.")
+        if inicio <= ocupante["inicio_ms"]:
+            raise ValueError(
+                f"O início informado é anterior ao início da OP {ocupante['numero']} que está na máquina.")
+        _encerrar(c, ocupante["ordem_id"], "concluida" if substituir == "concluir" else "pausada",
+                  inicio, usuario, turnos, reatribuir=False,
+                  maquina_id=None if substituir == "concluir" else mid)
+
+    ultimo_fim = c.execute(
+        "SELECT MAX(fim_ms) FROM ordem_execucoes WHERE maquina_id = ?", (mid,)).fetchone()[0]
+    if ultimo_fim and inicio < ultimo_fim:
+        raise ValueError(
+            f"Nesse horário a máquina {maquina['nome']} ainda executava outra OP (até {tempo.fmt(ultimo_fim)}). "
+            "Informe um início a partir daí.")
+    abrir_execucao(c, ordem_id, dict(maquina), inicio, usuario, "manual", turnos)
 
 
 def pausar(ordem_id: int, usuario: str = "", fim_ms: int | None = None, observacao: str = "",
@@ -728,10 +807,24 @@ def candidata_auto_inicio(c: sqlite3.Connection, maquina_id: int, molde_id: int,
     antigo (backfill) iniciaria no passado uma OP liberada hoje.
     """
     row = c.execute(
-        "SELECT id FROM ordens WHERE status = 'liberada' AND molde_id = ? "
+        "SELECT id FROM ordens o WHERE status = 'liberada' AND molde_id = ? "
         "AND (maquina_id = ? OR maquina_id IS NULL) AND liberada_ms IS NOT NULL AND liberada_ms <= ? "
+        "AND NOT EXISTS (SELECT 1 FROM ordem_moldes l WHERE l.ordem_id = o.id) "
         "ORDER BY (maquina_id IS NULL), prioridade, id LIMIT 1",
         (molde_id, maquina_id, ts_ms)).fetchone()
+    if row:
+        return row["id"]
+    # OP de conjunto: cada peça começa sozinha quando o seu molde cicla — inclusive
+    # com a OP já em produção nas máquinas das outras peças
+    row = c.execute(
+        "SELECT o.id FROM ordens o JOIN ordem_moldes l ON l.ordem_id = o.id "
+        "WHERE o.status IN ('liberada', 'em_producao') AND l.molde_id = ? "
+        "AND (l.maquina_id = ? OR l.maquina_id IS NULL) "
+        "AND o.liberada_ms IS NOT NULL AND o.liberada_ms <= ? "
+        "AND NOT EXISTS (SELECT 1 FROM ordem_execucoes e WHERE e.ordem_id = o.id "
+        "                AND e.maquina_id = ? AND e.fim_ms IS NULL) "
+        "ORDER BY (l.maquina_id IS NULL), o.prioridade, o.id LIMIT 1",
+        (molde_id, maquina_id, ts_ms, maquina_id)).fetchone()
     return row["id"] if row else None
 
 

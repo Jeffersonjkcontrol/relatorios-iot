@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from app import cadastros as legenda
 from app.auth import User, pode, require_gestor, require_perm, require_user
-from app.mes import apontamentos, cadastros, cartoes, config, eventos, ingestao, integracao, ordens, previsao, producao, qualidade, rastreabilidade
+from app.mes import apontamentos, cadastros, cartoes, config, conjunto, eventos, ingestao, integracao, ordens, previsao, producao, qualidade, rastreabilidade
 from app.mes.db import get_conn
 from app.modulos import registro as modulos
 from app.mes.coletor import ativar_mes, coletor, desativar_mes, reconhecer_conta
@@ -164,13 +164,26 @@ def api_base(user: User = Depends(require_user)):
     """Listas para os formulários: máquinas, produtos e motivos de refugo."""
     return {"maquinas": [{"id": m["id"], "nome": m["nome"]} for m in cadastros.listar_maquinas(so_ativas=True)],
             "produtos": cadastros.listar_produtos(so_ativos=True, limite=2000),
+            "moldes": [{k: m.get(k) for k in ("id", "codigo", "descricao", "produto_id", "cavidades", "ciclo_padrao_s")}
+                       for m in cadastros.listar_moldes(so_ativos=True, limite=5000)],
             "motivos_refugo": cadastros.listar_motivos_refugo(so_ativos=True)}
+
+
+@router.get("/api/mes/ordens/conjunto-sugerido")
+def api_conjunto_sugerido(produto_codigo: str = "", user: User = Depends(require_user)):
+    """Moldes da última OP de conjunto do produto (a tela de Nova OP sugere a mesma estrutura)."""
+    p = cadastros.obter_produto_por_codigo(produto_codigo.strip()) if produto_codigo.strip() else None
+    return (conjunto.ultimo_do_produto(p["id"]) if p else None) or {}
 
 
 def _dados_da_op(dados: dict) -> dict:
     campos = ("numero", "produto_codigo", "produto_descricao", "quantidade", "maquina_id", "ciclo_padrao_s",
               "cavidades", "data_inicio_prev", "data_fim_prev", "cliente", "pedido", "observacao")
     out = {k: dados[k] for k in campos if k in dados and str(dados[k]).strip() != ""}
+    if "molde_id" in dados:                     # vazio = tirar o molde da OP
+        out["molde_id"] = dados["molde_id"] or None
+    if isinstance(dados.get("moldes"), list):   # OP de conjunto (vários moldes)
+        out["moldes"] = dados["moldes"]
     # produto digitado que ainda não existe é cadastrado junto com a OP
     codigo = str(out.get("produto_codigo") or "").strip()
     if codigo and not cadastros.obter_produto_por_codigo(codigo):

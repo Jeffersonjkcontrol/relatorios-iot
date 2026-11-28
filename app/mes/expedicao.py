@@ -84,13 +84,17 @@ def _lotes_disponiveis(c: sqlite3.Connection, produto_id: int, pedido_item_id: i
     depois o mais antigo."""
     linhas = _linhas(c.execute("""
         SELECT l.id, l.codigo, l.dia, l.turno_nome, l.inicio_ms, q.nome AS maquina_nome, o.numero AS ordem_numero,
-               MAX(0, l.pecas - l.refugo) AS boas, (o.pedido_item_id = ?) AS do_pedido,
+               MAX(0, l.pecas - l.refugo) / COALESCE(pl.pecas_por_conjunto, 1) AS boas,
+               (o.pedido_item_id = ?) AS do_pedido,
                COALESCE((SELECT SUM(x.quantidade) FROM romaneio_lotes x
                          JOIN romaneio_itens ri ON ri.id = x.romaneio_item_id
                          JOIN romaneios m ON m.id = ri.romaneio_id
                          WHERE x.lote_id = l.id AND m.status != 'cancelado' AND ri.id != ?), 0) AS comprometido
         FROM lotes l JOIN ordens o ON o.id = l.ordem_id JOIN maquinas q ON q.id = l.maquina_id
+        -- OP de conjunto: o lote que acompanha o produto é o da 1ª peça (em conjuntos)
+        LEFT JOIN ordem_moldes pl ON pl.ordem_id = o.id AND pl.seq = 0
         WHERE o.produto_id = ? AND l.pecas > 0
+          AND (pl.id IS NULL OR l.molde_id = pl.molde_id OR (l.molde_id IS NULL AND l.maquina_id = pl.maquina_id))
         ORDER BY do_pedido DESC, l.inicio_ms""", (pedido_item_id, exceto_item or 0, produto_id)))
     for x in linhas:
         x["disponivel"] = round(max(0.0, x["boas"] - x["comprometido"]), 4)

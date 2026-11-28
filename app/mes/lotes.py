@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from app.mes import tempo
+from app.mes import conjunto, tempo
 from app.mes.db import agora_ms
 
 FIM_DOS_TEMPOS = 9_000_000_000_000   # sentinela para "sem fim" (ano 2255)
@@ -170,6 +170,7 @@ def recalcular_ordens(c: sqlite3.Connection, ordem_ids) -> None:
                 qtd_refugo = COALESCE((SELECT SUM(r.quantidade) FROM refugos r WHERE r.ordem_id = ordens.id), 0),
                 atualizado_ms = ?
             WHERE id IN ({marcas})""", [agora, *bloco])
+        conjunto.recalcular(c, bloco)          # OP de vários moldes conta conjuntos completos
 
 
 def lote_para_refugo(c: sqlite3.Connection, maquina_id: int, ordem_id: int | None,

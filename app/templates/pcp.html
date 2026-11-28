@@ -100,7 +100,7 @@ function dica(b) {
   return [`${b.numero} — ${b.produto_codigo || ''} ${b.produto}`, b.cliente ? `Cliente: ${b.cliente}${b.pedido ? ' · pedido ' + b.pedido : ''}` : '',
     `Faltam ${num(b.restante)} de ${num(b.quantidade)} peças`, b.ritmo_h ? `${num(b.ritmo_h)} peças/h (${b.base === 'teorico' ? 'ciclo padrão' : 'ritmo real'}) · ${num(b.horas, 1)} h` : '',
     b.inicio_ms ? `De ${quando(b.inicio_ms)} até ${quando(b.fim_ms)}` : '', b.prazo ? `Prazo: ${dataBR(b.prazo)}${b.folga_h != null ? ` (folga ${num(b.folga_h, 1)} h)` : ''}` : '',
-    b.molde_codigo ? `Molde: ${b.molde_codigo}` : ''].filter(Boolean).join('\n');
+    b.peca ? `Peça do conjunto: molde ${b.peca} (quantidades em peças)` : b.molde_codigo ? `Molde: ${b.molde_codigo}` : ''].filter(Boolean).join('\n');
 }
 
 async function carregar() {
@@ -170,10 +170,10 @@ function cartao(b) {
     (b.aviso && b.aviso !== 'sem máquina' ? `<span class="chip chip-alerta">${esc(b.aviso)}</span>` : '');
   const opcoes = '<option value="">mover para…</option>' + dados.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('') + '<option value="sem">sem máquina</option>';
   return `<li class="op-card ${cls}" data-id="${b.ordem_id}" data-rodando="${b.rodando ? 1 : 0}" draggable="${mover}" title="${esc(dica(b))}">
-    <div class="l1"><strong>${esc(b.numero)}</strong>${chips}</div>
+    <div class="l1"><strong>${esc(b.numero)}</strong>${b.peca ? ` <span class="chip" title="Peça do conjunto">${esc(b.peca)}</span>` : ''}${chips}</div>
     <div>${esc(b.produto)}</div>
     <div class="hint">${b.restante != null ? `faltam ${num(b.restante)} pç` : ''}${b.horas != null ? ` · ${num(b.horas, 1)} h` : ''}${b.fim_ms ? ` · fim ${quando(b.fim_ms)}` : ''}${b.prazo ? ` · prazo ${dataBR(b.prazo)}` : ''}${b.cliente ? `<br>${esc(b.cliente)}${b.pedido ? ' · ' + esc(b.pedido) : ''}` : ''}</div>
-    ${mover ? `<div class="acoes"><button type="button" class="btn-ghost" data-sobe title="Subir">▲</button><button type="button" class="btn-ghost" data-desce title="Descer">▼</button><select data-mover>${opcoes}</select></div>` : ''}</li>`;
+    ${mover ? `<div class="acoes"><button type="button" class="btn-ghost" data-sobe title="Subir">▲</button><button type="button" class="btn-ghost" data-desce title="Descer">▼</button>${b.peca ? '' : `<select data-mover>${opcoes}</select>`}</div>` : ''}</li>`;
 }
 
 function filas() {

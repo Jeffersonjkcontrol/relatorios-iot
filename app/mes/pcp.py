@@ -100,15 +100,24 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
         rodando = {r["ordem_id"]: (r["maquina_id"], r["inicio_ms"]) for r in c.execute(
             "SELECT ordem_id, maquina_id, MIN(inicio_ms) AS inicio_ms FROM ordem_execucoes "
             "WHERE fim_ms IS NULL GROUP BY ordem_id")}
+        rodando_maq = {(r["ordem_id"], r["maquina_id"]): r["inicio_ms"] for r in c.execute(
+            "SELECT ordem_id, maquina_id, inicio_ms FROM ordem_execucoes WHERE fim_ms IS NULL")}
     maquinas = [m for m in cadastros.listar_maquinas() if m.get("ativo", 1)]
     filas: dict[int | None, list[dict]] = {m["id"]: [] for m in maquinas}
     for o in ops:
+        if o.get("linhas"):
+            # OP de conjunto: cada peça entra na fila da máquina dela
+            for l in o["linhas"]:
+                maq = l["maquina_id"] if l["maquina_id"] in filas else None
+                filas.setdefault(maq, []).append(_parte(o, l, rodando_maq.get((o["id"], l["maquina_id"]))))
+            continue
         maq = rodando[o["id"]][0] if o["id"] in rodando else o["maquina_id"]
+        o["_rodando_ms"] = rodando[o["id"]][1] if o["id"] in rodando else None
         filas.setdefault(maq if maq in filas else None, []).append(o)
 
     def chave(o):
-        if o["id"] in rodando:
-            return (0, rodando[o["id"]][1], 0)
+        if o["_rodando_ms"] is not None:
+            return (0, o["_rodando_ms"], 0)
         return (1, o["prioridade"], o["id"])
 
     semana = (agora, agora + 7 * DIA_MS)
@@ -120,7 +129,8 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
         cursor, anterior, barras, ocupado = agora, None, [], 0
         for o in fila:
             b = {"ordem_id": o["id"], "numero": o["numero"], "status": o["status"],
-                 "rodando": o["id"] in rodando, "produto": o["produto_descricao"] or o["produto_codigo"] or "",
+                 "rodando": o["_rodando_ms"] is not None, "peca": o.get("_peca"),
+                 "produto": o["produto_descricao"] or o["produto_codigo"] or "",
                  "produto_codigo": o["produto_codigo"], "molde_codigo": o["molde_codigo"], "cliente": o["cliente"],
                  "pedido": o["pedido"], "quantidade": o["quantidade"], "boas": o["qtd_boas"],
                  "restante": o["restante"], "prazo": o["data_fim_prev"], "prioridade": o["prioridade"],
@@ -150,7 +160,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             dur = int(o["restante"] / ritmo * HORA_MS)
             b["inicio_ms"], b["fim_ms"] = cal.avancar(cursor, dur)
             if b["rodando"]:
-                b["inicio_ms"] = min(b["inicio_ms"], rodando[o["id"]][1])
+                b["inicio_ms"] = min(b["inicio_ms"], o["_rodando_ms"])
             b["horas"], b["ritmo_h"], b["base"] = round(dur / HORA_MS, 2), round(ritmo), base
             ocupado += cal.disponivel(max(cursor, semana[0]), min(b["fim_ms"], semana[1]))
             cursor, anterior = b["fim_ms"], identidade
@@ -175,10 +185,26 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
                        "sem_maquina": len(sem_maquina), "sem_ciclo": sem_ciclo}}
 
 
+def _parte(o: dict, l: dict, rodando_ms: int | None) -> dict:
+    """Uma peça de OP de conjunto como item da fila da máquina dela."""
+    ppc = l["pecas_por_conjunto"]
+    return {**o, "molde_id": l["molde_id"], "molde_codigo": l["molde_codigo"], "_rodando_ms": rodando_ms,
+            "_peca": f"{l['molde_codigo']}" + (f" ×{ppc}" if ppc > 1 else ""),
+            "quantidade": l["necessarias"] or 0, "qtd_boas": l["boas"], "restante": l["restante_pecas"],
+            "ciclo_efetivo_s": l["ciclo_s"], "cavidades_efetivas": l["cavidades"],
+            "ritmo_h": l.get("ritmo_h"), "previsao_base": l.get("previsao_base")}
+
+
 def fim_por_ordem(agora: int | None = None) -> dict[int, int]:
-    """{ordem_id: fim previsto} — usado pelos pedidos para comparar com o prazo."""
+    """{ordem_id: fim previsto} — usado pelos pedidos para comparar com o prazo.
+    OP de conjunto: o fim da última peça."""
     p = programar(agora)
-    return {b["ordem_id"]: b["fim_ms"] for m in p["maquinas"] for b in m["ops"] if b["fim_ms"]}
+    out: dict[int, int] = {}
+    for m in p["maquinas"]:
+        for b in m["ops"]:
+            if b["fim_ms"]:
+                out[b["ordem_id"]] = max(out.get(b["ordem_id"], 0), b["fim_ms"])
+    return out
 
 
 def sequenciar(maquina_id: int | None, ordem_ids: list, usuario: str = "") -> None:
@@ -201,6 +227,11 @@ def sequenciar(maquina_id: int | None, ordem_ids: list, usuario: str = "") -> No
                 raise ValueError("OP não encontrada.")
             if o["status"] not in ordens.ABERTAS:
                 raise ValueError(f"OP {o['numero']} já está {ordens.ROTULOS[o['status']].lower()}.")
+            if c.execute("SELECT 1 FROM ordem_moldes WHERE ordem_id = ? LIMIT 1", (o["id"],)).fetchone():
+                # conjunto: a máquina de cada peça é definida na OP; aqui só muda a prioridade
+                c.execute("UPDATE ordens SET prioridade = ?, atualizado_ms = ? WHERE id = ?", (posicao, agora, o["id"]))
+                posicao += 10
+                continue
             rodando = c.execute("SELECT maquina_id FROM ordem_execucoes WHERE ordem_id = ? AND fim_ms IS NULL",
                                 (o["id"],)).fetchone()
             if rodando:

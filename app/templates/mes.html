@@ -150,14 +150,26 @@
       <label>Código do produto<input name="produto_codigo" required list="lista-produtos"></label>
       <label>Descrição do produto<input name="produto_descricao" placeholder="só para produto novo"></label>
       <label>Quantidade planejada<input name="quantidade" type="number" min="1" required></label>
-      <label>Máquina<select name="maquina_id"></select></label>
-      <label>Ciclo padrão (s)<input name="ciclo_padrao_s" type="number" step="0.1" min="0.1" placeholder="herda do produto"></label>
-      <label>Cavidades<input name="cavidades" type="number" min="1" max="128" placeholder="herda do produto"></label>
+      <label class="op-simples">Máquina<select name="maquina_id"></select></label>
+      <label class="op-simples">Molde<select name="molde_id"></select></label>
+      <label class="op-simples">Ciclo padrão (s)<input name="ciclo_padrao_s" type="number" step="0.1" min="0.1" placeholder="herda do molde/produto"></label>
+      <label class="op-simples">Cavidades<input name="cavidades" type="number" min="1" max="128" placeholder="herda do molde/produto"></label>
       <label>Entrega prevista<input name="data_fim_prev" type="date"></label>
       <label>Cliente<input name="cliente"></label>
       <label>Pedido<input name="pedido"></label>
     </div>
     <datalist id="lista-produtos"></datalist>
+    <label style="flex-direction:row; align-items:center; gap:8px; margin-top:var(--space-3);">
+      <input type="checkbox" id="op-eh-conjunto" style="height:auto;"> Produto completo montado com peças de moldes diferentes (conjunto)</label>
+    <p class="hint" id="op-sugestao"></p>
+    <div id="op-conjunto" hidden style="margin-top:var(--space-2);">
+      <p class="hint">Uma linha por peça: o molde, a máquina em que ele roda e quantas peças desse molde vão em 1 produto completo.
+        A OP conta <strong>conjuntos completos</strong> — a peça mais atrasada manda. Ciclo e cavidades vêm do cadastro de cada molde.</p>
+      <table class="moldes-table" style="width:100%; table-layout:fixed;"><thead><tr><th style="width:42%;">Molde (peça)</th>
+        <th style="width:30%;">Máquina</th><th class="num" style="width:14%;" title="Peças deste molde em 1 produto completo">Pç/conj.</th><th style="width:14%;"></th></tr></thead>
+        <tbody id="op-linhas"></tbody></table>
+      <button type="button" class="btn-link" id="op-add-linha">+ acrescentar peça</button>
+    </div>
     <label id="lbl-liberar" style="flex-direction:row; align-items:center; gap:8px; margin-top:var(--space-3);">
       <input type="checkbox" name="liberar" checked style="height:auto;"> Liberar para o chão de fábrica</label>
     <p class="error" id="dlg-erro"></p>
@@ -187,6 +199,7 @@
     <div class="grid">
       <label>Quantidade<input name="quantidade" type="number" min="1" required></label>
       <label>Motivo<select name="motivo_id" required></select></label>
+      <label id="lbl-ref-peca" hidden>Peça (molde · máquina)<select name="maquina_id" required disabled></select></label>
     </div>
     <label style="margin-top:var(--space-3);">Observação<input name="observacao"></label>
     <p class="error" id="ref-erro"></p>
@@ -416,8 +429,8 @@ async function ordensAba() {
   $('n-fila').textContent = c.planejada + c.liberada; $('n-concluida').textContent = c.concluida + c.cancelada;
   $('tab-ordens').innerHTML = d.ordens.map(o => `<tr>
     <td><strong>${esc(o.numero)}</strong>${o.inspecao && o.inspecao.atrasada ? ' <span class="chip chip-alerta" title="Plano: a cada ' + o.inspecao.intervalo_min + ' min">inspeção atrasada</span>' : ''}</td>
-    <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : '<span class="chip chip-alerta">sem cadastro</span>'}</td>
-    <td>${esc(o.exec_maquinas || o.maquina_nome || '')}</td><td class="num">${num(o.qtd_boas)}</td>
+    <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : '<span class="chip chip-alerta">sem cadastro</span>'}${o.conjunto ? ` <span class="chip" title="Produto completo feito com ${o.linhas.length} moldes">conjunto · ${o.linhas.length} moldes</span>` : ''}</td>
+    <td>${celMaquinaOp(o)}</td><td class="num"${o.conjunto ? ' title="conjuntos completos com peças boas"' : ''}>${num(o.qtd_boas)}</td>
     <td class="num">${o.quantidade ? num(o.quantidade) : '—'}</td>
     <td>${o.pct == null ? '' : `<div class="prog" title="${o.pct}%"><i style="width:${o.pct}%"></i></div>`}</td>
     <td>${previsaoOp(o)}</td>
@@ -431,6 +444,13 @@ function previsaoOp(o) {
   if (!o.previsao_ms) return o.status === 'em_producao' && o.restante ? '<span class="hint">sem ritmo ainda</span>' : '';
   const titulo = `${num(o.ritmo_h)} peças/h — ${o.previsao_base === 'real' ? 'ritmo real das últimas 2 h' : 'pelo ciclo padrão (sem produção recente)'}`;
   return `<span title="${titulo}">${hora(o.previsao_ms)}</span>${o.previsao_base === 'teorico' ? ' <span class="chip">teórico</span>' : ''}${o.atrasada ? ' <span class="chip chip-critico">depois da entrega</span>' : ''}`;
+}
+function celMaquinaOp(o) {
+  if (!o.conjunto) return esc(o.exec_maquinas || o.maquina_nome || '') + (o.molde_codigo ? `<div class="hint">molde ${esc(o.molde_codigo)}</div>` : '');
+  return o.linhas.map(l => `<div class="hint" style="white-space:nowrap;" title="${esc(l.molde_descricao || '')}: ${num(l.pecas)} peças, ${num(l.refugo)} refugo">
+    <span style="color:${l.rodando ? 'var(--ok, #2e7d32)' : 'inherit'}">${l.rodando ? '●' : '○'}</span>
+    ${esc(l.molde_codigo)}${l.pecas_por_conjunto > 1 ? ' ×' + l.pecas_por_conjunto : ''} · ${esc(l.maquina_nome || 'sem máquina')} ·
+    ${num(l.boas)}${l.necessarias ? ' / ' + num(l.necessarias) : ''} pç${l.gargalo ? ' <span class="chip chip-alerta">gargalo</span>' : ''}</div>`).join('');
 }
 let ordensNaTela = {}, base = null;
 async function carregarBase() {
@@ -466,20 +486,91 @@ async function abrirOp(o) {
   if (o) for (const k of ['numero', 'produto_codigo', 'ciclo_padrao_s', 'cavidades', 'data_fim_prev', 'cliente', 'pedido'])
     f[k].value = o[k] ?? '';
   if (o && o.quantidade) f.quantidade.value = o.quantidade;
+  f.molde_id.innerHTML = opcoesMolde(o && o.molde_id);
+  $('op-linhas').innerHTML = (o && o.conjunto ? o.linhas : []).map(linhaConjunto).join('');
+  $('op-eh-conjunto').checked = !!(o && o.conjunto);
+  $('op-sugestao').innerHTML = '';
+  modoConjunto(); dicaMolde();
   $('dlg-op').showModal();
 }
+/* ---- molde da OP / conjunto de moldes ---- */
+const produtoDoForm = () => {
+  const cod = ($('form-op').produto_codigo.value || '').trim().toLowerCase();
+  return base.produtos.find(p => p.codigo.toLowerCase() === cod);
+};
+function opcoesMolde(sel) {
+  const p = produtoDoForm(), op = m => `<option value="${m.id}"${m.id == sel ? ' selected' : ''}>${esc(m.codigo)}${m.descricao && m.descricao !== m.codigo ? ' — ' + esc(m.descricao) : ''}</option>`;
+  const doProduto = p ? base.moldes.filter(m => m.produto_id === p.id) : [];
+  const outros = base.moldes.filter(m => !doProduto.includes(m));
+  return '<option value="">— sem molde —</option>' +
+    (doProduto.length ? `<optgroup label="Moldes deste produto">${doProduto.map(op).join('')}</optgroup><optgroup label="Outros moldes">` : '') +
+    outros.map(op).join('') + (doProduto.length ? '</optgroup>' : '');
+}
+const linhaConjunto = l => `<tr><td><select data-l="molde_id" style="width:100%; min-width:0;">${opcoesMolde(l.molde_id)}</select></td>
+  <td><select data-l="maquina_id" style="width:100%; min-width:0;">${opcoesMaquina(l.maquina_id, true)}</select></td>
+  <td class="num"><input data-l="pecas_por_conjunto" type="number" min="1" max="1000" value="${l.pecas_por_conjunto || 1}" style="width:100%; min-width:0;"></td>
+  <td><button type="button" class="btn-link" data-rm-linha>remover</button></td></tr>`;
+function modoConjunto() {
+  const f = $('form-op'), conj = $('op-eh-conjunto').checked;
+  $('op-conjunto').hidden = !conj;
+  f.querySelectorAll('.op-simples').forEach(l => { l.hidden = conj; l.querySelectorAll('input, select').forEach(x => x.disabled = conj); });
+  if (conj && !$('op-linhas').children.length) {     // começa com a peça já escolhida + uma em branco
+    $('op-linhas').innerHTML = linhaConjunto({molde_id: f.molde_id.value, maquina_id: f.maquina_id.value}) + linhaConjunto({});
+  }
+}
+function dicaMolde() {
+  const f = $('form-op'), m = base.moldes.find(x => x.id == f.molde_id.value);
+  f.ciclo_padrao_s.placeholder = m && m.ciclo_padrao_s ? `do molde: ${String(m.ciclo_padrao_s).replace('.', ',')}` : 'herda do molde/produto';
+  f.cavidades.placeholder = m && m.cavidades ? `do molde: ${m.cavidades}` : 'herda do molde/produto';
+}
+async function sugerirConjunto() {
+  const f = $('form-op');
+  f.molde_id.innerHTML = opcoesMolde(f.molde_id.value);
+  $('op-linhas').querySelectorAll('select[data-l="molde_id"]').forEach(s => { s.innerHTML = opcoesMolde(s.value); });
+  const p = produtoDoForm();
+  if (p && !f.molde_id.value) {                       // um molde só cadastrado para o produto: já escolhe
+    const dele = base.moldes.filter(m => m.produto_id === p.id);
+    if (dele.length === 1) { f.molde_id.value = dele[0].id; dicaMolde(); }
+  }
+  $('op-sugestao').innerHTML = '';
+  if (!p || f.dataset.id || $('op-eh-conjunto').checked) return;
+  const s = await jget('/api/mes/ordens/conjunto-sugerido?produto_codigo=' + encodeURIComponent(p.codigo));
+  if (!s.moldes) return;
+  $('op-sugestao').innerHTML = `A última OP deste produto (${esc(s.ordem_numero)}) foi um conjunto: ${s.moldes.map(m => `${m.pecas_por_conjunto}× ${esc(m.molde_codigo)}`).join(' + ')}.
+    <button type="button" class="btn-link" id="op-usar-sugestao">usar a mesma estrutura</button>`;
+  $('op-usar-sugestao').onclick = () => {
+    $('op-linhas').innerHTML = s.moldes.map(linhaConjunto).join('');
+    $('op-eh-conjunto').checked = true; $('op-sugestao').innerHTML = ''; modoConjunto();
+  };
+}
+$('op-eh-conjunto').onchange = modoConjunto;
+$('form-op').molde_id.onchange = dicaMolde;
+$('form-op').produto_codigo.onchange = () => sugerirConjunto().catch(() => {});
+$('op-add-linha').onclick = () => $('op-linhas').insertAdjacentHTML('beforeend', linhaConjunto({}));
+$('op-linhas').onclick = ev => { if (ev.target.matches('[data-rm-linha]')) ev.target.closest('tr').remove(); };
 async function acaoOp(acao, o) {
   if (acao === 'editar') return abrirOp(o);
   if (acao === 'iniciar') {
     await carregarBase();
     $('form-ini').reset(); $('ini-erro').textContent = ''; $('ini-num').textContent = o.numero;
-    $('form-ini').dataset.id = o.id; $('form-ini').maquina_id.innerHTML = opcoesMaquina(o.maquina_id, false);
+    const sel = $('form-ini').maquina_id;
+    $('form-ini').dataset.id = o.id; sel.innerHTML = opcoesMaquina(o.maquina_id, false);
+    sel.required = !o.conjunto;
+    if (o.conjunto) {                                  // conjunto: por padrão, todas as peças de uma vez
+      sel.insertAdjacentHTML('afterbegin', `<option value="">Todas as máquinas do conjunto (${o.linhas.filter(l => l.maquina_id && !l.rodando).length})</option>`);
+      sel.value = '';
+    }
     return $('dlg-ini').showModal();
   }
   if (acao === 'refugo') {
     await carregarBase();
     $('form-ref').reset(); $('ref-erro').textContent = ''; $('ref-num').textContent = o.numero; $('form-ref').dataset.id = o.id;
     $('form-ref').motivo_id.innerHTML = base.motivos_refugo.map(m => `<option value="${m.id}">${esc(m.descricao)}</option>`).join('');
+    // conjunto: o refugo é de uma peça — a máquina diz qual
+    const peca = $('form-ref').maquina_id, comPeca = o.conjunto && o.linhas.some(l => l.maquina_id);
+    $('lbl-ref-peca').hidden = !comPeca; peca.disabled = !comPeca;
+    peca.innerHTML = comPeca ? o.linhas.filter(l => l.maquina_id).map(l =>
+      `<option value="${l.maquina_id}">${esc(l.molde_codigo)} · ${esc(l.maquina_nome)}</option>`).join('') : '';
     listarRefugos(o.id);
     return $('dlg-ref').showModal();
   }
@@ -581,6 +672,15 @@ $('form-op').onsubmit = async ev => {
   ev.preventDefault();
   const dados = Object.fromEntries(new FormData(ev.target)), id = ev.target.dataset.id;
   dados.liberar = !id && ev.target.liberar.checked;
+  dados.moldes = [];                                  // vazio = OP de um molde só
+  if ($('op-eh-conjunto').checked) {
+    dados.moldes = [...$('op-linhas').querySelectorAll('tr')].map(tr => Object.fromEntries(
+      [...tr.querySelectorAll('[data-l]')].map(x => [x.dataset.l, x.value]))).filter(l => l.molde_id);
+    if (dados.moldes.length < 2) {
+      $('dlg-erro').textContent = 'Um conjunto precisa de pelo menos 2 moldes. Com um molde só, desmarque a opção de conjunto.';
+      return;
+    }
+  }
   try {
     await post(id ? `/api/mes/ordens/${id}/editar` : '/api/mes/ordens', dados);
     base = null; $('dlg-op').close(); ordensAba();

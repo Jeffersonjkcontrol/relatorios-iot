@@ -197,6 +197,13 @@ def _alvo_op(c: sqlite3.Connection, o: sqlite3.Row) -> dict:
         return alvo
     _congelar_materiais(c, o["id"], o["produto_id"])
     maquinas = [r[0] for r in c.execute("SELECT DISTINCT maquina_id FROM contagens WHERE ordem_id = ?", (o["id"],))]
+    # OP de conjunto: a ficha é do produto completo. As peças de cada máquina viram
+    # "fração de conjunto" (÷ peças por conjunto ÷ nº de peças) para repartir o
+    # consumo entre os lotes de MP abastecidos nas máquinas do conjunto.
+    ppc = {r[0]: r[1] for r in c.execute(
+        "SELECT maquina_id, pecas_por_conjunto FROM ordem_moldes WHERE ordem_id = ? AND maquina_id IS NOT NULL",
+        (o["id"],))}
+    n_pecas = c.execute("SELECT COUNT(*) FROM ordem_moldes WHERE ordem_id = ?", (o["id"],)).fetchone()[0] or 1
     for m in c.execute("SELECT mp_id, quantidade, perda_pct FROM ordem_materiais WHERE ordem_id = ?", (o["id"],)):
         fator = m["quantidade"] * (1 + (m["perda_pct"] or 0) / 100)
         restante = produzida
@@ -211,6 +218,8 @@ def _alvo_op(c: sqlite3.Connection, o: sqlite3.Row) -> dict:
                     "SELECT COALESCE(SUM(pecas), 0) FROM contagens WHERE ordem_id = ? AND maquina_id = ? "
                     "AND ref_ms >= ? AND ref_ms < ?",
                     (o["id"], k["maquina_id"], k["inicio_ms"], k["fim_ms"] or 2 ** 62)).fetchone()[0]
+                if n_pecas > 1:
+                    pecas = pecas / ppc.get(k["maquina_id"], 1) / n_pecas
                 pecas = min(pecas, restante)
                 if pecas > 0:
                     chave = ("mp", m["mp_id"], k["lote_mp_id"])

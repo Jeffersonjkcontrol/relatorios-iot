@@ -35,7 +35,7 @@ from bisect import bisect_right
 from dataclasses import asdict, dataclass, field
 
 from app.cadastros import _normalize_codigo, codigos_da_classe
-from app.mes import cadastros, config, eventos, molde_ctx, ordens, tempo
+from app.mes import cadastros, config, conjunto, eventos, molde_ctx, ordens, tempo
 from app.mes.db import agora_ms
 from app.mes.lotes import Atribuidor
 from app.transforms import get_transform
@@ -250,9 +250,13 @@ class _Ops:
         return self._ids[chave]
 
     def molde_de(self, ordem_id: int) -> int | None:
+        """Molde que esta máquina roda para a OP. No conjunto, o da peça desta máquina."""
         if ordem_id not in self._moldes:
-            row = self.c.execute("SELECT molde_id FROM ordens WHERE id = ?", (ordem_id,)).fetchone()
-            self._moldes[ordem_id] = row["molde_id"] if row else None
+            eh_conj, molde = conjunto.molde_na_maquina(self.c, ordem_id, self.maquina["id"])
+            if not eh_conj:
+                row = self.c.execute("SELECT molde_id FROM ordens WHERE id = ?", (ordem_id,)).fetchone()
+                molde = row["molde_id"] if row else None
+            self._moldes[ordem_id] = molde
         return self._moldes[ordem_id]
 
     def sincronizar(self, eventos_op: list[Ponto], ciclos: list[Ponto]) -> None:

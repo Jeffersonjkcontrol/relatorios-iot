@@ -689,4 +689,21 @@ CREATE UNIQUE INDEX ux_operador_hab ON operador_habilitacoes (funcionario_codigo
 CREATE INDEX ix_sinais_maq_papel ON sinais (maquina_id, variavel, ts_ms);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11]
+# V12 — OP de conjunto: produto completo feito de peças de moldes diferentes.
+# Cada linha é um molde (uma peça) que roda na sua máquina; a OP conta conjuntos
+# completos (a peça mais atrasada manda). Ver app/mes/conjunto.py.
+V12 = """
+CREATE TABLE ordem_moldes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ordem_id INTEGER NOT NULL REFERENCES ordens(id) ON DELETE CASCADE,
+    molde_id INTEGER NOT NULL REFERENCES moldes(id),
+    maquina_id INTEGER REFERENCES maquinas(id) ON DELETE SET NULL,   -- máquina planejada para a peça
+    pecas_por_conjunto INTEGER NOT NULL DEFAULT 1 CHECK (pecas_por_conjunto > 0),
+    seq INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (ordem_id, molde_id)
+);
+CREATE INDEX ix_ordem_moldes_molde ON ordem_moldes (molde_id);
+CREATE INDEX ix_ordem_moldes_maquina ON ordem_moldes (maquina_id);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12]

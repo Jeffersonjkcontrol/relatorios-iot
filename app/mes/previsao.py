@@ -19,6 +19,8 @@ def prever(c: sqlite3.Connection, ordens: list[dict], agora: int | None = None) 
     """Acrescenta em cada OP em produção: previsao_ms, ritmo_h, previsao_base e atrasada."""
     agora = agora or agora_ms()
     rodando = [o for o in ordens if o.get("status") == "em_producao" and o.get("restante")]
+    _prever_conjuntos(c, [o for o in rodando if o.get("linhas")], agora)
+    rodando = [o for o in rodando if not o.get("linhas")]
     if not rodando:
         return
     ids = [o["id"] for o in rodando]
@@ -41,11 +43,55 @@ def prever(c: sqlite3.Connection, ordens: list[dict], agora: int | None = None) 
         o["ritmo_h"] = round(pecas_h)
         o["previsao_base"] = base
         o["previsao_ms"] = int(agora + o["restante"] / pecas_h * 3600000)
-        prazo = o.get("data_fim_prev")
-        if prazo:
-            from app.mes import tempo
-            fim_do_prazo = tempo.parse_local(str(prazo)[:10]) + 86400000      # vale até o fim do dia
-            o["atrasada"] = o["previsao_ms"] > fim_do_prazo
+        _marcar_atraso(o)
+
+
+def _marcar_atraso(o: dict) -> None:
+    prazo = o.get("data_fim_prev")
+    if prazo and o.get("previsao_ms"):
+        from app.mes import tempo
+        fim_do_prazo = tempo.parse_local(str(prazo)[:10]) + 86400000      # vale até o fim do dia
+        o["atrasada"] = o["previsao_ms"] > fim_do_prazo
+
+
+def _prever_conjuntos(c: sqlite3.Connection, ops: list[dict], agora: int) -> None:
+    """OP de vários moldes: cada peça tem o seu ritmo; a OP termina quando a peça
+    mais lenta terminar. ritmo_h da OP = conjuntos/h (o da peça gargalo)."""
+    if not ops:
+        return
+    from app.mes.conjunto import CASA_CONTAGEM
+    ids = [o["id"] for o in ops]
+    ritmo = {(r["ordem_id"], r["linha_id"]): (r["pecas"], r["ini"]) for r in c.execute(
+        f"SELECT l.ordem_id, l.id AS linha_id, SUM(k.pecas) AS pecas, MIN(k.ref_ms) AS ini "
+        f"FROM ordem_moldes l JOIN contagens k ON k.ordem_id = l.ordem_id AND {CASA_CONTAGEM} "
+        f"WHERE l.ordem_id IN ({','.join('?' * len(ids))}) AND k.ref_ms >= ? AND k.pecas > 0 "
+        f"GROUP BY l.ordem_id, l.id", [*ids, agora - JANELA_RITMO_MS])}
+    for o in ops:
+        fim, conj_h, bases = None, None, set()
+        for l in o["linhas"]:
+            pecas_h, base = None, None
+            if (o["id"], l["id"]) in ritmo:
+                pecas, ini = ritmo[(o["id"], l["id"])]
+                horas = max(agora - min(ini, agora - 15 * 60 * 1000), 15 * 60 * 1000) / 3600000
+                if pecas >= MIN_PECAS_RITMO:
+                    pecas_h, base = pecas / horas, "real"
+            if pecas_h is None and l.get("ciclo_s"):
+                pecas_h, base = 3600 / l["ciclo_s"] * (l.get("cavidades") or 1), "teorico"
+            l["ritmo_h"], l["previsao_base"] = (round(pecas_h), base) if pecas_h else (None, None)
+            if not l.get("restante_pecas"):
+                continue                         # esta peça já fechou a quantidade
+            if not pecas_h:
+                fim = None
+                break                            # sem ritmo numa peça: não dá para prever a OP
+            l["previsao_ms"] = int(agora + l["restante_pecas"] / pecas_h * 3600000)
+            fim = max(fim or 0, l["previsao_ms"])
+            conj = pecas_h / l["pecas_por_conjunto"]
+            conj_h = conj if conj_h is None else min(conj_h, conj)
+            bases.add(base)
+        if fim:
+            o["previsao_ms"], o["ritmo_h"] = fim, round(conj_h)
+            o["previsao_base"] = "teorico" if "teorico" in bases else "real"
+            _marcar_atraso(o)
 
 
 def preventiva(m: dict) -> dict:

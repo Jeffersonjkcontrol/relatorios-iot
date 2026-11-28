@@ -89,6 +89,49 @@ Estados: planejada → liberada → em produção ⇄ pausada → concluída (ou
 - OP pausada que não volta à máquina em 7 dias é encerrada sozinha (`auto_concluir_dias`).
 - Cartão batido de novo reabre uma OP concluída.
 
+### Molde da OP
+
+No formulário da OP (Nova OP / editar), o campo **Molde** lista primeiro os moldes
+ligados ao produto. Ciclo e cavidades em branco herdam do molde (o campo mostra o
+valor herdado). Se o produto tem um molde só, ele já vem escolhido. Com o molde
+informado, a OP começa sozinha quando esse molde cicla na máquina (início automático).
+
+### OP de conjunto (produto completo feito com vários moldes)
+
+Quando o produto completo precisa de peças de moldes diferentes — ex.: balde =
+1 corpo + 1 tampa + 2 alças —, marque **"Produto completo montado com peças de
+moldes diferentes"** e preencha uma linha por peça: **molde**, **máquina** e
+**peças por conjunto**.
+
+```
+OP-3001  Balde 20 L completo   quantidade 5.000
+  M-CORPO  ×1  Injetora 01   4.800 peças  → 4.800 conjuntos
+  M-TAMPA  ×1  Injetora 02   5.100 peças  → 5.100
+  M-ALCA   ×2  Injetora 03   7.800 peças  → 3.900   ← gargalo
+Conjuntos completos: 3.900
+```
+
+- A OP conta **conjuntos completos**: em cada peça, peças boas ÷ peças por conjunto;
+  vale o menor (a peça mais atrasada manda). Não há estoque separado de peça.
+- Refugo é apontado **na peça** (o diálogo de refugo pergunta qual). O refugo da OP
+  são os conjuntos que deixaram de fechar por causa dele.
+- **Iniciar** sem escolher máquina abre a OP em todas as máquinas das peças. Cada
+  peça também começa sozinha quando o seu molde cicla — mesmo com a OP já rodando
+  nas outras máquinas. Pausar uma máquina não pausa as outras.
+- Qual peça recebe cada contagem: a do molde que a máquina informa; sem molde no
+  contexto, a peça planejada para aquela máquina. Por isso duas peças do mesmo
+  conjunto não podem ficar na mesma máquina.
+- **Previsão**: a OP termina quando a peça mais lenta terminar. No **PCP**, cada
+  peça entra na fila da sua máquina (quantidade em peças = conjuntos × peças por
+  conjunto, ciclo e cavidades do molde); arrastar muda só a prioridade — a máquina
+  de cada peça é trocada na OP.
+- **Nova OP** do mesmo produto sugere a estrutura da última OP de conjunto
+  ("usar a mesma estrutura").
+- Aproximações: a ficha técnica é do produto completo — o consumo de matéria-prima é
+  por conjunto e a repartição entre os lotes de MP das máquinas é proporcional. Na
+  expedição, o lote que acompanha o produto é o da **1ª peça** da lista (em conjuntos).
+- ERP: `POST /api/v1/ordens` com `moldes: [{molde_codigo, maquina, pecas_por_conjunto}]`.
+
 ---
 
 ## 4. Legenda dos cartões
@@ -517,6 +560,7 @@ app/mes/
   tempo.py             fuso, dia fabril, turnos
   cadastros.py         máquinas, produtos, moldes, matérias-primas, turnos, refugo
   ordens.py            OPs: estados, execuções, auditoria
+  conjunto.py          OP de vários moldes (ordem_moldes): conjuntos completos
   lotes.py             atribuição de produção a OP e lote
   ingestao.py          pontos da plataforma -> ciclos, contagens, paradas
   coletor.py           laço de coleta, histórico inicial

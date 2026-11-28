@@ -34,7 +34,7 @@ CAMPOS = (
     "classe", "categoria", "liberar", "status", "cliente", "pedido", "provider", "model",
     "modulo", "visivel", "amostra", "reprovadas", "resultado", "lote_mp_id", "mp_id",
     "intervalo_min", "produto_id", "manut_intervalo_ciclos", "documento", "item_tipo", "item_id",
-    "lote_codigo", "contado", "minimo", "estoque_minimo", "fornecedor", "molde_codigo", "peso_galho_g", "uf",
+    "lote_codigo", "contado", "minimo", "estoque_minimo", "fornecedor", "molde_codigo", "molde_id", "moldes", "peso_galho_g", "uf",
     "cidade", "data_entrega", "data_pedido", "ordem_ids", "data_prevista", "preco_unitario", "prazo_compra_dias",
     "lote_compra", "custo_hora_padrao", "placa", "motorista", "transportadora", "sim", "automatico",
     "funcionario_codigo", "maquinas", "valida_ate",
