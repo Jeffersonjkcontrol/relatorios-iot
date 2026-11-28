@@ -33,6 +33,7 @@
 </div>
 
 <section class="aba" id="aba-geral">
+  <div class="card warnings" id="alerta-preventiva" hidden style="margin-top:0;"></div>
   <div class="stats-grid" id="kpis"></div>
   <div class="card" style="padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
     <span class="hint">Mostrar:</span>
@@ -97,7 +98,7 @@
   <div class="card">
     <div class="table-wrap" style="max-height:620px;"><table class="moldes-table"><thead><tr>
       <th>OP</th><th>Produto</th><th>Máquina</th><th class="num">Boas</th><th class="num">Planejado</th>
-      <th style="min-width:140px;">Progresso</th><th>Origem</th><th></th>
+      <th style="min-width:140px;">Progresso</th><th>Previsão de término</th><th>Origem</th><th></th>
     </tr></thead><tbody id="tab-ordens"></tbody></table></div>
   </div>
 </section>
@@ -186,6 +187,27 @@
     <div id="ref-lista" style="margin-top:var(--space-4);"></div>
   </form>
 </dialog>
+<dialog id="dlg-mp" class="dlg">
+  <form method="dialog" id="form-mp">
+    <h2 class="card-titulo">Matéria-prima da OP <span id="mp-num"></span></h2>
+    <p class="hint">Registre cada lote de resina/master que entra na máquina. Abastecer um lote novo da mesma matéria-prima encerra o anterior.</p>
+    <p class="warnings" id="mp-sem-cadastro" hidden>Nenhuma matéria-prima cadastrada. Peça para cadastrar em Configurações → Matérias-primas.</p>
+    <label>Lote<select name="lote_mp_id"></select></label>
+    <div class="grid" id="mp-novo" hidden style="margin-top:var(--space-3);">
+      <label>Matéria-prima<select name="mp_id"></select></label>
+      <label>Nº do lote<input name="novo_codigo" maxlength="60"></label>
+      <label>Fornecedor<input name="fornecedor" maxlength="80"></label>
+    </div>
+    <div class="grid" style="margin-top:var(--space-3);">
+      <label>Quantidade (opcional)<input name="quantidade" type="number" step="0.01" min="0"></label>
+      <label>Observação<input name="observacao" maxlength="300"></label>
+    </div>
+    <p class="error" id="mp-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Abastecer</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+    <div id="mp-lista" style="margin-top:var(--space-4);"></div>
+  </form>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
@@ -240,6 +262,17 @@ async function geral() {
   $('mes-sub').textContent = r.periodo.rotulo + ' · ' + r.total_maquinas + ' máquinas';
   grade();
   $('geral-status').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR');
+  alertasPreventiva();
+}
+async function alertasPreventiva() {
+  const lista = await jget('/api/mes/moldes/alertas').catch(() => []);
+  const el = $('alerta-preventiva');
+  el.hidden = !lista.length;
+  if (!lista.length) return;
+  const vencidos = lista.filter(m => m.situacao === 'vencida');
+  el.innerHTML = `<strong>Preventiva de molde:</strong> ${vencidos.length ? vencidos.length + ' vencida(s)' : ''}${vencidos.length && vencidos.length < lista.length ? ', ' : ''}${lista.length - vencidos.length ? (lista.length - vencidos.length) + ' perto do limite' : ''}.
+    <ul>${lista.slice(0, 6).map(m => `<li>${esc(m.codigo)} — ${esc(m.descricao)}: ${num(m.batidas_desde)} batidas (${String(m.pct).replace('.', ',')}%)</li>`).join('')}</ul>
+    ${lista.length > 6 ? `<span class="hint">e mais ${lista.length - 6}.</span> ` : ''}<a href="/config#moldes">Ver moldes</a>`;
 }
 function grade() {
   const lista = maquinas.filter(m => !filtro || m.status === filtro);
@@ -331,11 +364,17 @@ async function ordensAba() {
     <td>${esc(o.exec_maquinas || o.maquina_nome || '')}</td><td class="num">${num(o.qtd_boas)}</td>
     <td class="num">${o.quantidade ? num(o.quantidade) : '—'}</td>
     <td>${o.pct == null ? '' : `<div class="prog" title="${o.pct}%"><i style="width:${o.pct}%"></i></div>`}</td>
+    <td>${previsaoOp(o)}</td>
     <td>${esc(o.origem_rotulo)}</td>
     <td style="white-space:nowrap; text-align:right;">${acoes(o)}</td></tr>`).join('')
-    || '<tr><td colspan="8" class="hint" style="padding:var(--space-5); text-align:center;">Nenhuma ordem aqui.</td></tr>';
+    || '<tr><td colspan="9" class="hint" style="padding:var(--space-5); text-align:center;">Nenhuma ordem aqui.</td></tr>';
   ordensNaTela = Object.fromEntries(d.ordens.map(o => [o.id, o]));
   document.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => acaoOp(b.dataset.acao, ordensNaTela[b.dataset.id]));
+}
+function previsaoOp(o) {
+  if (!o.previsao_ms) return o.status === 'em_producao' && o.restante ? '<span class="hint">sem ritmo ainda</span>' : '';
+  const titulo = `${num(o.ritmo_h)} peças/h — ${o.previsao_base === 'real' ? 'ritmo real das últimas 2 h' : 'pelo ciclo padrão (sem produção recente)'}`;
+  return `<span title="${titulo}">${hora(o.previsao_ms)}</span>${o.previsao_base === 'teorico' ? ' <span class="chip">teórico</span>' : ''}${o.atrasada ? ' <span class="chip chip-critico">depois da entrega</span>' : ''}`;
 }
 let ordensNaTela = {}, base = null;
 async function carregarBase() {
@@ -350,6 +389,7 @@ function acoes(o) {
   if (PODE.op_executar && st === 'em_producao') a.push(b('pausar', 'pausar'));
   if (PODE.op_executar && ['em_producao', 'pausada'].includes(st)) a.push(b('concluir', 'concluir'));
   if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('refugo', 'refugo'));
+  if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('mp', 'matéria-prima'));
   if (PODE.op_planejar && !['concluida', 'cancelada'].includes(st)) a.push(b('editar', o.cadastro_incompleto ? 'completar' : 'editar'));
   if (PODE.op_planejar && ['planejada', 'liberada'].includes(st)) a.push(b('cancelar', 'cancelar'));
   if (PODE.op_planejar && ['concluida', 'cancelada'].includes(st)) a.push(b('reabrir', 'reabrir'));
@@ -386,6 +426,7 @@ async function acaoOp(acao, o) {
     listarRefugos(o.id);
     return $('dlg-ref').showModal();
   }
+  if (acao === 'mp') return abrirMp(o);
   const pergunta = {concluir: 'Concluir', cancelar: 'Cancelar', pausar: 'Pausar'}[acao];
   if (pergunta && !confirm(`${pergunta} a OP ${o.numero}?`)) return;
   try { await post(`/api/mes/ordens/${o.id}/${acao}`); ordensAba(); } catch (e) { alert(e.message); }
@@ -396,6 +437,44 @@ async function listarRefugos(ordemId) {
     lista.map(r => `<tr><td class="num">${hora(r.ts_ms)}</td><td class="num">${num(r.quantidade)}</td><td>${esc(r.motivo_descricao || '')}</td><td>${esc(r.usuario)}</td></tr>`).join('') +
     '</tbody></table>' : '<p class="hint">Nenhum refugo apontado nesta OP.</p>';
 }
+/* ---- matéria-prima abastecida na máquina da OP ---- */
+async function abrirMp(o) {
+  const f = $('form-mp');
+  f.reset(); $('mp-erro').textContent = ''; $('mp-num').textContent = o.numero; f.dataset.id = o.id;
+  const [lotes, mps] = await Promise.all([jget('/api/mes/lotes-mp'), jget('/api/mes/mps')]);
+  f.lote_mp_id.innerHTML = '<option value="">— lote novo —</option>' +
+    lotes.map(l => `<option value="${l.id}">${esc(l.codigo)} · ${esc(l.mp_codigo)} — ${esc(l.mp_descricao)}</option>`).join('');
+  f.mp_id.innerHTML = mps.filter(m => m.ativo).map(m => `<option value="${m.id}">${esc(m.codigo)} — ${esc(m.descricao)}</option>`).join('');
+  $('mp-sem-cadastro').hidden = mps.length > 0;
+  if (lotes.length) f.lote_mp_id.value = lotes[0].id;
+  novoLoteVisivel();
+  listarConsumos(o.id);
+  $('dlg-mp').showModal();
+}
+function novoLoteVisivel() { $('mp-novo').hidden = !!$('form-mp').lote_mp_id.value; }
+$('form-mp').lote_mp_id.onchange = novoLoteVisivel;
+async function listarConsumos(ordemId) {
+  const lista = await jget('/api/mes/consumos?ordem_id=' + ordemId);
+  $('mp-lista').innerHTML = lista.length ? '<table class="moldes-table"><thead><tr><th>Lote</th><th>Matéria-prima</th><th>Máquina</th><th>Desde</th><th>Até</th><th></th></tr></thead><tbody>' +
+    lista.map(k => `<tr><td><code>${esc(k.lote_codigo)}</code></td><td>${esc(k.mp_descricao)}</td><td>${esc(k.maquina_nome)}</td>
+      <td class="num">${hora(k.inicio_ms)}</td><td class="num">${k.fim_ms ? hora(k.fim_ms) : '<span class="chip chip-ok">em uso</span>'}</td>
+      <td>${k.fim_ms ? '' : `<button type="button" class="btn-link" data-fim-consumo="${k.id}">terminou</button>`}</td></tr>`).join('') +
+    '</tbody></table>' : '<p class="hint">Nenhum lote de matéria-prima abastecido nesta OP.</p>';
+  document.querySelectorAll('[data-fim-consumo]').forEach(b => b.onclick = async () => {
+    try { await post(`/api/mes/consumos/${b.dataset.fimConsumo}/encerrar`); listarConsumos(ordemId); } catch (e) { $('mp-erro').textContent = e.message; }
+  });
+}
+$('form-mp').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target, d = Object.fromEntries(new FormData(f));
+  try {
+    let lote = d.lote_mp_id;
+    if (!lote) lote = (await post('/api/mes/lotes-mp', {mp_id: d.mp_id, codigo: d.novo_codigo, fornecedor: d.fornecedor})).id;
+    await post('/api/mes/consumos', {ordem_id: f.dataset.id, lote_mp_id: lote, quantidade: d.quantidade, observacao: d.observacao});
+    f.quantidade.value = ''; f.observacao.value = ''; $('mp-erro').textContent = '';
+    abrirMp(ordensNaTela[f.dataset.id]);
+  } catch (e) { $('mp-erro').textContent = e.message; }
+};
 if ($('btn-nova-op')) $('btn-nova-op').onclick = () => abrirOp(null);
 $('form-ini').onsubmit = async ev => {
   ev.preventDefault();

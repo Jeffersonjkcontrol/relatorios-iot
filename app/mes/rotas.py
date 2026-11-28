@@ -13,7 +13,9 @@ from fastapi.responses import HTMLResponse, Response
 
 from app import cadastros as legenda
 from app.auth import User, pode, require_gestor, require_perm, require_user
-from app.mes import apontamentos, cadastros, cartoes, config, eventos, ingestao, integracao, ordens, producao, rastreabilidade
+from app.mes import apontamentos, cadastros, cartoes, config, eventos, ingestao, integracao, ordens, previsao, producao, rastreabilidade
+from app.mes.db import get_conn
+from app.modulos import registro as modulos
 from app.mes.coletor import ativar_mes, coletor, desativar_mes, reconhecer_conta
 
 router = APIRouter()
@@ -133,8 +135,10 @@ def api_lote(codigo: str, user: User = Depends(require_user)):
 def api_ordens(status: str = "", busca: str = "", incompletas: bool = False,
                user: User = Depends(require_user)):
     lista = [s for s in status.split(",") if s] or None
-    return {"contagem": ordens.contagem_por_status(),
-            "ordens": ordens.listar(status=lista, busca=busca, incompletas=incompletas)}
+    resultado = ordens.listar(status=lista, busca=busca, incompletas=incompletas)
+    with get_conn() as c:
+        previsao.prever(c, resultado)
+    return {"contagem": ordens.contagem_por_status(), "ordens": resultado}
 
 
 @router.post("/api/mes/ordens/{ordem_id}/completar")
@@ -276,6 +280,146 @@ def api_excluir_produto(produto_id: int, user: User = Depends(require_perm("cada
         cadastros.excluir_produto(produto_id)
     except ValueError as e:
         raise _erro(e)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ moldes
+def _com_preventiva(m: dict, mostrar: bool) -> dict:
+    m = dict(m)
+    if mostrar:
+        m["preventiva"] = previsao.preventiva(m)
+    return m
+
+
+@router.get("/api/mes/moldes")
+def api_moldes_cadastro(busca: str = "", user: User = Depends(require_perm("cadastros", "manutencao"))):
+    mostrar = modulos.liberado("manutencao")
+    return {"preventiva": mostrar, "pode_registrar": mostrar and modulos.liberado("manutencao", escrita=True),
+            "moldes": [_com_preventiva(m, mostrar) for m in cadastros.listar_moldes(busca)]}
+
+
+@router.get("/api/mes/moldes/alertas")
+def api_moldes_alertas(user: User = Depends(require_user)):
+    """Moldes com preventiva vencida ou perto (módulo Manutenção). Vazio se o módulo está desligado."""
+    if not modulos.liberado("manutencao"):
+        return []
+    out = []
+    for m in cadastros.listar_moldes(so_ativos=True):
+        p = previsao.preventiva(m)
+        if p["situacao"] in ("atencao", "vencida"):
+            out.append({"id": m["id"], "codigo": m["codigo"], "descricao": m["descricao"], **p})
+    return sorted(out, key=lambda x: -x["pct"])
+
+
+@router.post("/api/mes/moldes")
+def api_salvar_molde(dados: dict = Body(...), user: User = Depends(require_perm("cadastros"))):
+    try:
+        molde_id = int(dados["id"]) if dados.get("id") else None
+        if molde_id is None:
+            existente = cadastros.obter_molde_por_codigo(str(dados.get("codigo") or ""))
+            molde_id = existente["id"] if existente else None
+        return {"id": cadastros.salvar_molde(dados, molde_id)}
+    except ValueError as e:
+        raise _erro(e)
+
+
+@router.delete("/api/mes/moldes/{molde_id}")
+def api_excluir_molde(molde_id: int, user: User = Depends(require_perm("cadastros"))):
+    try:
+        cadastros.excluir_molde(molde_id)
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
+
+
+@router.post("/api/mes/moldes/{molde_id}/manutencao",
+             dependencies=[Depends(modulos.exigir("manutencao", escrita=True))])
+def api_preventiva_feita(molde_id: int, user: User = Depends(require_perm("manutencao"))):
+    try:
+        cadastros.registrar_manutencao_molde(molde_id)
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
+
+
+# --------------------------------------------- matérias-primas e seus lotes
+@router.get("/api/mes/mps")
+def api_mps(user: User = Depends(require_user)):
+    return cadastros.listar_mps()
+
+
+@router.post("/api/mes/mps")
+def api_salvar_mp(dados: dict = Body(...), user: User = Depends(require_perm("cadastros"))):
+    try:
+        mp_id = int(dados["id"]) if dados.get("id") else None
+        if mp_id is None:
+            codigo = str(dados.get("codigo") or "").strip().lower()
+            existente = next((m for m in cadastros.listar_mps() if m["codigo"].lower() == codigo), None)
+            mp_id = existente["id"] if existente else None
+        return {"id": cadastros.salvar_mp(dados, mp_id)}
+    except ValueError as e:
+        raise _erro(e)
+
+
+@router.delete("/api/mes/mps/{mp_id}")
+def api_excluir_mp(mp_id: int, user: User = Depends(require_perm("cadastros"))):
+    try:
+        cadastros.excluir_mp(mp_id)
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
+
+
+@router.get("/api/mes/lotes-mp")
+def api_lotes_mp(busca: str = "", mp_id: int | None = None, user: User = Depends(require_user)):
+    return cadastros.listar_lotes_mp(busca, mp_id)
+
+
+@router.post("/api/mes/lotes-mp")
+def api_salvar_lote_mp(dados: dict = Body(...), user: User = Depends(require_perm("cadastros", "apontar"))):
+    """Recebimento de lote. Quem aponta também cadastra o lote na hora de abastecer."""
+    try:
+        return {"id": cadastros.salvar_lote_mp(dados, int(dados["id"]) if dados.get("id") else None)}
+    except ValueError as e:
+        raise _erro(e)
+
+
+@router.delete("/api/mes/lotes-mp/{lote_id}")
+def api_excluir_lote_mp(lote_id: int, user: User = Depends(require_perm("cadastros"))):
+    try:
+        cadastros.excluir_lote_mp(lote_id)
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
+
+
+# ------------------------------------------------- abastecimento de MP na máquina
+@router.get("/api/mes/consumos")
+def api_consumos(ordem_id: int | None = None, maquina_id: int | None = None,
+                 user: User = Depends(require_user)):
+    return apontamentos.listar_consumos(ordem_id=ordem_id, maquina_id=maquina_id)
+
+
+@router.post("/api/mes/consumos")
+def api_abastecer(dados: dict = Body(...), user: User = Depends(require_perm("apontar"))):
+    try:
+        return {"id": apontamentos.abastecer_mp(dados, user.username)}
+    except ValueError as e:
+        raise _erro(e)
+
+
+@router.post("/api/mes/consumos/{consumo_id}/encerrar")
+def api_encerrar_consumo(consumo_id: int, user: User = Depends(require_perm("apontar"))):
+    try:
+        apontamentos.encerrar_consumo(consumo_id)
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
+
+
+@router.delete("/api/mes/consumos/{consumo_id}")
+def api_excluir_consumo(consumo_id: int, user: User = Depends(require_perm("refugo_excluir"))):
+    apontamentos.excluir_consumo(consumo_id)
     return {"ok": True}
 
 

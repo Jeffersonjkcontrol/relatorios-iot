@@ -28,7 +28,8 @@ PERMISSOES: dict[str, tuple[str, str]] = {
     "op_planejar": ("Planejar OP", "Criar, editar, liberar, cancelar e reabrir OPs; importar OPs por CSV"),
     "refugo_excluir": ("Excluir refugo", "Excluir um apontamento de refugo"),
     "legenda": ("Legenda", "Editar códigos de parada e funcionários"),
-    "cadastros": ("Produtos e turnos", "Editar produtos (ciclo padrão) e turnos"),
+    "cadastros": ("Cadastros", "Editar produtos, moldes, matérias-primas e lotes, e turnos"),
+    "manutencao": ("Manutenção", "Registrar a preventiva de molde como feita (módulo Manutenção)"),
     "cartoes": ("Cartões RFID", "Gravar e ler cartões RFID"),
     "relatorios": ("Relatórios", "Gerar relatórios em PDF e CSV"),
     "ia": ("IA", "Usar o assistente de IA"),
@@ -38,13 +39,14 @@ PERMISSOES: dict[str, tuple[str, str]] = {
 PADRAO: dict[str, list[str]] = {
     "operador": ["op_executar", "apontar", "relatorios", "ia"],
     "supervisor": ["op_executar", "apontar", "op_planejar", "refugo_excluir", "legenda", "cadastros",
-                   "cartoes", "relatorios", "ia"],
+                   "cartoes", "relatorios", "ia", "manutencao"],
 }
 
 # Abas de Configurações e a permissão que cada uma exige (None = só gestor)
 ABAS_CONFIG = {
     "geral": None, "paradas": "legenda", "funcionarios": "legenda", "cartoes": "cartoes",
-    "produtos": "cadastros", "turnos": "cadastros", "coleta": None, "integracoes": None,
+    "produtos": "cadastros", "moldes": "cadastros", "mps": "cadastros", "turnos": "cadastros",
+    "coleta": None, "integracoes": None,
 }
 
 

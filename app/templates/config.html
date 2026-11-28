@@ -13,6 +13,8 @@
   {% if 'funcionarios' in abas_config %}<button class="tab" data-aba="funcionarios">Funcionários</button>{% endif %}
   {% if 'cartoes' in abas_config %}<button class="tab" data-aba="cartoes">Cartões RFID</button>{% endif %}
   {% if 'produtos' in abas_config %}<button class="tab" data-aba="produtos">Produtos</button>{% endif %}
+  {% if 'moldes' in abas_config %}<button class="tab" data-aba="moldes">Moldes</button>{% endif %}
+  {% if 'mps' in abas_config %}<button class="tab" data-aba="mps">Matérias-primas</button>{% endif %}
   {% if 'turnos' in abas_config %}<button class="tab" data-aba="turnos">Turnos</button>{% endif %}
   {% if 'coleta' in abas_config %}<button class="tab" data-aba="coleta">Coleta MES</button>{% endif %}
   {% if 'integracoes' in abas_config %}<button class="tab" data-aba="integracoes">Integrações</button>{% endif %}
@@ -197,6 +199,64 @@
   </div>
 </section>
 
+<section class="aba hidden" id="aba-moldes">
+  <div class="card">
+    <h2 class="card-titulo">Moldes</h2>
+    <p class="config-desc">Ciclo padrão e cavidades do molde valem para as OPs que usam o molde. Moldes enviados pelo firmware das máquinas aparecem aqui sozinhos (origem "auto"). Salvar com um código existente atualiza o molde.</p>
+    <form class="linha-form" id="form-molde" style="grid-template-columns: 130px 1fr 110px 90px 160px 150px auto;">
+      <input type="hidden" name="id">
+      <label>Código<input name="codigo" required maxlength="40"></label>
+      <label>Descrição<input name="descricao" required minlength="2"></label>
+      <label>Ciclo padrão (s)<input name="ciclo_padrao_s" type="number" step="0.1" min="0.1"></label>
+      <label>Cavidades<input name="cavidades" type="number" min="1" max="128" value="1"></label>
+      <label>Produto<input name="produto_codigo" list="lista-prod-molde" placeholder="código"></label>
+      <label class="so-preventiva" hidden>Preventiva a cada (batidas)<input name="manut_intervalo_ciclos" type="number" min="1" placeholder="sem plano"></label>
+      <button type="submit" class="btn-primary">Salvar</button>
+    </form>
+    <datalist id="lista-prod-molde"></datalist>
+    <p class="status" id="molde-msg" style="margin-top:var(--space-2);"></p>
+    <p class="hint" id="molde-dica-preventiva" hidden style="margin-top:var(--space-2);">A preventiva por batidas faz parte do módulo <strong>Manutenção</strong> (Admin → Licença).</p>
+    <input type="text" id="busca-molde" placeholder="Buscar molde" style="max-width:260px; margin-top:var(--space-3);">
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Código</th><th>Descrição</th><th class="num">Ciclo</th><th class="num">Cav.</th><th>Produto</th>
+      <th class="so-preventiva num" hidden>Batidas desde a preventiva</th><th class="so-preventiva" hidden style="min-width:130px;">Preventiva</th><th></th>
+    </tr></thead><tbody id="tab-molde"></tbody></table></div>
+  </div>
+</section>
+
+<section class="aba hidden" id="aba-mps">
+  <div class="card">
+    <h2 class="card-titulo">Matérias-primas</h2>
+    <p class="config-desc">Resinas, master e aditivos. Os lotes recebidos ficam ligados à produção quando o operador abastece a máquina — é o que monta a rastreabilidade (de qual lote de resina saiu cada lote de peças).</p>
+    <form class="linha-form" id="form-mp" style="grid-template-columns: 140px 1fr 100px auto;">
+      <input type="hidden" name="id">
+      <label>Código<input name="codigo" required maxlength="40"></label>
+      <label>Descrição<input name="descricao" required minlength="2" placeholder="ex.: PP Homopolímero H503"></label>
+      <label>Unidade<input name="unidade" value="KG" maxlength="6"></label>
+      <button type="submit" class="btn-primary">Salvar</button>
+    </form>
+    <p class="status" id="mp-msg" style="margin-top:var(--space-2);"></p>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Código</th><th>Descrição</th><th>Unidade</th><th></th>
+    </tr></thead><tbody id="tab-mp"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Lotes recebidos</h2>
+    <form class="linha-form" id="form-lotemp" style="grid-template-columns: 1fr 160px 1fr 110px 150px auto;">
+      <label>Matéria-prima<select name="mp_id" required></select></label>
+      <label>Lote<input name="codigo" required maxlength="60" placeholder="nº do lote"></label>
+      <label>Fornecedor<input name="fornecedor" maxlength="80"></label>
+      <label>Quantidade<input name="quantidade" type="number" step="0.01" min="0"></label>
+      <label>Recebido em<input name="recebido_em" type="date"></label>
+      <button type="submit" class="btn-primary">Registrar</button>
+    </form>
+    <p class="status" id="lotemp-msg" style="margin-top:var(--space-2);"></p>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Lote</th><th>Matéria-prima</th><th>Fornecedor</th><th class="num">Quantidade</th><th>Recebido</th><th class="num">Abastecimentos</th><th></th>
+    </tr></thead><tbody id="tab-lotemp"></tbody></table></div>
+  </div>
+</section>
+
 <section class="aba hidden" id="aba-turnos">
   <div class="card">
     <h2 class="card-titulo">Turnos</h2>
@@ -290,6 +350,7 @@
 <script>
   const { currentPlatform, setPlatform, jget } = window.app;
   const $ = id => document.getElementById(id);
+  const num = n => Number(n || 0).toLocaleString('pt-BR');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const $sel = $('platform-select'), $msg = $('save-msg');
   $sel.value = currentPlatform();
@@ -317,6 +378,8 @@
     if (nome === 'coleta') coleta();
     if (nome === 'integracoes') integracoes();
     if (nome === 'produtos') produtos();
+    if (nome === 'moldes') moldes();
+    if (nome === 'mps') mps();
     rfAtivo = nome === 'cartoes';
     if (rfAtivo) cartoes();
     if (nome === 'turnos') turnos();
@@ -586,6 +649,104 @@
     ev.preventDefault();
     try { await envia('/api/mes/turnos', Object.fromEntries(new FormData(ev.target))); ev.target.reset(); ev.target.elements.id.value = ''; $('turno-msg').textContent = 'Salvo.'; turnos(); }
     catch (e) { $('turno-msg').textContent = 'Erro: ' + e.message; }
+  };
+
+  /* ---------- moldes ---------- */
+  let listaMolde = [], dadosMolde = {};
+  const SIT_PREV = {ok: ['', 'em dia'], atencao: ['chip-alerta', 'perto'], vencida: ['chip-critico', 'vencida'], sem_plano: ['', 'sem plano']};
+  async function moldes() {
+    const [d, prods] = await Promise.all([jget('/api/mes/moldes?busca=' + encodeURIComponent($('busca-molde').value)),
+                                          jget('/api/mes/produtos')]);
+    dadosMolde = d; listaMolde = d.moldes;
+    $('lista-prod-molde').innerHTML = prods.map(p => `<option value="${esc(p.codigo)}">${esc(p.descricao)}</option>`).join('');
+    document.querySelectorAll('#aba-moldes .so-preventiva').forEach(el => el.hidden = !d.preventiva);
+    $('molde-dica-preventiva').hidden = d.preventiva;
+    $('tab-molde').innerHTML = listaMolde.map((m, i) => {
+      const p = m.preventiva;
+      const prev = !d.preventiva ? '' : `<td class="num">${num(p.batidas_desde)}${m.manut_intervalo_ciclos ? ' / ' + num(m.manut_intervalo_ciclos) : ''}</td>
+        <td>${p.pct == null ? '<span class="chip">sem plano</span>' : `<div class="prog" title="${p.pct}%"><i style="width:${Math.min(100, p.pct)}%; ${p.situacao === 'vencida' ? 'background:var(--danger)' : p.situacao === 'atencao' ? 'background:var(--warning)' : ''}"></i></div>
+          <span class="chip ${SIT_PREV[p.situacao][0]}">${SIT_PREV[p.situacao][1]}</span>`}</td>`;
+      return `<tr style="${m.ativo ? '' : 'opacity:.5'}"><td><code>${esc(m.codigo)}</code>${m.origem === 'auto' ? ' <span class="chip">auto</span>' : ''}</td>
+        <td><strong>${esc(m.descricao)}</strong></td><td class="num">${m.ciclo_padrao_s == null ? '—' : br(m.ciclo_padrao_s) + ' s'}</td>
+        <td class="num">${m.cavidades}</td><td>${m.produto_codigo ? esc(m.produto_codigo) : '—'}</td>${prev}
+        <td style="text-align:right; white-space:nowrap;">
+          ${d.pode_registrar && m.manut_intervalo_ciclos ? `<button class="btn-link" data-prev-molde="${m.id}" data-nome="${esc(m.descricao)}">preventiva feita</button>` : ''}
+          <button class="btn-link" data-ed-molde="${i}">editar</button>
+          <button class="btn-link" data-ex-molde="${m.id}" data-nome="${esc(m.descricao)}">excluir</button></td></tr>`;
+    }).join('') || `<tr><td colspan="8" class="hint" style="padding:var(--space-5); text-align:center;">Nenhum molde cadastrado.</td></tr>`;
+    document.querySelectorAll('[data-ed-molde]').forEach(b => b.onclick = () => {
+      const m = listaMolde[b.dataset.edMolde], f = $('form-molde');
+      f.elements.id.value = m.id; f.codigo.value = m.codigo; f.descricao.value = m.descricao;
+      f.ciclo_padrao_s.value = m.ciclo_padrao_s ?? ''; f.cavidades.value = m.cavidades;
+      f.produto_codigo.value = m.produto_codigo || ''; f.manut_intervalo_ciclos.value = m.manut_intervalo_ciclos ?? '';
+      f.descricao.focus();
+    });
+    document.querySelectorAll('[data-ex-molde]').forEach(b => b.onclick = async () => {
+      if (!confirm(`Excluir o molde "${b.dataset.nome}"?`)) return;
+      try { await envia('/api/mes/moldes/' + b.dataset.exMolde, null, 'DELETE'); moldes(); } catch (e) { $('molde-msg').textContent = 'Erro: ' + e.message; }
+    });
+    document.querySelectorAll('[data-prev-molde]').forEach(b => b.onclick = async () => {
+      if (!confirm(`Registrar a preventiva do molde "${b.dataset.nome}" como feita agora? A contagem de batidas recomeça do zero.`)) return;
+      try { await envia(`/api/mes/moldes/${b.dataset.prevMolde}/manutencao`); $('molde-msg').textContent = 'Preventiva registrada.'; moldes(); }
+      catch (e) { $('molde-msg').textContent = 'Erro: ' + e.message; }
+    });
+  }
+  $('busca-molde').oninput = window.app.debounced(moldes, 350);
+  $('form-molde').onsubmit = async ev => {
+    ev.preventDefault();
+    const dados = Object.fromEntries(new FormData(ev.target));
+    if (dados.produto_codigo) {
+      const p = (await jget('/api/mes/produtos?busca=' + encodeURIComponent(dados.produto_codigo)))
+        .find(x => x.codigo.toLowerCase() === dados.produto_codigo.toLowerCase());
+      if (!p) { $('molde-msg').textContent = `Erro: produto "${dados.produto_codigo}" não cadastrado (aba Produtos).`; return; }
+      dados.produto_id = p.id;
+    }
+    if (!dadosMolde.preventiva) {           // sem o módulo, não apaga o plano que já existir
+      const atual = listaMolde.find(m => String(m.id) === dados.id);
+      dados.manut_intervalo_ciclos = atual ? atual.manut_intervalo_ciclos ?? '' : '';
+    }
+    try { await envia('/api/mes/moldes', dados); ev.target.reset(); ev.target.elements.id.value = ''; $('molde-msg').textContent = 'Salvo.'; moldes(); }
+    catch (e) { $('molde-msg').textContent = 'Erro: ' + e.message; }
+  };
+
+  /* ---------- matérias-primas e lotes ---------- */
+  let listaMp = [];
+  async function mps() {
+    const [lista, lotes] = await Promise.all([jget('/api/mes/mps'), jget('/api/mes/lotes-mp')]);
+    listaMp = lista;
+    $('tab-mp').innerHTML = lista.map((m, i) => `<tr style="${m.ativo ? '' : 'opacity:.5'}"><td><code>${esc(m.codigo)}</code></td>
+      <td><strong>${esc(m.descricao)}</strong></td><td>${esc(m.unidade)}</td>
+      <td style="text-align:right; white-space:nowrap;"><button class="btn-link" data-ed-mp="${i}">editar</button>
+        <button class="btn-link" data-ex-mp="${m.id}" data-nome="${esc(m.descricao)}">excluir</button></td></tr>`).join('')
+      || '<tr><td colspan="4" class="hint" style="padding:var(--space-5); text-align:center;">Nenhuma matéria-prima cadastrada.</td></tr>';
+    $('form-lotemp').mp_id.innerHTML = lista.filter(m => m.ativo).map(m => `<option value="${m.id}">${esc(m.codigo)} — ${esc(m.descricao)}</option>`).join('');
+    $('tab-lotemp').innerHTML = lotes.map(l => `<tr><td><code>${esc(l.codigo)}</code></td><td>${esc(l.mp_codigo)} — ${esc(l.mp_descricao)}</td>
+      <td>${esc(l.fornecedor)}</td><td class="num">${l.quantidade == null ? '—' : br(l.quantidade) + ' ' + esc(l.mp_unidade)}</td>
+      <td class="num">${l.recebido_ms ? new Date(l.recebido_ms).toLocaleDateString('pt-BR') : '—'}</td><td class="num">${l.usos}</td>
+      <td style="text-align:right;">${l.usos ? '' : `<button class="btn-link" data-ex-lotemp="${l.id}" data-nome="${esc(l.codigo)}">excluir</button>`}</td></tr>`).join('')
+      || '<tr><td colspan="7" class="hint" style="padding:var(--space-5); text-align:center;">Nenhum lote registrado.</td></tr>';
+    document.querySelectorAll('[data-ed-mp]').forEach(b => b.onclick = () => {
+      const m = listaMp[b.dataset.edMp], f = $('form-mp');
+      f.elements.id.value = m.id; f.codigo.value = m.codigo; f.descricao.value = m.descricao; f.unidade.value = m.unidade;
+    });
+    document.querySelectorAll('[data-ex-mp]').forEach(b => b.onclick = async () => {
+      if (!confirm(`Excluir "${b.dataset.nome}"?`)) return;
+      try { await envia('/api/mes/mps/' + b.dataset.exMp, null, 'DELETE'); mps(); } catch (e) { $('mp-msg').textContent = 'Erro: ' + e.message; }
+    });
+    document.querySelectorAll('[data-ex-lotemp]').forEach(b => b.onclick = async () => {
+      if (!confirm(`Excluir o lote "${b.dataset.nome}"?`)) return;
+      try { await envia('/api/mes/lotes-mp/' + b.dataset.exLotemp, null, 'DELETE'); mps(); } catch (e) { $('lotemp-msg').textContent = 'Erro: ' + e.message; }
+    });
+  }
+  $('form-mp').onsubmit = async ev => {
+    ev.preventDefault();
+    try { await envia('/api/mes/mps', Object.fromEntries(new FormData(ev.target))); ev.target.reset(); ev.target.elements.id.value = ''; $('mp-msg').textContent = 'Salvo.'; mps(); }
+    catch (e) { $('mp-msg').textContent = 'Erro: ' + e.message; }
+  };
+  $('form-lotemp').onsubmit = async ev => {
+    ev.preventDefault();
+    try { await envia('/api/mes/lotes-mp', Object.fromEntries(new FormData(ev.target))); ev.target.reset(); $('lotemp-msg').textContent = 'Lote registrado.'; mps(); }
+    catch (e) { $('lotemp-msg').textContent = 'Erro: ' + e.message; }
   };
 
   /* ---------- integrações ---------- */
