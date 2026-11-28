@@ -430,4 +430,12 @@ CREATE INDEX ix_inspecoes_ordem ON inspecoes (ordem_id, ts_ms);
 CREATE INDEX ix_inspecoes_lote ON inspecoes (lote_id);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5]
+# Resumo dos ciclos no lote: sobrevive à retenção dos ciclos brutos (retencao.py)
+V6 = """
+ALTER TABLE lotes ADD COLUMN ciclo_medio_ms REAL;
+ALTER TABLE lotes ADD COLUMN ciclo_min_ms INTEGER;
+ALTER TABLE lotes ADD COLUMN ciclo_max_ms INTEGER;
+ALTER TABLE lotes ADD COLUMN ciclo_quad_ms REAL;      -- média dos quadrados (ms²), para o desvio
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6]

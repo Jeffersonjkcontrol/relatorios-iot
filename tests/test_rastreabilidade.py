@@ -64,3 +64,43 @@ def test_etiqueta_em_pdf(banco, maq):
     pdf = rastreabilidade.etiqueta_pdf(codigo, "http://relatorios.local/mes?lote=" + codigo)
     assert pdf[:5] == b"%PDF-" and len(pdf) > 1500
     assert rastreabilidade.etiqueta_pdf("NAO-EXISTE", "http://x") is None
+
+
+# ------------------------------------------------------------ retenção dos ciclos
+def test_retencao_apaga_ciclos_antigos_e_preserva_o_lote(banco, maq):
+    from apoio import um
+    from app.mes import config, retencao
+    codigo = producao(banco, maq)
+    antes = rastreabilidade.genealogia(codigo)
+    assert um(banco, "SELECT COUNT(*) FROM ciclos") == 30
+
+    config.set_("retencao_ciclos_dias", "0")                      # 0 = nunca apaga
+    assert retencao.expurgar(agora=t(0, dia=1000)) == 0
+
+    config.set_("retencao_ciclos_dias", "400")
+    assert retencao.expurgar(agora=t(0, dia=300)) == 0             # ainda dentro dos 400 dias
+    assert retencao.expurgar(agora=t(0, dia=401)) == 30
+    assert um(banco, "SELECT COUNT(*) FROM ciclos") == 0
+
+    depois = rastreabilidade.genealogia(codigo)
+    assert depois["lote"]["pecas"] == 180 and depois["lote"]["ciclos"] == 30
+    assert depois["ciclo"]["resumo"] is True
+    for k in ("leituras", "medio_s", "min_s", "max_s", "desvio_s"):
+        assert depois["ciclo"][k] == antes["ciclo"][k], k
+
+    # um refugo novo no lote recalcula tudo e o resumo continua lá
+    oid = ordens.obter_por_numero(A)["id"]
+    apontamentos.apontar_refugo({"ordem_id": oid, "quantidade": 2, "motivo": "REBARBA", "ts": t(8, 50)}, "ana")
+    g = rastreabilidade.genealogia(codigo)
+    assert g["lote"]["ciclos"] == 30 and g["lote"]["refugo"] == 2 and g["ciclo"]["medio_s"] == antes["ciclo"]["medio_s"]
+
+
+def test_retencao_nao_corta_lote_ainda_aberto(banco, maq):
+    from apoio import um
+    from app.mes import config, retencao
+    producao(banco, maq)
+    with banco.get_conn() as c:                                   # lote "termina" depois do corte
+        c.execute("UPDATE lotes SET fim_ms = ?", (t(0, dia=500),))
+    config.set_("retencao_ciclos_dias", "400")
+    assert retencao.expurgar(agora=t(0, dia=401)) == 0
+    assert um(banco, "SELECT COUNT(*) FROM ciclos") == 30

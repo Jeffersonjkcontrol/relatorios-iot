@@ -193,7 +193,25 @@ omitido para o número ficar legível de longe.
 
 ---
 
-## 6c. Gravar cartões RFID
+## 6c. Moldes, matéria-prima, previsão e qualidade
+
+- **Moldes** (Configurações → Moldes): ciclo padrão, cavidades e produto. Moldes
+  que o firmware envia no ciclo aparecem sozinhos (origem "auto").
+- **Matérias-primas** (Configurações → Matérias-primas): cadastro e lotes recebidos.
+  Na OP, a ação **matéria-prima** registra o lote que entrou na máquina (dá para
+  cadastrar o lote na hora). Abastecer um lote novo da mesma matéria-prima
+  encerra o anterior. É o que liga lote de resina → lote de peças na genealogia.
+- **Previsão de término** (Fábrica → Ordens): quanto falta ÷ ritmo. Ritmo real das
+  últimas 2 h; sem produção recente, pelo ciclo padrão × cavidades ("teórico").
+  Avisa quando a previsão passa da entrega.
+- **Refugo** apontado pela tela exige motivo (pelo ERP continua opcional).
+- Módulo **Manutenção** (licença): preventiva do molde a cada N batidas, alerta na
+  visão geral a partir de 90% e botão "preventiva feita".
+- Módulo **Qualidade** (licença): plano de inspeção por produto (a cada N minutos,
+  amostra de X peças), ação **inspeção** na OP, selo "inspeção atrasada" e alerta
+  na visão geral. Reprovar exige descrever o problema. Webhook `inspecao.registrada`.
+
+## 6d. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
 **ACR122U** plugado num PC da mesma rede do app.
@@ -328,6 +346,8 @@ app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
   atualiza nessa cadência; ciclo e status são de minuto em minuto.
 - Eventos de cartão enfileirados pelo firmware sem rede chegam com o horário da
   reconexão, não o da batida.
-- Os ciclos brutos não são expurgados (cerca de 90 mil linhas/dia com 45 máquinas).
-- Sem telas ainda para: matéria-prima e cadastro de moldes (as funções existem e
-  são testadas). OP, refugo, produtos e turnos têm tela.
+- Ciclos brutos (~90 mil leituras/dia com 45 máquinas) são guardados por 400 dias
+  (Configurações → Coleta MES; 0 = sempre). Antes de apagar, o resumo do ciclo
+  fica no lote — a genealogia continua completa. Peças, paradas, OPs, lotes e
+  refugo nunca são apagados. Períodos mais antigos que a retenção perdem o ciclo
+  real no OEE quando o produto/molde não tem ciclo padrão cadastrado.

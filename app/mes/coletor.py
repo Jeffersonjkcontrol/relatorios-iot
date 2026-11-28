@@ -52,6 +52,7 @@ class Coletor:
         self._acordar = asyncio.Event()
         self._variaveis: tuple[float, str, dict[str, tuple[int, str]]] | None = None
         self._ultima_faxina = 0.0
+        self._ultimo_expurgo_dia = -1     # retenção dos ciclos brutos: 1x por dia
         self.fase = "parado"             # parado | historico | ao_vivo | erro
         self.progresso = 0.0             # 0..1 durante o histórico
         self.ultimo_ok_ms: int | None = None
@@ -102,6 +103,11 @@ class Coletor:
         self._ultima_faxina = time.monotonic()
         from app import auditoria
         await asyncio.to_thread(auditoria.limpar_antigos)
+        hoje = agora_ms() // 86_400_000
+        if self._ultimo_expurgo_dia != hoje:
+            from app.mes import retencao
+            self._ultimo_expurgo_dia = hoje
+            await asyncio.to_thread(retencao.expurgar)
         dias = config.get_int("auto_concluir_dias", 0)
         if dias > 0 and config.mes_ativo():
             n = await asyncio.to_thread(ordens.encerrar_inativas, dias)

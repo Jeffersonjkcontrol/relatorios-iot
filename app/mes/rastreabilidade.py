@@ -93,6 +93,14 @@ def genealogia(codigo: str) -> dict | None:
         ciclo = {"leituras": len(seg), "medio_s": round(mean(seg), 2), "min_s": round(min(seg), 2),
                  "max_s": round(max(seg), 2), "desvio_s": round(pstdev(seg), 2),
                  "padrao_s": lote["ciclo_padrao_s"]}
+    elif lote.get("ciclo_medio_ms"):        # ciclos brutos já expurgados: resumo guardado no lote
+        medio = lote["ciclo_medio_ms"]
+        variancia = max(0.0, (lote.get("ciclo_quad_ms") or medio * medio) - medio * medio)
+        ciclo = {"leituras": lote["ciclos"], "medio_s": round(medio / 1000, 2),
+                 "min_s": round((lote["ciclo_min_ms"] or 0) / 1000, 2),
+                 "max_s": round((lote["ciclo_max_ms"] or 0) / 1000, 2),
+                 "desvio_s": round(variancia ** 0.5 / 1000, 2), "padrao_s": lote["ciclo_padrao_s"],
+                 "resumo": True}
     lote["boas"] = max(0, lote["pecas"] - lote["refugo"])
     return {
         "lote": lote, "ciclo": ciclo, "operadores": operadores, "qualidade": qualidade,

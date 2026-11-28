@@ -45,6 +45,7 @@ PADROES: dict[str, str] = {
     "auto_concluir_dias": "7",       # OP pausada sem produção há N dias é encerrada (0 = nunca)
     "ciclos_por_publicacao": "2",    # o firmware publica 1 leitura de ciclo a cada N ciclos da máquina
     "ocioso_min": "3",               # sem ciclo há N minutos (e sem parada) = ociosa
+    "retencao_ciclos_dias": "400",   # ciclos brutos mais velhos que isso são apagados (0 = nunca)
 }
 
 # Papel usado pela ingestão -> chave de configuração com o label da variável
@@ -75,6 +76,7 @@ DESCRICOES: dict[str, str] = {
     "var_bloqueio": "Contagem bloqueada",
     "var_reinicio": "Reinício do dispositivo",
     "ciclos_por_publicacao": "Ciclos da máquina por leitura de ciclo publicada",
+    "retencao_ciclos_dias": "Guardar leituras de ciclo por (dias; 0 = sempre)",
     "ctx_op": "Chave do contexto com o nº da OP",
     "ctx_molde": "Chave do contexto com o molde",
 }

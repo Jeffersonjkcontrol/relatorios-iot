@@ -141,7 +141,13 @@ def recalcular_lotes(c: sqlite3.Connection, lote_ids) -> None:
         c.execute(f"""
             UPDATE lotes SET
                 pecas = COALESCE((SELECT SUM(k.pecas) FROM contagens k WHERE k.lote_id = lotes.id), 0),
-                ciclos = (SELECT COUNT(*) FROM ciclos x WHERE x.lote_id = lotes.id),
+                -- sem ciclos brutos (já expurgados pela retenção) mantém o resumo gravado
+                ciclos = COALESCE((SELECT NULLIF(COUNT(*), 0) FROM ciclos x WHERE x.lote_id = lotes.id), ciclos),
+                ciclo_medio_ms = COALESCE((SELECT AVG(duracao_ms) FROM ciclos x WHERE x.lote_id = lotes.id), ciclo_medio_ms),
+                ciclo_min_ms = COALESCE((SELECT MIN(duracao_ms) FROM ciclos x WHERE x.lote_id = lotes.id), ciclo_min_ms),
+                ciclo_max_ms = COALESCE((SELECT MAX(duracao_ms) FROM ciclos x WHERE x.lote_id = lotes.id), ciclo_max_ms),
+                ciclo_quad_ms = COALESCE((SELECT AVG(1.0 * duracao_ms * duracao_ms) FROM ciclos x
+                                          WHERE x.lote_id = lotes.id), ciclo_quad_ms),
                 refugo = COALESCE((SELECT SUM(r.quantidade) FROM refugos r WHERE r.lote_id = lotes.id), 0),
                 inicio_ms = COALESCE((
                     SELECT MIN(t) FROM (
