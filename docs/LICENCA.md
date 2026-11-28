@@ -51,7 +51,8 @@ python_runtime\python.exe tools\licenca\gerar_licenca.py ver licenca_JK-ABCD-EFG
 
 - Modo integrado ao ERP do cliente: `--modulos cadastros_mestres:integrado,ficha_tecnica:integrado,estoque:integrado`
   (a tela avisa que o ERP é o dono dos dados; a API recebe cadastros e devolve os movimentos).
-- Gestão fabril completa: `--modulos cadastros_mestres,ficha_tecnica,estoque`.
+- Gestão fabril completa: `--modulos cadastros_mestres,ficha_tecnica,estoque,pedidos,pcp`.
+- `pedidos` exige `cadastros_mestres`; `pcp` não depende de nenhum (usa as OPs, turnos e ciclos do MES).
 - Módulo "em breve" pode ir na licença: liga sozinho quando sair numa atualização.
 - Dependências são conferidas na emissão (ex.: `estoque` exige `ficha_tecnica`).
 

@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}PCP{% endblock %}
+
+{% block content %}
+<div class="mes-wide"></div>
+<style>
+  .gantt { display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+  .gantt-nomes { flex: 0 0 170px; border-right: 1px solid var(--border); background: var(--surface-2); }
+  .gantt-nomes div { height: 40px; padding: 4px 10px; display: flex; flex-direction: column; justify-content: center; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); overflow: hidden; }
+  .gantt-nomes div:first-child { height: 30px; }
+  .gantt-nomes small { color: var(--text-subtle); font-size: 11px; white-space: nowrap; }
+  .gantt-scroll { flex: 1; overflow-x: auto; }
+  .gantt-tl { position: relative; }
+  .gantt-tl .g-dia { position: absolute; top: 0; height: 30px; border-left: 1px solid var(--border-strong); padding: 6px 6px 0; font-size: 11px; color: var(--text-subtle); white-space: nowrap; }
+  .gantt-tl .g-linha { position: absolute; left: 0; right: 0; height: 40px; border-bottom: 1px solid var(--border); }
+  .gantt-tl .g-fora { position: absolute; top: 30px; bottom: 0; background: repeating-linear-gradient(135deg, transparent 0 6px, var(--surface-2) 6px 12px); opacity: .9; }
+  .gantt-tl .g-divisa { position: absolute; top: 30px; bottom: 0; border-left: 1px dashed var(--border); }
+  .g-barra { position: absolute; height: 26px; top: 7px; border-radius: 5px; color: #fff; font-size: 11px; font-weight: 600; line-height: 26px; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: default; box-shadow: var(--shadow-sm); }
+  .g-normal { background: var(--primary); }
+  .g-rodando { background: var(--success); }
+  .g-justa { background: var(--warning); color: #1f1300; }
+  .g-atrasada { background: var(--danger); }
+  .g-setup { background: repeating-linear-gradient(135deg, var(--border-strong) 0 4px, var(--surface-2) 4px 8px); border: 1px solid var(--border-strong); color: var(--text-subtle); box-shadow: none; }
+  .legenda { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-2); font-size: var(--fs-sm); color: var(--text-subtle); }
+  .legenda i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .filas { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--space-3); }
+  .fila { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-2); display: flex; flex-direction: column; min-height: 120px; }
+  .fila h3 { font-size: var(--fs-sm); margin: 2px 4px var(--space-2); display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+  .fila h3 small { font-weight: 400; color: var(--text-subtle); white-space: nowrap; }
+  .fila ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 40px; }
+  .fila.alvo { outline: 2px dashed var(--primary); outline-offset: -2px; }
+  .op-card { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 6px; padding: 6px 8px; font-size: var(--fs-sm); }
+  .op-card[draggable="true"] { cursor: grab; }
+  .op-card.arrastando { opacity: .4; }
+  .op-card.rodando { border-left-color: var(--success); }
+  .op-card.atrasada { border-left-color: var(--danger); }
+  .op-card.justa { border-left-color: var(--warning); }
+  .op-card .l1 { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .op-card .hint { font-size: 11px; }
+  .op-card .acoes { display: flex; gap: 4px; align-items: center; margin-top: 4px; }
+  .op-card .acoes button { padding: 0 6px; min-height: 0; line-height: 20px; }
+  .op-card .acoes select { font-size: 11px; padding: 1px 4px; height: auto; max-width: 140px; margin-left: auto; }
+</style>
+
+<div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
+  <div style="flex:1; min-width:260px;">
+    <h1>PCP — programação da produção</h1>
+    <p>A fila de cada máquina vira um calendário: a OP que está rodando segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades, só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes. Arraste as OPs para mudar a ordem ou a máquina.</p>
+  </div>
+  <label style="flex:0 0 150px;">Horizonte
+    <select id="dias"><option value="7">7 dias</option><option value="14" selected>14 dias</option><option value="30">30 dias</option></select>
+  </label>
+  <button class="btn-secondary" id="btn-atualizar" style="flex:0 0 auto;">Atualizar</button>
+</div>
+
+{% if pcp_estado == 'leitura' %}
+<div class="card warnings">Licença do PCP vencida: a programação abre para consulta, mas a sequência não pode ser alterada. <a href="/admin/licenca">Ver licença</a></div>
+{% endif %}
+
+<div class="stats-grid" id="kpis"></div>
+
+<div class="card">
+  <h2 class="card-titulo">Gráfico de Gantt</h2>
+  <div class="gantt" id="gantt"><div class="gantt-nomes" id="gantt-nomes"></div><div class="gantt-scroll"><div class="gantt-tl" id="gantt-tl"></div></div></div>
+  <div class="legenda">
+    <span><i class="g-rodando"></i>rodando agora</span><span><i class="g-normal"></i>na fila</span>
+    <span><i class="g-justa"></i>termina a menos de 24 h do prazo</span><span><i class="g-atrasada"></i>termina depois do prazo</span>
+    <span><i class="g-setup"></i>troca de molde</span><span id="leg-turno"><i class="g-fora" style="position:static; display:inline-block;"></i>fora de turno</span>
+  </div>
+  <p class="hint" id="gantt-aviso" style="margin-top:var(--space-2);"></p>
+</div>
+
+<div class="card">
+  <h2 class="card-titulo">Filas por máquina</h2>
+  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está rodando fica no topo e não muda de lugar. Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde.</p>
+  <p class="status" id="filas-msg"></p>
+  <div class="filas" id="filas"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PODE_MUDAR = {{ 'true' if pode.op_planejar and pcp_estado == 'ativo' else 'false' }};
+const { jget } = window.app;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (n, casas = 0) => n == null ? '—' : Number(n).toLocaleString('pt-BR', {maximumFractionDigits: casas});
+const quando = ms => ms ? new Date(ms).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '—';
+const dataBR = s => s ? String(s).slice(0, 10).split('-').reverse().join('/') : '';
+const HORA = 3600000;
+let dados = null, arrastando = null;
+
+function classe(b) {
+  if (b.rodando) return 'rodando';
+  if (b.atrasada) return 'atrasada';
+  if (b.folga_h != null && b.folga_h < 24) return 'justa';
+  return 'normal';
+}
+function dica(b) {
+  return [`${b.numero} — ${b.produto_codigo || ''} ${b.produto}`, b.cliente ? `Cliente: ${b.cliente}${b.pedido ? ' · pedido ' + b.pedido : ''}` : '',
+    `Faltam ${num(b.restante)} de ${num(b.quantidade)} peças`, b.ritmo_h ? `${num(b.ritmo_h)} peças/h (${b.base === 'teorico' ? 'ciclo padrão' : 'ritmo real'}) · ${num(b.horas, 1)} h` : '',
+    b.inicio_ms ? `De ${quando(b.inicio_ms)} até ${quando(b.fim_ms)}` : '', b.prazo ? `Prazo: ${dataBR(b.prazo)}${b.folga_h != null ? ` (folga ${num(b.folga_h, 1)} h)` : ''}` : '',
+    b.molde_codigo ? `Molde: ${b.molde_codigo}` : ''].filter(Boolean).join('\n');
+}
+
+async function carregar() {
+  try { dados = await jget('/api/mes/pcp?dias=' + $('dias').value); }
+  catch (e) { $('filas-msg').textContent = 'Erro ao carregar: ' + e.message; return; }
+  kpis(); gantt(); filas();
+}
+
+function kpis() {
+  const r = dados.resumo, ms = dados.maquinas;
+  const cargas = ms.filter(m => m.carga_pct != null && m.ops.length);
+  const maior = cargas.sort((a, b) => b.carga_pct - a.carga_pct)[0];
+  const st = (lbl, val, cor) => `<div class="stat"${cor ? ` style="border-left-color:var(--${cor})"` : ''}><span class="lbl">${lbl}</span><span class="val">${val}</span></div>`;
+  $('kpis').innerHTML = st('OPs abertas', r.ops) + st('Terminam atrasadas', r.atrasadas, r.atrasadas ? 'danger' : 'success') +
+    st('Sem máquina', r.sem_maquina, r.sem_maquina ? 'warning' : '') + st('Sem ciclo padrão', r.sem_ciclo, r.sem_ciclo ? 'warning' : '') +
+    st('Máquina mais carregada (7 dias)', maior ? `${esc(maior.nome)} · ${maior.carga_pct}%` : '—', maior && maior.carga_pct > 100 ? 'danger' : '') +
+    st('Calendário', dados.com_turnos ? `turnos · troca ${dados.setup_min} min` : `24 h · troca ${dados.setup_min} min`);
+}
+
+function gantt() {
+  const ini = dados.agora, fim = dados.vista_fim_ms, span = fim - ini, dias = span / (24 * HORA);
+  const pxh = dias <= 7 ? 9 : dias <= 14 ? 5 : 2.4;
+  const W = Math.round(span / HORA * pxh);
+  const x = t => (Math.max(ini, Math.min(fim, t)) - ini) / span * W;
+  const ms = dados.maquinas;
+  $('gantt-nomes').innerHTML = '<div></div>' + ms.map(m => `<div title="${esc(m.nome)}"><strong>${esc(m.nome)}</strong><small>${m.ops.length} OP · carga 7 d ${m.carga_pct ?? '—'}%</small></div>`).join('');
+  let h = '';
+  // eixo de dias
+  const d0 = new Date(ini); d0.setHours(0, 0, 0, 0);
+  for (let t = d0.getTime(); t < fim; t += 24 * HORA) {
+    const t1 = Math.max(t, ini);
+    const rot = new Date(t).toLocaleDateString('pt-BR', {weekday: 'short', day: '2-digit', month: '2-digit'});
+    h += `<div class="g-dia" style="left:${x(t1)}px">${t >= ini ? rot : ''}</div>`;
+    if (t > ini) h += `<div class="g-divisa" style="left:${x(t)}px"></div>`;
+  }
+  // fora de turno (o que não está nas janelas de trabalho)
+  let foras = 0;
+  if (dados.com_turnos) {
+    let c = ini;
+    for (const [a, b] of dados.janelas) { if (a > c) { h += `<div class="g-fora" style="left:${x(c)}px; width:${x(a) - x(c)}px"></div>`; foras++; } c = Math.max(c, b); }
+    if (c < fim) { h += `<div class="g-fora" style="left:${x(c)}px; width:${x(fim) - x(c)}px"></div>`; foras++; }
+  }
+  $('leg-turno').hidden = !foras;
+  ms.forEach((m, i) => {
+    h += `<div class="g-linha" style="top:${30 + i * 40}px">`;
+    for (const b of m.ops) {
+      if (b.setup_ini_ms && b.setup_ini_ms < fim) h += `<div class="g-barra g-setup" style="left:${x(b.setup_ini_ms)}px; width:${Math.max(2, x(b.setup_fim_ms) - x(b.setup_ini_ms))}px" title="Troca de molde antes da ${esc(b.numero)}"></div>`;
+      if (!b.inicio_ms || b.inicio_ms >= fim) continue;
+      const w = Math.max(3, x(b.fim_ms) - x(b.inicio_ms));
+      h += `<div class="g-barra g-${classe(b)}" style="left:${x(b.inicio_ms)}px; width:${w}px" title="${esc(dica(b))}">${w > 36 ? esc(b.numero) + (b.fim_ms > fim ? ' →' : '') : ''}</div>`;
+    }
+    h += '</div>';
+  });
+  const tl = $('gantt-tl');
+  tl.style.width = W + 'px'; tl.style.height = (30 + ms.length * 40) + 'px';
+  tl.innerHTML = h;
+  const avisos = [];
+  if (!ms.length) avisos.push('Nenhuma máquina cadastrada.');
+  if (dados.resumo.sem_ciclo) avisos.push(`${dados.resumo.sem_ciclo} OP(s) sem ciclo padrão ficam fora do gráfico: cadastre o ciclo no produto ou no molde.`);
+  if (dados.resumo.sem_maquina) avisos.push(`${dados.resumo.sem_maquina} OP(s) sem máquina: arraste para a fila de uma máquina.`);
+  $('gantt-aviso').textContent = avisos.join(' ');
+}
+
+function cartao(b) {
+  const cls = classe(b), mover = PODE_MUDAR && !b.rodando;
+  const chips = (b.rodando ? '<span class="chip chip-ok">rodando</span>' : '') + (b.atrasada ? '<span class="chip chip-critico">atrasa</span>' : '') +
+    (b.aviso && b.aviso !== 'sem máquina' ? `<span class="chip chip-alerta">${esc(b.aviso)}</span>` : '');
+  const opcoes = '<option value="">mover para…</option>' + dados.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('') + '<option value="sem">sem máquina</option>';
+  return `<li class="op-card ${cls}" data-id="${b.ordem_id}" data-rodando="${b.rodando ? 1 : 0}" draggable="${mover}" title="${esc(dica(b))}">
+    <div class="l1"><strong>${esc(b.numero)}</strong>${chips}</div>
+    <div>${esc(b.produto)}</div>
+    <div class="hint">${b.restante != null ? `faltam ${num(b.restante)} pç` : ''}${b.horas != null ? ` · ${num(b.horas, 1)} h` : ''}${b.fim_ms ? ` · fim ${quando(b.fim_ms)}` : ''}${b.prazo ? ` · prazo ${dataBR(b.prazo)}` : ''}${b.cliente ? `<br>${esc(b.cliente)}${b.pedido ? ' · ' + esc(b.pedido) : ''}` : ''}</div>
+    ${mover ? `<div class="acoes"><button type="button" class="btn-ghost" data-sobe title="Subir">▲</button><button type="button" class="btn-ghost" data-desce title="Descer">▼</button><select data-mover>${opcoes}</select></div>` : ''}</li>`;
+}
+
+function filas() {
+  const cols = dados.maquinas.map(m => ({id: m.id, nome: m.nome, ops: m.ops,
+    info: m.fim_ms ? `livre ${quando(m.fim_ms)}` : 'livre'}));
+  cols.push({id: '', nome: 'Sem máquina', ops: dados.sem_maquina, info: dados.sem_maquina.length ? 'escolha uma máquina' : ''});
+  $('filas').innerHTML = cols.map(c => `<div class="fila" data-maq="${c.id}"><h3>${esc(c.nome)} <small>${esc(c.info)}</small></h3>
+    <ol>${c.ops.map(cartao).join('') || '<li class="hint" style="padding:6px;">vazia</li>'}</ol></div>`).join('');
+  if (!PODE_MUDAR) return;
+  document.querySelectorAll('.op-card[draggable="true"]').forEach(li => {
+    li.addEventListener('dragstart', ev => { arrastando = li; li.classList.add('arrastando'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', li.dataset.id); });
+    li.addEventListener('dragend', () => { li.classList.remove('arrastando'); document.querySelectorAll('.fila.alvo').forEach(f => f.classList.remove('alvo')); setTimeout(() => arrastando = null, 0); });
+    li.querySelector('[data-sobe]').onclick = () => { const p = li.previousElementSibling; if (p && p.dataset.rodando === '0') { li.parentNode.insertBefore(li, p); gravar(li.closest('.fila')); } };
+    li.querySelector('[data-desce]').onclick = () => { const n = li.nextElementSibling; if (n) { li.parentNode.insertBefore(n, li); gravar(li.closest('.fila')); } };
+    li.querySelector('[data-mover]').onchange = ev => {
+      const v = ev.target.value; if (!v) return;
+      const alvo = document.querySelector(`.fila[data-maq="${v === 'sem' ? '' : v}"]`);
+      alvo.querySelector('ol').appendChild(li); gravar(alvo);
+    };
+  });
+  document.querySelectorAll('.fila').forEach(f => {
+    const ol = f.querySelector('ol');
+    f.addEventListener('dragover', ev => {
+      if (!arrastando) return;
+      ev.preventDefault(); f.classList.add('alvo');
+      const depois = [...ol.querySelectorAll('.op-card:not(.arrastando)')].find(el => {
+        const r = el.getBoundingClientRect(); return el.dataset.rodando === '0' && ev.clientY < r.top + r.height / 2;
+      });
+      if (depois) ol.insertBefore(arrastando, depois); else ol.appendChild(arrastando);
+    });
+    f.addEventListener('dragleave', ev => { if (!f.contains(ev.relatedTarget)) f.classList.remove('alvo'); });
+    f.addEventListener('drop', ev => { ev.preventDefault(); f.classList.remove('alvo'); if (arrastando) gravar(f); });
+  });
+}
+
+async function gravar(fila) {
+  const ids = [...fila.querySelectorAll('.op-card')].filter(li => li.dataset.rodando === '0').map(li => Number(li.dataset.id));
+  $('filas-msg').textContent = 'Gravando…';
+  try {
+    const r = await fetch('/api/mes/pcp/sequencia', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({maquina_id: fila.dataset.maq ? Number(fila.dataset.maq) : null, ordem_ids: ids})});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    $('filas-msg').textContent = 'Sequência gravada.';
+  } catch (e) { $('filas-msg').textContent = 'Não gravou: ' + e.message; }
+  carregar();
+}
+
+$('dias').onchange = carregar;
+$('btn-atualizar').onclick = carregar;
+setInterval(() => { if (!arrastando && document.visibilityState === 'visible' && !document.querySelector('.op-card select:focus')) carregar(); }, 60000);
+carregar();
+</script>
+{% endblock %}

@@ -246,7 +246,45 @@ setor fabril: faturamento, financeiro, fiscal e RH ficam fora.
   API e importa os movimentos (inclusive a baixa da produção) em
   `GET /api/v1/estoque/movimentos`.
 
-## 6e. Gravar cartões RFID
+## 6e. PCP e pedidos de venda (módulos PCP e Pedidos)
+
+**PCP** (menu **PCP**, permissão *Planejar OP*): transforma a fila de cada máquina
+num calendário.
+
+- Ordem da fila: a OP que está rodando primeiro (não muda de lugar nem de
+  máquina); depois as demais pela prioridade, que o PCP define arrastando os
+  cartões (ou ▲ ▼ / "mover para…"). Mudar de fila troca a máquina da OP e fica
+  no histórico dela como *replanejada*.
+- Duração: OP rodando pelo ritmo real (o mesmo da previsão de término); as
+  próximas por `3600 ÷ ciclo padrão × cavidades` (do molde, se tiver). Sem ciclo
+  padrão a OP fica fora do Gantt e aparece no aviso.
+- O tempo só corre dentro dos **turnos** cadastrados (sem turnos: 24 h por dia).
+- **Troca de molde**: entre OPs de moldes diferentes (ou produtos diferentes, sem
+  molde) entra o tempo de *PCP: troca de molde* (Configurações → MES, padrão 60 min).
+- Cores do Gantt: verde rodando, azul na fila, amarelo termina a menos de 24 h do
+  prazo, vermelho termina depois do prazo (`data_fim_prev` da OP).
+- **Carga**: horas programadas nos próximos 7 dias ÷ horas de turno no período.
+
+**Pedidos** (aba **Pedidos** da Gestão, permissão *Pedidos*):
+
+- Pedido = cliente (cadastrado) + itens (produto, quantidade, prazo do item ou do
+  pedido). Número automático `PV-00001` se não for informado.
+- **Gerar OP** (permissão *Planejar OP*) abre a OP com o que falta (pedido −
+  já em OP); a OP leva cliente, nº do pedido e prazo. A máquina se escolhe no PCP.
+- Situação calculada: aberto → em produção → pronto para entregar → entregue em
+  parte → entregue. **Em risco**: a previsão do PCP passa do prazo; **atrasado**:
+  o prazo passou e falta entregar.
+- **Entrega**: quantidade e nº da nota/romaneio; com o Estoque ligado dá baixa no
+  acabado. Entrega errada se estorna (o acabado volta). A nota fiscal continua no
+  emissor da empresa.
+- Item com OP ou entrega não sai do pedido e não fica menor que o entregue.
+  Pedido com OP ou entrega não se exclui — cancela (as OPs continuam).
+- **Carteira por produto**: a entregar, estoque, em OPs abertas e *falta
+  produzir* (= a entregar − estoque − OPs abertas). Maior que zero = falta abrir OP.
+- Modo **integrado**: o ERP envia os pedidos em `POST /api/v1/pedidos` (produto
+  desconhecido é criado, como nas OPs) e acompanha a situação em `GET /api/v1/pedidos`.
+
+## 6f. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
 **ACR122U** plugado num PC da mesma rede do app.
@@ -329,6 +367,9 @@ Documentação interativa em `/docs` (com login).
 | GET | `/api/v1/estoque/movimentos?desde=&ate=&tipo=` | movimentos (inclui `consumo_op` e `producao_op`) |
 | POST | `/api/v1/estoque/movimentos` | `{tipo: entrada\|saida\|ajuste, item_tipo: mp\|produto, codigo, quantidade, lote_codigo, documento}` |
 | POST | `/api/v1/estoque/inventario` | `{item_tipo, codigo, contado, lote_codigo}` — o MES lança o ajuste |
+| GET | `/api/v1/pedidos?filtro=abertos\|atrasados\|todos` | pedidos com entregue, em OP, produzido, previsão e situação |
+| GET | `/api/v1/pedidos/{numero}` | um pedido, com OPs e entregas |
+| POST | `/api/v1/pedidos` | `{numero, cliente, data_pedido, data_entrega, ref_externa, itens:[{produto_codigo, quantidade, data_entrega}]}` |
 
 As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas aceitam
 um objeto ou uma lista e devolvem o resultado item a item.
@@ -346,7 +387,7 @@ Datas: `AAAA-MM-DD` ou `AAAA-MM-DDTHH:MM` (horário da fábrica).
 O MES faz `POST` no endereço cadastrado quando ocorre um evento: `ordem.criada`,
 `ordem.liberada`, `ordem.iniciada`, `ordem.pausada`, `ordem.concluida`,
 `ordem.cancelada`, `ordem.meta_atingida`, `refugo.apontado`, `inspecao.registrada`,
-`estoque.movimentado`, `parada.iniciada`, `parada.encerrada`.
+`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `parada.iniciada`, `parada.encerrada`.
 
 - Corpo: `{"evento": "...", "ts_ms": ..., "dados": {...}}`.
 - Cabeçalhos: `X-MES-Evento` e `X-MES-Assinatura: sha256=<HMAC-SHA256 do corpo com o segredo>`.

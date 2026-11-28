@@ -59,12 +59,14 @@ from app.mes import config as mes_config            # noqa: E402
 from app.mes.coletor import coletor as mes_coletor  # noqa: E402
 from app.mes.rotas import registrar_paginas as mes_registrar_paginas, router as mes_router  # noqa: E402
 from app.mes.rotas_gestao import registrar_paginas as gestao_registrar_paginas, router as gestao_router  # noqa: E402
+from app.mes.rotas_pcp import registrar_paginas as pcp_registrar_paginas, router as pcp_router  # noqa: E402
 
 from app.mes.api import router as mes_api_router     # noqa: E402
 from app.mes import integracao as mes_integracao     # noqa: E402
 
 app.include_router(mes_router)
-app.include_router(gestao_router)                    # gestão fabril: cadastros mestres, ficha técnica, estoque
+app.include_router(gestao_router)                    # gestão fabril: cadastros mestres, ficha técnica, estoque, pedidos
+app.include_router(pcp_router)                       # PCP: sequência por máquina e Gantt
 app.include_router(mes_api_router)                   # /api/v1: ERP, autenticado por chave de API
 _mes_tarefas: list = []
 
@@ -148,6 +150,7 @@ def tctx(request: Request, **extra) -> dict:
 
 mes_registrar_paginas(app, templates, tctx)
 gestao_registrar_paginas(app, templates, tctx)
+pcp_registrar_paginas(app, templates, tctx)
 
 
 # ============================================================

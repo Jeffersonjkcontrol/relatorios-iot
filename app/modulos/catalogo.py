@@ -40,23 +40,25 @@ CATALOGO: tuple[Modulo, ...] = (
            "inspeção atrasada. Em breve: CEP, não-conformidades e bloqueio de lote.", "mes", disponivel=True),
     Modulo("manutencao", "Manutenção", "Preventiva de moldes por batidas: alerta no painel e registro da "
            "manutenção feita. Em breve: máquinas, ordens de serviço, MTBF e MTTR.", "mes", disponivel=True),
-    Modulo("pcp", "PCP / Programação", "Sequência de OPs por máquina, Gantt, carga das máquinas e trocas de molde.",
-           "mes"),
+    Modulo("pcp", "PCP / Programação", "Sequência de OPs por máquina (arrastar e soltar), Gantt que respeita "
+           "os turnos e a troca de molde, carga das máquinas e atraso previsto contra o prazo.", "mes",
+           disponivel=True, menu=(("PCP", "/pcp"),), perms=("op_planejar",)),
     Modulo("mao_obra", "Produção por operador", "Produção, refugo e habilitação por operador e máquina.", "mes"),
     Modulo("processo", "Processo e receitas", "Parâmetros-padrão por produto e molde, alerta fora da faixa.", "mes"),
     Modulo("energia", "Energia", "kWh por máquina, por peça e por OP (requer medidor).", "mes"),
     # ---- Gestão fabril
     Modulo("cadastros_mestres", "Cadastros mestres", "Clientes e fornecedores, ligados a produtos, "
            "matérias-primas e lotes recebidos.", "fabril", modos=(PROPRIO, INTEGRADO), disponivel=True,
-           menu=(("Gestão", "/gestao"),), perms=("cadastros", "estoque", "op_planejar")),
+           menu=(("Gestão", "/gestao"),), perms=("cadastros", "estoque", "op_planejar", "pedidos")),
     Modulo("ficha_tecnica", "Ficha técnica", "Lista de materiais por peça (com galho e perda) e roteiro: "
            "molde e máquina preferida, que a OP nova já traz.", "fabril", depende=("cadastros_mestres",),
            modos=(PROPRIO, INTEGRADO), disponivel=True),
     Modulo("estoque", "Estoque", "Matéria-prima e acabado por lote; baixa automática pela produção da OP; "
            "entrada, saída, inventário, mínimo e empenho das OPs abertas.", "fabril", depende=("ficha_tecnica",),
            modos=(PROPRIO, INTEGRADO), disponivel=True),
-    Modulo("pedidos", "Pedidos de venda", "Pedido do cliente gera OP; prazo prometido e carteira.",
-           "fabril", depende=("cadastros_mestres",), modos=(PROPRIO, INTEGRADO)),
+    Modulo("pedidos", "Pedidos de venda", "Pedido do cliente gera a OP; prazo prometido x previsão do PCP, "
+           "carteira por produto e entregas (com baixa no estoque).", "fabril", depende=("cadastros_mestres",),
+           modos=(PROPRIO, INTEGRADO), disponivel=True),
     Modulo("mrp_compras", "MRP e compras", "Necessidade de matéria-prima, sugestão e pedido de compra, recebimento.",
            "fabril", depende=("estoque", "pedidos"), modos=(PROPRIO, INTEGRADO)),
     Modulo("custos", "Custos de produção", "Custo-padrão x real por OP (matéria-prima, hora-máquina, refugo).",

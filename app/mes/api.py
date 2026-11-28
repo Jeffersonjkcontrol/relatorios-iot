@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
-from app.mes import cadastros, estoque, ficha, integracao, ordens, parceiros, producao, rastreabilidade, tempo
+from app.mes import cadastros, estoque, ficha, integracao, ordens, parceiros, pedidos, producao, rastreabilidade, tempo
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor
 from app.mes.db import agora_ms
@@ -229,3 +229,30 @@ def enviar_inventario(corpo=Body(...), info: dict = Depends(chave_escrita)):
     _exigir("estoque", True)
     return _lote_de_itens(corpo, lambda i: estoque.inventariar(i, "api:" + info["nome"], "api"),
                           "inventario", info)
+
+
+@router.get("/pedidos", summary="Pedidos de venda com a situação calculada (módulo Pedidos)")
+def listar_pedidos(filtro: str = "abertos", busca: str = "", info: dict = Depends(chave)):
+    """filtro: abertos | atrasados | todos. Cada item traz entregue, em OP, produzido e previsão."""
+    _exigir("pedidos")
+    return pedidos.listar(filtro, busca)
+
+
+@router.get("/pedidos/{numero}", summary="Um pedido, com OPs e entregas")
+def obter_pedido(numero: str, info: dict = Depends(chave)):
+    _exigir("pedidos")
+    p = pedidos.obter_por_numero(numero)
+    if not p:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    return p
+
+
+@router.post("/pedidos", summary="Cria ou atualiza pedidos pelo número")
+def enviar_pedidos(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Um objeto ou lista: numero*, cliente* (código ou nome), data_pedido, data_entrega,
+    observacao, ref_externa, itens*: [{produto_codigo*, quantidade*, data_entrega, produto_descricao}].
+    Produto que o MES não conhece é criado (como nas OPs)."""
+    _exigir("pedidos", True)
+    return _lote_de_itens(corpo, lambda i: {"numero": i.get("numero"),
+                                            "id": pedidos.salvar({**i, "id": None}, "api:" + info["nome"], "erp")},
+                          "pedidos", info)

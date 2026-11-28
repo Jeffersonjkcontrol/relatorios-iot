@@ -92,9 +92,9 @@ def test_licenca_sem_vencimento(chave):
 
 
 def test_modulo_ainda_nao_construido_nunca_liga(chave):
-    licenca.instalar(emitir(chave, modulos={"moldes": "proprio", "pcp": "proprio"}))
-    assert registro.situacao("pcp").estado == "desligado"
-    assert registro.situacao("pcp").motivo == "indisponivel"
+    licenca.instalar(emitir(chave, modulos={"moldes": "proprio", "energia": "proprio"}))
+    assert registro.situacao("energia").estado == "desligado"
+    assert registro.situacao("energia").motivo == "indisponivel"
 
 
 def test_dependencia_rebaixa_o_modulo(chave, monkeypatch):

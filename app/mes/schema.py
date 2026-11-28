@@ -532,4 +532,47 @@ CREATE INDEX ix_estmov_lote ON estoque_movimentos (lote_mp_id);
 CREATE INDEX ix_estmov_ts ON estoque_movimentos (ts_ms);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7]
+# Fase 3 — pedidos de venda (o PCP usa as tabelas que já existem)
+V8 = """
+CREATE TABLE pedidos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+    cliente_nome TEXT NOT NULL DEFAULT '',
+    data_pedido TEXT NOT NULL,                 -- YYYY-MM-DD
+    data_entrega TEXT,                         -- prazo prometido ao cliente
+    cancelado INTEGER NOT NULL DEFAULT 0,
+    observacao TEXT NOT NULL DEFAULT '',
+    origem TEXT NOT NULL DEFAULT 'manual',     -- manual | erp
+    ref_externa TEXT NOT NULL DEFAULT '',
+    criado_por TEXT NOT NULL DEFAULT '',
+    criado_ms INTEGER NOT NULL,
+    atualizado_ms INTEGER NOT NULL
+);
+CREATE INDEX ix_pedidos_entrega ON pedidos (data_entrega);
+CREATE TABLE pedido_itens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+    produto_id INTEGER NOT NULL REFERENCES produtos(id),
+    quantidade REAL NOT NULL CHECK (quantidade > 0),
+    data_entrega TEXT,                         -- sobrepõe a do pedido (entrega parcelada)
+    observacao TEXT NOT NULL DEFAULT '',
+    UNIQUE (pedido_id, produto_id)
+);
+CREATE INDEX ix_pedido_itens_produto ON pedido_itens (produto_id);
+CREATE TABLE pedido_entregas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES pedido_itens(id) ON DELETE CASCADE,
+    ts_ms INTEGER NOT NULL,
+    quantidade REAL NOT NULL CHECK (quantidade > 0),
+    documento TEXT NOT NULL DEFAULT '',        -- NF / romaneio
+    observacao TEXT NOT NULL DEFAULT '',
+    usuario TEXT NOT NULL DEFAULT '',
+    movimento_id INTEGER                       -- saída no estoque (módulo Estoque)
+);
+CREATE INDEX ix_pedido_entregas_item ON pedido_entregas (item_id);
+ALTER TABLE ordens ADD COLUMN pedido_item_id INTEGER REFERENCES pedido_itens(id) ON DELETE SET NULL;
+CREATE INDEX ix_ordens_pedido_item ON ordens (pedido_item_id);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8]

@@ -2,14 +2,14 @@
 {% block title %}Gestão fabril{% endblock %}
 
 {% block content %}
-{% set m_cad, m_ficha, m_est = mods.cadastros_mestres, mods.ficha_tecnica, mods.estoque %}
+{% set m_cad, m_ficha, m_est, m_ped = mods.cadastros_mestres, mods.ficha_tecnica, mods.estoque, mods.pedidos %}
 <style>
   .check-inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
   .check-inline input { width: auto; margin: 0; }
 </style>
 <div class="page-header">
   <h1>Gestão fabril</h1>
-  <p>Clientes, fornecedores, ficha técnica e estoque do chão de fábrica. Faturamento, financeiro e fiscal ficam no emissor de nota da empresa.</p>
+  <p>Pedidos, clientes, fornecedores, ficha técnica e estoque do chão de fábrica. Faturamento, financeiro e fiscal ficam no emissor de nota da empresa.</p>
 </div>
 
 {% if 'leitura' in mods.values() %}
@@ -20,6 +20,7 @@
 {% endif %}
 
 <div class="tabs" role="tablist">
+  {% if m_ped != 'desligado' %}<button class="tab" data-aba="pedidos">Pedidos <b id="n-atrasados"></b></button>{% endif %}
   <button class="tab" data-aba="clientes">Clientes</button>
   <button class="tab" data-aba="fornecedores">Fornecedores</button>
   {% if m_ficha != 'desligado' %}<button class="tab" data-aba="fichas">Fichas técnicas</button>{% endif %}
@@ -27,12 +28,38 @@
   <button class="tab" data-aba="movimentos">Movimentações</button>{% endif %}
 </div>
 
+<!-- ============================================ pedidos de venda -->
+{% if m_ped != 'desligado' %}
+<section class="aba hidden" id="aba-pedidos">
+  <div class="card">
+    <h2 class="card-titulo">Pedidos de venda</h2>
+    <p class="config-desc">O que o cliente pediu e para quando. Cada item vira uma ou mais OPs; a situação (em produção, pronto, entregue) e a previsão de término vêm da produção real. <strong>Em risco</strong> = a previsão do PCP passa do prazo. A nota fiscal continua no emissor da empresa — aqui só se registra a entrega.</p>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
+      <select id="filtro-pedidos" style="max-width:170px;"><option value="abertos">Em aberto</option><option value="atrasados">Atrasados</option><option value="todos">Todos</option></select>
+      <input type="text" id="busca-pedidos" placeholder="Buscar nº, cliente ou produto" style="max-width:260px;">
+      <span style="flex:1"></span>
+      <button class="btn-primary pode-ped" id="btn-novo-pedido">Novo pedido</button>
+    </div>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Pedido</th><th>Cliente</th><th>Itens</th><th>Emitido</th><th>Entrega</th><th>Previsão</th><th class="num">Entregue</th><th>Situação</th><th></th>
+    </tr></thead><tbody id="tab-pedidos"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Carteira por produto</h2>
+    <p class="config-desc">Tudo o que falta entregar, somado por produto. <strong>Falta produzir</strong> = a entregar − estoque − o que as OPs abertas ainda vão produzir. Se for maior que zero, falta abrir OP.</p>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Produto</th><th class="num">Pedidos</th><th class="num">A entregar</th><th class="num">Em estoque</th><th class="num">Em OPs abertas</th><th class="num">Falta produzir</th><th>Prazo mais próximo</th>
+    </tr></thead><tbody id="tab-carteira"></tbody></table></div>
+  </div>
+</section>
+{% endif %}
+
 <!-- ============================================ clientes e fornecedores -->
 {% for tabela, rotulo in (('clientes', 'cliente'), ('fornecedores', 'fornecedor')) %}
 <section class="aba hidden" id="aba-{{ tabela }}">
   <div class="card">
     <h2 class="card-titulo">{{ tabela|capitalize }}</h2>
-    <p class="config-desc">{% if tabela == 'clientes' %}O cliente fica ligado ao produto (Configurações → Produtos, campo Cliente). Pedidos de venda chegam na próxima fase.{% else %}O fornecedor fica ligado à matéria-prima e aos lotes recebidos.{% endif %}</p>
+    <p class="config-desc">{% if tabela == 'clientes' %}O cliente fica ligado ao produto (Configurações → Produtos, campo Cliente) e aos pedidos de venda.{% else %}O fornecedor fica ligado à matéria-prima e aos lotes recebidos.{% endif %}</p>
     <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
       <input type="text" id="busca-{{ tabela }}" placeholder="Buscar por nome, código, CNPJ ou cidade" style="max-width:320px;">
       <button class="btn-primary pode-cad" data-novo="{{ tabela }}">Novo {{ rotulo }}</button>
@@ -162,6 +189,47 @@
   </form>
 </dialog>
 
+<dialog id="dlg-pedido" class="dlg" style="max-width:820px;">
+  <form method="dialog" id="form-pedido">
+    <h2 class="card-titulo" id="pedido-titulo"></h2>
+    <input type="hidden" name="id">
+    <div class="grid">
+      <label>Número<input name="numero" maxlength="40" placeholder="vazio = automático (PV-00001)"></label>
+      <label style="grid-column: span 2;">Cliente<input name="cliente" list="lista-clientes" required maxlength="120" placeholder="código ou nome do cliente cadastrado"></label>
+      <label>Emitido em<input name="data_pedido" type="date"></label>
+      <label>Entrega<input name="data_entrega" type="date" required></label>
+      <label>Ref. do cliente<input name="ref_externa" maxlength="60" placeholder="pedido de compra do cliente"></label>
+    </div>
+    <datalist id="lista-clientes"></datalist><datalist id="lista-produtos"></datalist>
+    <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Itens</h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Produto</th><th class="num">Quantidade</th><th>Entrega do item</th><th></th>
+    </tr></thead><tbody id="pedido-itens"></tbody></table></div>
+    <button type="button" class="btn-link" id="pedido-add" style="margin-top:var(--space-2);">+ item</button>
+    <label style="margin-top:var(--space-3);">Observação<input name="observacao" maxlength="500"></label>
+    <p class="error" id="pedido-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Salvar pedido</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-pedido-ver" class="dlg" style="max-width:980px;">
+  <h2 class="card-titulo">Pedido <span id="pv-numero"></span> <span id="pv-situacao"></span></h2>
+  <p class="hint" id="pv-info"></p>
+  <div class="table-wrap"><table class="moldes-table"><thead><tr>
+    <th>Produto</th><th class="num">Pedido</th><th class="num">Em OPs</th><th class="num">Produzido</th><th class="num">Entregue</th><th>Prazo</th><th>Previsão</th><th>Situação</th><th></th>
+  </tr></thead><tbody id="pv-itens"></tbody></table></div>
+  <div id="pv-detalhe" style="margin-top:var(--space-3);"></div>
+  <p class="error" id="pv-erro"></p>
+  <div class="actions">
+    <button type="button" class="btn-secondary pode-ped" id="pv-editar">Editar</button>
+    <button type="button" class="btn-ghost pode-ped" id="pv-cancelar"></button>
+    <button type="button" class="btn-ghost pode-ped" id="pv-excluir">Excluir</button>
+    <span style="flex:1"></span>
+    <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
+  </div>
+</dialog>
+
 <dialog id="dlg-mov" class="dlg" style="max-width:620px;">
   <form method="dialog" id="form-mov">
     <h2 class="card-titulo" id="mov-titulo"></h2>
@@ -214,18 +282,169 @@ async function envia(url, corpo, metodo = 'POST') {
 }
 document.querySelectorAll('.pode-cad').forEach(b => b.hidden = !PODE_CAD);
 document.querySelectorAll('.pode-est').forEach(b => b.hidden = !PODE_EST);
+const PODE_PED = PODE.pedidos && MODS.pedidos === 'ativo';
+const PODE_OP = PODE.op_planejar && MODS.pedidos === 'ativo';
+document.querySelectorAll('.pode-ped').forEach(b => b.hidden = !PODE_PED);
+const dataBR = s => s ? String(s).slice(0, 10).split('-').reverse().join('/') : '—';
 
 /* ---------- abas ---------- */
-const CARREGA = {clientes: () => parceiros('clientes'), fornecedores: () => parceiros('fornecedores'),
+const CARREGA = {pedidos: () => pedidosAba(), clientes: () => parceiros('clientes'), fornecedores: () => parceiros('fornecedores'),
                  fichas: () => fichas(), estoque: () => saldos(), movimentos: () => movimentos()};
 function mostrar(nome) {
-  if (!$('aba-' + nome)) nome = 'clientes';
+  if (!$('aba-' + nome)) nome = $('aba-pedidos') ? 'pedidos' : 'clientes';
   history.replaceState(null, '', '#' + nome);
   document.querySelectorAll('.tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.aba === nome));
   document.querySelectorAll('.aba').forEach(s => s.classList.toggle('hidden', s.id !== 'aba-' + nome));
   CARREGA[nome]();
 }
 document.querySelectorAll('.tabs .tab').forEach(b => b.onclick = () => mostrar(b.dataset.aba));
+
+/* ---------- pedidos de venda ---------- */
+const SIT_PED = {aberto: '', em_producao: '', pronto: 'chip-ok', parcial: 'chip-alerta', entregue: 'chip-ok', cancelado: ''};
+const SIT_ROT = {aberto: 'Aberto', em_producao: 'Em produção', pronto: 'Pronto p/ entregar', parcial: 'Entregue em parte', entregue: 'Entregue', cancelado: 'Cancelado'};
+const chipSit = s => `<span class="chip ${SIT_PED[s] || ''}">${SIT_ROT[s] || s}</span>`;
+const chipsPrazo = x => (x.atrasado ? ' <span class="chip chip-critico">atrasado</span>' : '') + (x.em_risco && !x.atrasado ? ' <span class="chip chip-alerta" title="A previsão do PCP passa do prazo">em risco</span>' : '');
+let pedidosLista = [], pedidoAtual = null, produtosLista = null;
+async function pedidosAba() {
+  const [lista, cart] = await Promise.all([
+    jget(`/api/mes/pedidos?filtro=${$('filtro-pedidos').value}&busca=${encodeURIComponent($('busca-pedidos').value.trim())}`),
+    jget('/api/mes/pedidos/carteira')]);
+  pedidosLista = lista;
+  $('tab-pedidos').innerHTML = lista.map((p, i) => `<tr${p.cancelado ? ' style="opacity:.55"' : ''}>
+    <td><strong>${esc(p.numero)}</strong>${p.origem === 'erp' ? ' <span class="chip">ERP</span>' : ''}${p.ref_externa ? '<br><span class="hint">' + esc(p.ref_externa) + '</span>' : ''}</td>
+    <td>${esc(p.cliente_nome)}</td>
+    <td>${p.itens.map(it => `<code>${esc(it.produto_codigo)}</code> ${num(it.quantidade, 0)}`).join('<br>')}</td>
+    <td>${dataBR(p.data_pedido)}</td><td>${dataBR(p.data_entrega)}${chipsPrazo(p)}</td>
+    <td>${p.previsao_ms ? quando(p.previsao_ms) : '—'}</td>
+    <td class="num">${num(p.total_entregue, 0)} / ${num(p.total, 0)}</td>
+    <td>${chipSit(p.situacao)}</td>
+    <td style="text-align:right;"><button class="btn-link" data-ped="${p.id}">abrir</button></td></tr>`).join('')
+    || '<tr><td colspan="9" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum pedido neste filtro.</td></tr>';
+  document.querySelectorAll('[data-ped]').forEach(b => b.onclick = () => verPedido(Number(b.dataset.ped)));
+  if ($('filtro-pedidos').value === 'abertos' && !$('busca-pedidos').value) $('n-atrasados').textContent = lista.filter(p => p.atrasado).length || '';
+  $('tab-carteira').innerHTML = cart.map(c => `<tr>
+    <td><code>${esc(c.produto_codigo)}</code> ${esc(c.produto_descricao)}</td><td class="num">${c.pedidos}</td>
+    <td class="num">${num(c.a_entregar, 0)} ${esc(c.unidade)}</td><td class="num">${num(c.estoque, 0)}</td><td class="num">${num(c.em_ops, 0)}</td>
+    <td class="num">${c.falta > 0 ? `<span class="chip chip-alerta">${num(c.falta, 0)}</span>` : '<span class="chip chip-ok">coberto</span>'}</td>
+    <td>${dataBR(c.prazo)}${c.atrasado ? ' <span class="chip chip-critico">atrasado</span>' : ''}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="hint" style="padding:var(--space-4); text-align:center;">Nada a entregar.</td></tr>';
+}
+if ($('aba-pedidos')) {
+  $('filtro-pedidos').onchange = pedidosAba;
+  $('busca-pedidos').oninput = debounced(pedidosAba, 300);
+  $('btn-novo-pedido').onclick = () => editarPedido(null);
+  $('pedido-add').onclick = () => $('pedido-itens').appendChild(linhaPedido({}));
+}
+async function auxPedido() {
+  if (produtosLista === null) produtosLista = await jget('/api/mes/produtos').catch(() => []);
+  if (!listas.clientes.length) listas.clientes = await jget('/api/mes/clientes').catch(() => []);
+  $('lista-clientes').innerHTML = listas.clientes.filter(c => c.ativo).map(c => `<option value="${esc(c.codigo)}">${esc(c.nome)}</option>`).join('');
+  $('lista-produtos').innerHTML = (produtosLista.produtos || produtosLista).filter(p => p.ativo !== 0).map(p => `<option value="${esc(p.codigo)}">${esc(p.descricao)}</option>`).join('');
+}
+function linhaPedido(it) {
+  const tr = document.createElement('tr');
+  const travado = it.id && (it.entregue > 0 || (it.ops || []).length);
+  tr.innerHTML = `<td><input class="pi-prod" list="lista-produtos" value="${esc(it.produto_codigo || '')}" placeholder="código do produto" ${travado ? 'readonly title="Item com OP ou entrega"' : ''}></td>
+    <td class="num"><input class="pi-qtd" type="number" step="any" min="0" value="${it.quantidade ?? ''}" style="max-width:130px;"></td>
+    <td><input class="pi-data" type="date" value="${esc(it.data_entrega || '')}" title="Vazio = a data do pedido"></td>
+    <td>${travado ? '' : '<button type="button" class="btn-link pi-del">tirar</button>'}</td>`;
+  const d = tr.querySelector('.pi-del'); if (d) d.onclick = () => tr.remove();
+  return tr;
+}
+async function editarPedido(p) {
+  await auxPedido();
+  const f = $('form-pedido');
+  f.reset(); $('pedido-erro').textContent = '';
+  $('pedido-titulo').textContent = p ? 'Editar pedido ' + p.numero : 'Novo pedido';
+  f.id.value = p ? p.id : '';
+  f.numero.value = p ? p.numero : '';
+  f.cliente.value = p ? ((listas.clientes.find(c => c.id === p.cliente_id) || {}).codigo || p.cliente_nome) : '';
+  f.data_pedido.value = p ? p.data_pedido : new Date().toLocaleDateString('sv-SE');
+  f.data_entrega.value = p ? (p.data_entrega || '') : '';
+  f.ref_externa.value = p ? (p.ref_externa || '') : '';
+  f.observacao.value = p ? (p.observacao || '') : '';
+  $('pedido-itens').innerHTML = '';
+  (p ? p.itens : [{}]).forEach(it => $('pedido-itens').appendChild(linhaPedido(it)));
+  $('dlg-pedido-ver').close();
+  $('dlg-pedido').showModal();
+}
+$('form-pedido').onsubmit = async ev => {
+  ev.preventDefault();
+  const d = Object.fromEntries(new FormData(ev.target));
+  d.itens = [...$('pedido-itens').querySelectorAll('tr')].map(tr => ({produto_codigo: tr.querySelector('.pi-prod').value.trim(),
+    quantidade: tr.querySelector('.pi-qtd').value, data_entrega: tr.querySelector('.pi-data').value})).filter(i => i.produto_codigo || i.quantidade);
+  try {
+    const r = await envia('/api/mes/pedidos', d);
+    $('dlg-pedido').close(); await pedidosAba(); verPedido(r.id);
+  } catch (e) { $('pedido-erro').textContent = e.message; }
+};
+async function verPedido(id) {
+  const p = pedidoAtual = await jget('/api/mes/pedidos/' + id);
+  $('pv-erro').textContent = '';
+  $('pv-numero').textContent = p.numero;
+  $('pv-situacao').innerHTML = chipSit(p.situacao) + chipsPrazo(p);
+  $('pv-info').innerHTML = `<strong>${esc(p.cliente_nome)}</strong> · emitido ${dataBR(p.data_pedido)} · entrega ${dataBR(p.data_entrega)}` +
+    (p.ref_externa ? ` · ref. ${esc(p.ref_externa)}` : '') + (p.previsao_ms ? ` · previsão de término ${quando(p.previsao_ms)}` : '') +
+    (p.observacao ? `<br>${esc(p.observacao)}` : '') + (p.origem === 'erp' ? ' <span class="chip">veio do ERP</span>' : '');
+  const ativo = !p.cancelado;
+  $('pv-itens').innerHTML = p.itens.map((it, i) => `<tr>
+    <td><code>${esc(it.produto_codigo)}</code> ${esc(it.produto_descricao)}</td>
+    <td class="num">${num(it.quantidade, 0)} ${esc(it.unidade)}</td><td class="num">${num(it.em_ops, 0)}</td>
+    <td class="num">${num(it.produzido, 0)}</td><td class="num">${num(it.entregue, 0)}</td>
+    <td>${dataBR(it.prazo)}${chipsPrazo(it)}</td><td>${it.previsao_ms ? quando(it.previsao_ms) : '—'}</td><td>${chipSit(it.situacao)}</td>
+    <td style="text-align:right; white-space:nowrap;">${ativo && PODE_OP && it.sugestao_op > 0 ? `<button class="btn-link" data-gop="${i}" title="Abre OP com o que falta (${num(it.sugestao_op, 0)})">gerar OP</button> ` : ''}${ativo && PODE_PED && it.a_entregar > 0 ? `<button class="btn-link" data-ent="${i}">entregar</button>` : ''}</td></tr>`).join('');
+  const ops = p.itens.flatMap(it => it.ops.map(o => ({...o, produto: it.produto_codigo})));
+  const ents = p.itens.flatMap(it => (it.entregas || []).map(e => ({...e, produto: it.produto_codigo, unidade: it.unidade})));
+  $('pv-detalhe').innerHTML =
+    `<h3 style="margin:var(--space-3) 0 var(--space-2); font-size:var(--fs-md);">Ordens de produção</h3>` +
+    (ops.length ? '<table class="moldes-table"><thead><tr><th>OP</th><th>Produto</th><th>Máquina</th><th>Status</th><th class="num">Boas / planejado</th><th>Previsão</th></tr></thead><tbody>' +
+      ops.map(o => `<tr><td><strong>${esc(o.numero)}</strong></td><td><code>${esc(o.produto)}</code></td><td>${esc(o.maquina_nome || '—')}</td><td>${esc(o.status_rotulo)}</td>
+        <td class="num">${num(Math.max(0, o.qtd_produzida - o.qtd_refugo), 0)} / ${num(o.quantidade, 0)}</td><td>${o.previsao_ms ? quando(o.previsao_ms) : '—'}</td></tr>`).join('') + '</tbody></table>'
+      : '<p class="hint">Nenhuma OP aberta para este pedido ainda.</p>') +
+    `<h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Entregas</h3>` +
+    (ents.length ? '<table class="moldes-table"><thead><tr><th>Quando</th><th>Produto</th><th class="num">Quantidade</th><th>Documento</th><th>Quem</th><th></th></tr></thead><tbody>' +
+      ents.map(e => `<tr><td>${quando(e.ts_ms)}</td><td><code>${esc(e.produto)}</code></td><td class="num">${num(e.quantidade, 0)} ${esc(e.unidade)}</td><td>${esc(e.documento)}</td><td>${esc(e.usuario)}</td>
+        <td style="text-align:right;">${PODE_PED ? `<button class="btn-link" data-estent="${e.id}">estornar</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
+      : '<p class="hint">Nada entregue ainda.</p>');
+  document.querySelectorAll('[data-gop]').forEach(b => b.onclick = async () => {
+    const it = p.itens[b.dataset.gop];
+    const v = prompt(`Quantidade da OP de ${it.produto_codigo} (falta ${num(it.sugestao_op, 0)}). A máquina se escolhe depois, no PCP.`, it.sugestao_op);
+    if (v === null) return;
+    try { const r = await envia(`/api/mes/pedidos/itens/${it.id}/op`, {quantidade: v.replace(',', '.')}); verPedido(p.id); pedidosAba(); }
+    catch (e) { $('pv-erro').textContent = e.message; }
+  });
+  document.querySelectorAll('[data-ent]').forEach(b => b.onclick = async () => {
+    const it = p.itens[b.dataset.ent];
+    const v = prompt(`Quantidade entregue de ${it.produto_codigo} (falta ${num(it.a_entregar, 0)})${MODS.estoque === 'ativo' ? ' — dá baixa no estoque de acabado' : ''}:`, it.a_entregar);
+    if (v === null) return;
+    const doc = prompt('Nº da nota fiscal ou romaneio (opcional):', '');
+    if (doc === null) return;
+    try { await envia(`/api/mes/pedidos/itens/${it.id}/entregas`, {quantidade: v.replace(',', '.'), documento: doc}); verPedido(p.id); pedidosAba(); }
+    catch (e) { $('pv-erro').textContent = e.message; }
+  });
+  document.querySelectorAll('[data-estent]').forEach(b => b.onclick = async () => {
+    if (!confirm('Estornar esta entrega? O acabado volta ao estoque, se tinha baixado.')) return;
+    try { await envia(`/api/mes/pedidos/entregas/${b.dataset.estent}/estornar`); verPedido(p.id); pedidosAba(); }
+    catch (e) { $('pv-erro').textContent = e.message; }
+  });
+  $('pv-editar').hidden = !PODE_PED || !ativo;
+  $('pv-cancelar').textContent = ativo ? 'Cancelar pedido' : 'Reabrir';
+  if (!$('dlg-pedido-ver').open) $('dlg-pedido-ver').showModal();
+}
+if ($('dlg-pedido-ver')) {
+  $('pv-editar').onclick = () => editarPedido(pedidoAtual);
+  $('pv-cancelar').onclick = async () => {
+    const p = pedidoAtual, acao = p.cancelado ? 'reabrir' : 'cancelar';
+    if (acao === 'cancelar' && !confirm('Cancelar o pedido? As OPs já abertas continuam (cancele-as no MES, se for o caso).')) return;
+    try { await envia(`/api/mes/pedidos/${p.id}/${acao}`); verPedido(p.id); pedidosAba(); }
+    catch (e) { $('pv-erro').textContent = e.message; }
+  };
+  $('pv-excluir').onclick = async () => {
+    if (!confirm('Excluir o pedido? Só é possível se não tiver OP nem entrega.')) return;
+    try { await envia('/api/mes/pedidos/' + pedidoAtual.id, null, 'DELETE'); $('dlg-pedido-ver').close(); pedidosAba(); }
+    catch (e) { $('pv-erro').textContent = e.message; }
+  };
+}
 
 /* ---------- clientes e fornecedores ---------- */
 const listas = {clientes: [], fornecedores: []};
@@ -502,7 +721,7 @@ async function movimentos() {
 }
 if ($('form-filtro-mov')) $('form-filtro-mov').onsubmit = ev => { ev.preventDefault(); movimentos(); };
 
-mostrar((location.hash || '#clientes').slice(1));
+mostrar(location.hash.slice(1));
 if ($('aba-estoque') && location.hash !== '#estoque') jget('/api/mes/estoque/alertas').then(a => $('n-alertas').textContent = a.length || '').catch(() => {});
 </script>
 {% endblock %}

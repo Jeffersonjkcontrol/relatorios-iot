@@ -23,6 +23,8 @@ EVENTOS: dict[str, str] = {
     "refugo.apontado": "Refugo apontado",
     "inspecao.registrada": "Inspeção de qualidade registrada na OP",
     "estoque.movimentado": "Entrada, saída, ajuste ou estorno de estoque lançado por alguém",
+    "pedido.salvo": "Pedido de venda criado ou alterado",
+    "pedido.entrega": "Entrega de pedido registrada",
     "parada.iniciada": "Máquina parou",
     "parada.encerrada": "Máquina voltou a produzir",
 }

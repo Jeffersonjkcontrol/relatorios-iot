@@ -266,7 +266,7 @@ def api_excluir_turno(turno_id: int, user: User = Depends(require_perm("cadastro
 
 
 @router.get("/api/mes/produtos")
-def api_produtos(busca: str = "", user: User = Depends(require_perm("cadastros"))):
+def api_produtos(busca: str = "", user: User = Depends(require_perm("cadastros", "pedidos"))):
     return cadastros.listar_produtos(busca)
 
 

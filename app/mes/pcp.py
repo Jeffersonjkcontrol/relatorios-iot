@@ -1,0 +1,217 @@
+"""PCP / Programação (módulo PCP): sequência de OPs por máquina e Gantt.
+
+Como a programação é calculada (sempre na hora, nada fica gravado além da fila):
+- Cada máquina tem a sua fila: primeiro a OP que está rodando, depois as outras
+  pela prioridade (a ordem que o PCP arrasta na tela).
+- Duração = peças que faltam ÷ ritmo. Ritmo da OP rodando: o real das últimas
+  2 h (previsao.py); das demais: 3600 ÷ ciclo padrão × cavidades.
+- Troca de molde entre OPs seguidas com molde diferente (ou produto diferente,
+  quando o molde não está informado) consome `pcp_setup_min` minutos.
+- O tempo só corre dentro dos turnos cadastrados (sem turnos: 24 h por dia).
+  Paradas não planejadas não entram: a previsão é o "se tudo correr bem".
+- Atrasada = termina depois do fim do dia do prazo (data_fim_prev da OP).
+"""
+from __future__ import annotations
+
+from bisect import bisect_right
+from datetime import timedelta
+
+from app.mes import cadastros, config, ordens, previsao, tempo
+from app.mes.db import agora_ms, get_conn
+
+DIA_MS = 86_400_000
+HORA_MS = 3_600_000
+HORIZONTE_DIAS = 180            # além disso o calendário corre 24 h (só para não travar)
+
+
+def janelas_de_trabalho(ini_ms: int, fim_ms: int, turnos: list) -> list[tuple[int, int]]:
+    """Intervalos [a, b) de trabalho entre ini e fim, pelos turnos (unidos e ordenados)."""
+    if not turnos:
+        return [(ini_ms, fim_ms)]
+    brutos = []
+    d = tempo.ms_para_dt(ini_ms).date() - timedelta(days=1)       # turno da véspera que cruza a meia-noite
+    ultimo = tempo.ms_para_dt(fim_ms).date()
+    while d <= ultimo:
+        for t in turnos:
+            if d.weekday() in t.dias:
+                a, b = tempo.janela_turno(d.isoformat(), t)
+                a, b = max(a, ini_ms), min(b, fim_ms)
+                if a < b:
+                    brutos.append((a, b))
+        d += timedelta(days=1)
+    brutos.sort()
+    unidos: list[tuple[int, int]] = []
+    for a, b in brutos:
+        if unidos and a <= unidos[-1][1]:
+            unidos[-1] = (unidos[-1][0], max(unidos[-1][1], b))
+        else:
+            unidos.append((a, b))
+    return unidos
+
+
+class Calendario:
+    def __init__(self, inicio_ms: int, turnos: list, horizonte_dias: int = HORIZONTE_DIAS):
+        self.fim = inicio_ms + horizonte_dias * DIA_MS
+        self.janelas = janelas_de_trabalho(inicio_ms, self.fim, turnos)
+        self._fins = [b for _, b in self.janelas]
+
+    def avancar(self, t: int, duracao_ms: int) -> tuple[int, int]:
+        """(início efetivo, fim) de um trabalho de `duracao_ms` que pode começar em t."""
+        inicio = None
+        i = bisect_right(self._fins, t)
+        restante = max(0, duracao_ms)
+        for a, b in self.janelas[i:]:
+            a = max(a, t)
+            if a >= b:
+                continue
+            if inicio is None:
+                inicio = a
+                if restante == 0:
+                    return a, a
+            if restante <= b - a:
+                return inicio, a + restante
+            restante -= b - a
+        base = max(t, self.fim)
+        return (inicio if inicio is not None else base), base + restante
+
+    def disponivel(self, a: int, b: int) -> int:
+        """Milissegundos de trabalho dentro de [a, b)."""
+        return sum(max(0, min(y, b) - max(x, a)) for x, y in self.janelas)
+
+
+def _prazo_ms(prazo) -> int | None:
+    if not prazo:
+        return None
+    try:
+        return tempo.parse_local(str(prazo)[:10]) + DIA_MS          # vale até o fim do dia
+    except ValueError:
+        return None
+
+
+def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
+    """Programação de todas as OPs abertas por máquina."""
+    agora = agora or agora_ms()
+    turnos = cadastros.turnos_ativos()
+    cal = Calendario(agora, turnos)
+    setup_ms = max(0, config.get_int("pcp_setup_min", 60)) * 60_000
+    ops = ordens.listar(status=list(ordens.ABERTAS), limite=5000)
+    with get_conn() as c:
+        previsao.prever(c, ops, agora)
+        rodando = {r["ordem_id"]: (r["maquina_id"], r["inicio_ms"]) for r in c.execute(
+            "SELECT ordem_id, maquina_id, MIN(inicio_ms) AS inicio_ms FROM ordem_execucoes "
+            "WHERE fim_ms IS NULL GROUP BY ordem_id")}
+    maquinas = [m for m in cadastros.listar_maquinas() if m.get("ativo", 1)]
+    filas: dict[int | None, list[dict]] = {m["id"]: [] for m in maquinas}
+    for o in ops:
+        maq = rodando[o["id"]][0] if o["id"] in rodando else o["maquina_id"]
+        filas.setdefault(maq if maq in filas else None, []).append(o)
+
+    def chave(o):
+        if o["id"] in rodando:
+            return (0, rodando[o["id"]][1], 0)
+        return (1, o["prioridade"], o["id"])
+
+    semana = (agora, agora + 7 * DIA_MS)
+    disp_semana = cal.disponivel(*semana)
+    resultado, sem_maquina, atrasadas, sem_ciclo = [], [], 0, 0
+    for m in maquinas + [None]:
+        mid = m["id"] if m else None
+        fila = sorted(filas.get(mid, []), key=chave)
+        cursor, anterior, barras, ocupado = agora, None, [], 0
+        for o in fila:
+            b = {"ordem_id": o["id"], "numero": o["numero"], "status": o["status"],
+                 "rodando": o["id"] in rodando, "produto": o["produto_descricao"] or o["produto_codigo"] or "",
+                 "produto_codigo": o["produto_codigo"], "molde_codigo": o["molde_codigo"], "cliente": o["cliente"],
+                 "pedido": o["pedido"], "quantidade": o["quantidade"], "boas": o["qtd_boas"],
+                 "restante": o["restante"], "prazo": o["data_fim_prev"], "prioridade": o["prioridade"],
+                 "ciclo_s": o["ciclo_efetivo_s"], "cavidades": o["cavidades_efetivas"],
+                 "setup_ini_ms": None, "setup_fim_ms": None, "inicio_ms": None, "fim_ms": None,
+                 "horas": None, "ritmo_h": None, "base": None, "atrasada": False, "folga_h": None, "aviso": ""}
+            barras.append(b)
+            if mid is None:
+                b["aviso"] = "sem máquina"
+                continue
+            if not o["restante"]:
+                b["aviso"] = "sem quantidade" if o["restante"] is None else "meta atingida"
+                continue
+            ritmo = o.get("ritmo_h") if b["rodando"] else None
+            base = o.get("previsao_base") if ritmo else None
+            if not ritmo and o["ciclo_efetivo_s"]:
+                ritmo, base = 3600 / o["ciclo_efetivo_s"] * (o["cavidades_efetivas"] or 1), "teorico"
+            if not ritmo:
+                b["aviso"] = "sem ciclo padrão"
+                sem_ciclo += 1
+                continue
+            identidade = o["molde_id"] or ("p", o["produto_id"])
+            if anterior is not None and identidade != anterior and setup_ms and not b["rodando"]:
+                b["setup_ini_ms"], b["setup_fim_ms"] = cal.avancar(cursor, setup_ms)
+                ocupado += cal.disponivel(max(b["setup_ini_ms"], semana[0]), min(b["setup_fim_ms"], semana[1]))
+                cursor = b["setup_fim_ms"]
+            dur = int(o["restante"] / ritmo * HORA_MS)
+            b["inicio_ms"], b["fim_ms"] = cal.avancar(cursor, dur)
+            if b["rodando"]:
+                b["inicio_ms"] = min(b["inicio_ms"], rodando[o["id"]][1])
+            b["horas"], b["ritmo_h"], b["base"] = round(dur / HORA_MS, 2), round(ritmo), base
+            ocupado += cal.disponivel(max(cursor, semana[0]), min(b["fim_ms"], semana[1]))
+            cursor, anterior = b["fim_ms"], identidade
+            prazo = _prazo_ms(o["data_fim_prev"])
+            if prazo:
+                b["atrasada"] = b["fim_ms"] > prazo
+                b["folga_h"] = round((prazo - b["fim_ms"]) / HORA_MS, 1)
+                atrasadas += b["atrasada"]
+        if m is None:
+            sem_maquina = barras
+            continue
+        resultado.append({"id": mid, "codigo": m["codigo"], "nome": m["nome"] or m["codigo"], "ops": barras,
+                          "fim_ms": cursor if barras else None,
+                          "carga_semana_h": round(ocupado / HORA_MS, 1),
+                          "disponivel_semana_h": round(disp_semana / HORA_MS, 1),
+                          "carga_pct": round(ocupado / disp_semana * 100) if disp_semana else None})
+    vista_fim = agora + max(1, min(dias_vista, 60)) * DIA_MS
+    return {"agora": agora, "vista_fim_ms": vista_fim, "setup_min": setup_ms // 60_000, "com_turnos": bool(turnos),
+            "janelas": [list(j) for j in janelas_de_trabalho(agora, vista_fim, turnos)] if turnos else [],
+            "maquinas": resultado, "sem_maquina": sem_maquina,
+            "resumo": {"ops": sum(len(m["ops"]) for m in resultado) + len(sem_maquina), "atrasadas": atrasadas,
+                       "sem_maquina": len(sem_maquina), "sem_ciclo": sem_ciclo}}
+
+
+def fim_por_ordem(agora: int | None = None) -> dict[int, int]:
+    """{ordem_id: fim previsto} — usado pelos pedidos para comparar com o prazo."""
+    p = programar(agora)
+    return {b["ordem_id"]: b["fim_ms"] for m in p["maquinas"] for b in m["ops"] if b["fim_ms"]}
+
+
+def sequenciar(maquina_id: int | None, ordem_ids: list, usuario: str = "") -> None:
+    """Grava a fila de uma máquina (ou a lista "sem máquina") na ordem recebida.
+    A OP que está rodando não muda de máquina por aqui."""
+    if not isinstance(ordem_ids, list):
+        raise ValueError("Lista de OPs inválida.")
+    agora = agora_ms()
+    with get_conn() as c:
+        destino = None
+        if maquina_id:
+            destino = c.execute("SELECT id, nome, codigo FROM maquinas WHERE id = ?", (int(maquina_id),)).fetchone()
+            if not destino:
+                raise ValueError("Máquina não encontrada.")
+        posicao = 10
+        for oid in ordem_ids:
+            o = c.execute("SELECT o.id, o.numero, o.status, o.maquina_id, q.nome AS maquina_nome FROM ordens o "
+                          "LEFT JOIN maquinas q ON q.id = o.maquina_id WHERE o.id = ?", (int(oid),)).fetchone()
+            if not o:
+                raise ValueError("OP não encontrada.")
+            if o["status"] not in ordens.ABERTAS:
+                raise ValueError(f"OP {o['numero']} já está {ordens.ROTULOS[o['status']].lower()}.")
+            rodando = c.execute("SELECT maquina_id FROM ordem_execucoes WHERE ordem_id = ? AND fim_ms IS NULL",
+                                (o["id"],)).fetchone()
+            if rodando:
+                if destino and rodando["maquina_id"] != destino["id"]:
+                    raise ValueError(f"OP {o['numero']} está rodando em outra máquina: pause-a antes de mudar.")
+                continue
+            novo = destino["id"] if destino else None
+            if o["maquina_id"] != novo:
+                ordens._evento(c, o["id"], "replanejada",
+                               f"máquina: {o['maquina_nome'] or 'nenhuma'} → {destino['nome'] if destino else 'nenhuma'}",
+                               usuario, agora)
+            c.execute("UPDATE ordens SET maquina_id = ?, prioridade = ?, atualizado_ms = ? WHERE id = ?",
+                      (novo, posicao, agora, o["id"]))
+            posicao += 10

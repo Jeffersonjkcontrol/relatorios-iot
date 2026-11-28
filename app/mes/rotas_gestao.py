@@ -7,13 +7,13 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.auth import User, pode, require_gestor, require_perm
-from app.mes import cadastros, estoque, eventos, ficha, parceiros, tempo
+from app.mes import cadastros, estoque, eventos, ficha, parceiros, pedidos, tempo
 from app.mes.db import get_conn
 from app.modulos import registro as modulos
 
 router = APIRouter()
 
-_VER = ("cadastros", "estoque", "op_planejar")       # quem abre a Gestão
+_VER = ("cadastros", "estoque", "op_planejar", "pedidos")       # quem abre a Gestão
 
 
 def _erro(e: Exception) -> HTTPException:
@@ -27,7 +27,7 @@ def registrar_paginas(app, templates, tctx) -> None:
         user = current_user(request)
         if not modulos.liberado("cadastros_mestres") or not any(pode(user, p) for p in _VER):
             return RedirectResponse(url="/mes", status_code=303)
-        mods = {i: modulos.situacao(i).estado for i in ("cadastros_mestres", "ficha_tecnica", "estoque")}
+        mods = {i: modulos.situacao(i).estado for i in ("cadastros_mestres", "ficha_tecnica", "estoque", "pedidos")}
         modo = {i: modulos.modo(i) for i in mods}
         return templates.TemplateResponse("gestao.html", tctx(
             request, current_page="cadastros_mestres", mods=mods, modo=modo, tipos_mp=cadastros.TIPOS_MP))
@@ -189,3 +189,80 @@ def api_materiais_op(ordem_id: int, user: User = Depends(require_perm(*_VER))):
 def api_sincronizar(user: User = Depends(require_gestor)):
     """Recalcula agora a baixa pela produção (o coletor faz sozinho a cada passada)."""
     return {"movimentos": estoque.sincronizar()}
+
+
+# ------------------------------------------------------------ pedidos de venda
+_PED = [Depends(modulos.exigir("pedidos"))]
+_PED_ESCRITA = [Depends(modulos.exigir("pedidos", escrita=True))]
+
+
+@router.get("/api/mes/pedidos", dependencies=_PED)
+def api_pedidos(filtro: str = "abertos", busca: str = "", user: User = Depends(require_perm(*_VER))):
+    return pedidos.listar(filtro, busca)
+
+
+@router.get("/api/mes/pedidos/carteira", dependencies=_PED)
+def api_carteira(user: User = Depends(require_perm(*_VER))):
+    return pedidos.carteira()
+
+
+@router.get("/api/mes/pedidos/{pedido_id}", dependencies=_PED)
+def api_pedido(pedido_id: int, user: User = Depends(require_perm(*_VER))):
+    p = pedidos.obter(pedido_id)
+    if not p:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    return p
+
+
+@router.post("/api/mes/pedidos", dependencies=_PED_ESCRITA)
+def api_salvar_pedido(dados: dict = Body(...), user: User = Depends(require_perm("pedidos"))):
+    try:
+        return {"id": pedidos.salvar(dados, user.username)}
+    except ValueError as e:
+        raise _erro(e)
+
+
+@router.post("/api/mes/pedidos/{pedido_id}/{acao}", dependencies=_PED_ESCRITA)
+def api_acao_pedido(pedido_id: int, acao: str, user: User = Depends(require_perm("pedidos"))):
+    if acao not in ("cancelar", "reabrir"):
+        raise HTTPException(status_code=404, detail="Ação desconhecida.")
+    try:
+        pedidos.cancelar(pedido_id, acao == "cancelar")
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
+
+
+@router.delete("/api/mes/pedidos/{pedido_id}", dependencies=_PED_ESCRITA)
+def api_excluir_pedido(pedido_id: int, user: User = Depends(require_perm("pedidos"))):
+    try:
+        pedidos.excluir(pedido_id)
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
+
+
+@router.post("/api/mes/pedidos/itens/{item_id}/op", dependencies=_PED_ESCRITA)
+def api_gerar_op(item_id: int, dados: dict = Body(default={}), user: User = Depends(require_perm("op_planejar"))):
+    try:
+        return {"ordem_id": pedidos.gerar_op(item_id, dados, user.username)}
+    except ValueError as e:
+        raise _erro(e)
+
+
+@router.post("/api/mes/pedidos/itens/{item_id}/entregas", dependencies=_PED_ESCRITA)
+def api_entregar(item_id: int, dados: dict = Body(...), user: User = Depends(require_perm("pedidos"))):
+    try:
+        return {"id": pedidos.registrar_entrega(item_id, dados, user.username,
+                                                baixar_estoque=modulos.liberado("estoque", escrita=True))}
+    except ValueError as e:
+        raise _erro(e)
+
+
+@router.post("/api/mes/pedidos/entregas/{entrega_id}/estornar", dependencies=_PED_ESCRITA)
+def api_estornar_entrega(entrega_id: int, user: User = Depends(require_perm("pedidos"))):
+    try:
+        pedidos.estornar_entrega(entrega_id, user.username)
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
