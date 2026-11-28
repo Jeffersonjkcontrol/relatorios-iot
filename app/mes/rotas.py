@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from app import cadastros as legenda
 from app.auth import User, pode, require_gestor, require_perm, require_user
-from app.mes import apontamentos, cadastros, cartoes, config, eventos, ingestao, integracao, ordens, previsao, producao, rastreabilidade
+from app.mes import apontamentos, cadastros, cartoes, config, eventos, ingestao, integracao, ordens, previsao, producao, qualidade, rastreabilidade
 from app.mes.db import get_conn
 from app.modulos import registro as modulos
 from app.mes.coletor import ativar_mes, coletor, desativar_mes, reconhecer_conta
@@ -138,6 +138,11 @@ def api_ordens(status: str = "", busca: str = "", incompletas: bool = False,
     resultado = ordens.listar(status=lista, busca=busca, incompletas=incompletas)
     with get_conn() as c:
         previsao.prever(c, resultado)
+    if modulos.liberado("qualidade"):
+        insp = qualidade.situacao_ops()
+        for o in resultado:
+            if o["id"] in insp:
+                o["inspecao"] = insp[o["id"]]
     return {"contagem": ordens.contagem_por_status(), "ordens": resultado}
 
 
@@ -340,6 +345,51 @@ def api_preventiva_feita(molde_id: int, user: User = Depends(require_perm("manut
     except ValueError as e:
         raise _erro(e)
     return {"ok": True}
+
+
+# ------------------------------------------------------- qualidade (módulo)
+_QUALIDADE = [Depends(modulos.exigir("qualidade"))]
+_QUALIDADE_ESCRITA = [Depends(modulos.exigir("qualidade", escrita=True))]
+
+
+@router.get("/api/mes/qualidade/planos", dependencies=_QUALIDADE)
+def api_planos(user: User = Depends(require_perm("cadastros"))):
+    return qualidade.listar_planos()
+
+
+@router.post("/api/mes/qualidade/planos", dependencies=_QUALIDADE_ESCRITA)
+def api_salvar_plano(dados: dict = Body(...), user: User = Depends(require_perm("cadastros"))):
+    try:
+        if not dados.get("produto_id") and dados.get("produto_codigo"):
+            p = cadastros.obter_produto_por_codigo(str(dados["produto_codigo"]))
+            if not p:
+                raise ValueError(f"Produto '{dados['produto_codigo']}' não cadastrado.")
+            dados = {**dados, "produto_id": p["id"]}
+        qualidade.salvar_plano(dados)
+    except ValueError as e:
+        raise _erro(e)
+    return {"ok": True}
+
+
+@router.get("/api/mes/qualidade/inspecoes", dependencies=_QUALIDADE)
+def api_inspecoes(ordem_id: int, user: User = Depends(require_user)):
+    return {"plano": qualidade.plano_da_ordem(ordem_id), "inspecoes": qualidade.listar(ordem_id)}
+
+
+@router.post("/api/mes/qualidade/inspecoes", dependencies=_QUALIDADE_ESCRITA)
+def api_inspecionar(dados: dict = Body(...), user: User = Depends(require_perm("inspecionar"))):
+    try:
+        return {"id": qualidade.registrar(dados, user.username)}
+    except ValueError as e:
+        raise _erro(e)
+
+
+@router.get("/api/mes/qualidade/pendentes")
+def api_inspecoes_pendentes(user: User = Depends(require_user)):
+    """OPs com inspeção atrasada. Vazio se o módulo Qualidade está desligado."""
+    if not modulos.liberado("qualidade"):
+        return []
+    return [{"ordem_id": oid, **s} for oid, s in qualidade.situacao_ops().items() if s["atrasada"]]
 
 
 # --------------------------------------------- matérias-primas e seus lotes

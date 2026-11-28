@@ -378,7 +378,10 @@ def test_refugo_meta_e_fila_de_webhooks(banco, maq):
         ("REBARBA", "OP-000001.261103.T1.INJ01", "ana")
 
     # só com a máquina: descobre a OP que estava rodando naquele instante
-    rid2 = apontamentos.apontar_refugo({"maquina": "INJ01", "quantidade": 2, "ts": t(8, 30)}, "ana")
+    with pytest.raises(ValueError, match="motivo"):        # pela tela, motivo é obrigatório
+        apontamentos.apontar_refugo({"maquina": "INJ01", "quantidade": 2, "ts": t(8, 30)}, "ana")
+    rid2 = apontamentos.apontar_refugo({"maquina": "INJ01", "quantidade": 2, "ts": t(8, 30)}, "ana",
+                                       origem="api")        # pelo ERP continua opcional
     assert ordens.obter(oid)["qtd_refugo"] == 7
     apontamentos.excluir_refugo(rid)
     apontamentos.excluir_refugo(rid2)

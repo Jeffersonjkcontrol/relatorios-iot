@@ -183,3 +183,51 @@ def test_telas_novas_abrem(cliente):
     assert 'id="dlg-mp"' in cliente.get("/mes").text
     como(cliente, "oper")
     assert 'data-aba="moldes"' not in cliente.get("/config").text
+
+
+# ------------------------------------------------------------ qualidade (módulo)
+def test_qualidade_bloqueada_sem_licenca(cliente, maq):
+    oid = nova_op(maq)
+    como(cliente, "gest")
+    assert cliente.get(f"/api/mes/qualidade/inspecoes?ordem_id={oid}").status_code == 403
+    assert cliente.post("/api/mes/qualidade/inspecoes", json={"ordem_id": oid, "amostra": 5}).status_code == 403
+    assert cliente.get("/api/mes/qualidade/pendentes").json() == []
+    assert 'id="card-planos"' not in cliente.get("/config").text
+
+
+def test_plano_inspecao_atrasada_e_registro(cliente, banco, chave, maq):
+    licenciar(chave, "qualidade")
+    oid = nova_op(maq)
+    ordens.iniciar(oid, "joao", inicio_ms=agora_ms() - 2 * HORA)
+    como(cliente, "gest")
+    assert 'id="card-planos"' in cliente.get("/config").text
+    assert cliente.post("/api/mes/qualidade/planos", json={"produto_codigo": "P-1", "intervalo_min": 60,
+                                                           "amostra": 5, "instrucoes": "rebarba"}).status_code == 200
+    pend = cliente.get("/api/mes/qualidade/pendentes").json()
+    assert [p["ordem_id"] for p in pend] == [oid]                    # entrou há 2 h, plano de 60 min
+    op = cliente.get("/api/mes/ordens?status=em_producao").json()["ordens"][0]
+    assert op["inspecao"]["atrasada"] is True
+
+    como(cliente, "oper")
+    r = cliente.post("/api/mes/qualidade/inspecoes", json={"ordem_id": oid, "amostra": 5, "reprovadas": 2})
+    assert r.status_code == 400 and "observação" in r.json()["detail"]      # reprovar exige descrever
+    r = cliente.post("/api/mes/qualidade/inspecoes", json={"ordem_id": oid, "amostra": 5, "reprovadas": 2,
+                                                           "observacao": "rebarba no encaixe"})
+    assert r.status_code == 200
+    assert cliente.get("/api/mes/qualidade/pendentes").json() == []           # inspecionou: zera o relógio
+    d = cliente.get(f"/api/mes/qualidade/inspecoes?ordem_id={oid}").json()
+    assert d["plano"]["amostra"] == 5 and d["inspecoes"][0]["resultado"] == "reprovado"
+
+    from app import auditoria
+    assert "Registrou inspeção de qualidade" in [a["acao"] for a in auditoria.listar()]
+
+
+def test_plano_vazio_remove(banco, maq):
+    from app.mes import qualidade
+    pid = cadastros.salvar_produto({"codigo": "P-2", "descricao": "Base"})
+    qualidade.salvar_plano({"produto_id": pid, "intervalo_min": 30, "amostra": 3})
+    assert len(qualidade.listar_planos()) == 1
+    qualidade.salvar_plano({"produto_id": pid, "intervalo_min": ""})
+    assert qualidade.listar_planos() == []
+    with pytest.raises(ValueError):
+        qualidade.salvar_plano({"produto_id": pid, "intervalo_min": 2})       # mínimo 5 min

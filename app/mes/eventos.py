@@ -21,6 +21,7 @@ EVENTOS: dict[str, str] = {
     "ordem.cancelada": "OP cancelada",
     "ordem.meta_atingida": "Peças boas alcançaram a quantidade planejada",
     "refugo.apontado": "Refugo apontado",
+    "inspecao.registrada": "Inspeção de qualidade registrada na OP",
     "parada.iniciada": "Máquina parou",
     "parada.encerrada": "Máquina voltou a produzir",
 }

@@ -32,7 +32,8 @@ CAMPOS = (
     "ciclo_padrao_s", "cavidades", "username", "role", "active", "days", "plataforma", "escopo", "url",
     "eventos", "uid", "observacao", "substituir", "platform", "device", "variable", "formato", "start", "end",
     "classe", "categoria", "liberar", "status", "cliente", "pedido", "provider", "model",
-    "modulo", "visivel",
+    "modulo", "visivel", "amostra", "reprovadas", "resultado", "lote_mp_id", "mp_id",
+    "intervalo_min", "produto_id", "manut_intervalo_ciclos",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -73,6 +74,18 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/api/mes/ordens/(?P<id>\d+)/reabrir", "Reabriu ordem de produção"),
     ("POST", r"/api/mes/ordens/(?P<id>\d+)/excluir", "Excluiu ordem de produção"),
     ("POST", r"/api/mes/refugos", "Apontou refugo"),
+    ("POST", r"/api/mes/qualidade/inspecoes", "Registrou inspeção de qualidade"),
+    ("POST", r"/api/mes/qualidade/planos", "Alterou plano de inspeção"),
+    ("POST", r"/api/mes/moldes/(?P<id>\d+)/manutencao", "Registrou preventiva de molde"),
+    ("POST", r"/api/mes/moldes", "Salvou molde"),
+    ("DELETE", r"/api/mes/moldes/(?P<id>\d+)", "Excluiu molde"),
+    ("POST", r"/api/mes/mps", "Salvou matéria-prima"),
+    ("DELETE", r"/api/mes/mps/(?P<id>\d+)", "Excluiu matéria-prima"),
+    ("POST", r"/api/mes/lotes-mp", "Registrou lote de matéria-prima"),
+    ("DELETE", r"/api/mes/lotes-mp/(?P<id>\d+)", "Excluiu lote de matéria-prima"),
+    ("POST", r"/api/mes/consumos/(?P<id>\d+)/encerrar", "Encerrou uso de lote de matéria-prima"),
+    ("POST", r"/api/mes/consumos", "Abasteceu matéria-prima na máquina"),
+    ("DELETE", r"/api/mes/consumos/(?P<id>\d+)", "Excluiu abastecimento de matéria-prima"),
     ("DELETE", r"/api/mes/refugos/(?P<id>\d+)", "Excluiu apontamento de refugo"),
     ("POST", r"/api/mes/turnos", "Salvou turno"),
     ("DELETE", r"/api/mes/turnos/(?P<id>\d+)", "Excluiu turno"),

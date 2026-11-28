@@ -405,4 +405,29 @@ CREATE INDEX ix_auditoria_ts ON auditoria (ts_ms);
 CREATE INDEX ix_auditoria_usuario ON auditoria (usuario, ts_ms);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4]
+# Qualidade (módulo Qualidade): plano de inspeção por produto e inspeções na OP
+V5 = """
+CREATE TABLE planos_inspecao (
+    produto_id INTEGER PRIMARY KEY REFERENCES produtos(id) ON DELETE CASCADE,
+    intervalo_min INTEGER NOT NULL,        -- inspecionar a cada N minutos de produção
+    amostra INTEGER NOT NULL DEFAULT 1,    -- peças por inspeção
+    instrucoes TEXT NOT NULL DEFAULT '',   -- o que conferir
+    atualizado_ms INTEGER NOT NULL
+);
+CREATE TABLE inspecoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ordem_id INTEGER NOT NULL REFERENCES ordens(id) ON DELETE CASCADE,
+    maquina_id INTEGER NOT NULL REFERENCES maquinas(id),
+    lote_id INTEGER REFERENCES lotes(id) ON DELETE SET NULL,
+    ts_ms INTEGER NOT NULL,
+    amostra INTEGER NOT NULL CHECK (amostra > 0),
+    reprovadas INTEGER NOT NULL DEFAULT 0,
+    resultado TEXT NOT NULL CHECK (resultado IN ('aprovado', 'reprovado')),
+    observacao TEXT NOT NULL DEFAULT '',
+    usuario TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX ix_inspecoes_ordem ON inspecoes (ordem_id, ts_ms);
+CREATE INDEX ix_inspecoes_lote ON inspecoes (lote_id);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5]

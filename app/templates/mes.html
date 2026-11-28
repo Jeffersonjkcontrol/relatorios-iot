@@ -2,6 +2,7 @@
 {% block title %}Fábrica{% endblock %}
 
 {% block content %}
+{% set mod_qualidade = (modulos.modulos|selectattr('id', 'equalto', 'qualidade')|first).estado %}
 <div class="mes-wide"></div>
 <div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
   <div style="flex:1; min-width:260px;">
@@ -34,6 +35,7 @@
 
 <section class="aba" id="aba-geral">
   <div class="card warnings" id="alerta-preventiva" hidden style="margin-top:0;"></div>
+  <div class="card warnings" id="alerta-inspecao" hidden style="margin-top:0;"></div>
   <div class="stats-grid" id="kpis"></div>
   <div class="card" style="padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
     <span class="hint">Mostrar:</span>
@@ -187,6 +189,25 @@
     <div id="ref-lista" style="margin-top:var(--space-4);"></div>
   </form>
 </dialog>
+<dialog id="dlg-insp" class="dlg">
+  <form method="dialog" id="form-insp">
+    <h2 class="card-titulo">Inspeção da OP <span id="insp-num"></span></h2>
+    <p class="hint" id="insp-plano"></p>
+    <div class="form-insp-campos">
+      <div class="grid">
+        <label>Amostra (peças)<input name="amostra" type="number" min="1" required value="1"></label>
+        <label>Peças reprovadas<input name="reprovadas" type="number" min="0" value="0"></label>
+        <label>Resultado<select name="resultado"><option value="aprovado">Aprovado</option><option value="reprovado">Reprovado</option></select></label>
+      </div>
+      <label style="margin-top:var(--space-3);">Observação <span class="hint">(obrigatória ao reprovar)</span><input name="observacao" maxlength="500"></label>
+      <p class="error" id="insp-erro"></p>
+      <div class="actions"><button type="submit" class="btn-primary">Registrar inspeção</button>
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+    </div>
+    <div id="insp-lista" style="margin-top:var(--space-4);"></div>
+  </form>
+</dialog>
+
 <dialog id="dlg-mp" class="dlg">
   <form method="dialog" id="form-mp">
     <h2 class="card-titulo">Matéria-prima da OP <span id="mp-num"></span></h2>
@@ -214,6 +235,7 @@
 <script>
 const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 'false' }};
 const PODE = {{ pode | tojson }};
+const QUALIDADE = '{{ mod_qualidade }}';   // ativo | leitura | desligado
 const { jget } = window.app;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -263,6 +285,15 @@ async function geral() {
   grade();
   $('geral-status').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR');
   alertasPreventiva();
+  alertasInspecao();
+}
+async function alertasInspecao() {
+  if (QUALIDADE === 'desligado') return;
+  const lista = await jget('/api/mes/qualidade/pendentes').catch(() => []);
+  const el = $('alerta-inspecao');
+  el.hidden = !lista.length;
+  if (lista.length) el.innerHTML = `<strong>Inspeção atrasada:</strong> ${lista.map(i => `OP ${esc(i.numero)} (desde ${hora(i.proxima_ms)})`).join(', ')}.
+    <a href="#ordens" onclick="mostrar('ordens'); return false;">Ver ordens</a>`;
 }
 async function alertasPreventiva() {
   const lista = await jget('/api/mes/moldes/alertas').catch(() => []);
@@ -359,7 +390,7 @@ async function ordensAba() {
   $('n-em_producao').textContent = c.em_producao; $('n-pausada').textContent = c.pausada;
   $('n-fila').textContent = c.planejada + c.liberada; $('n-concluida').textContent = c.concluida + c.cancelada;
   $('tab-ordens').innerHTML = d.ordens.map(o => `<tr>
-    <td><strong>${esc(o.numero)}</strong></td>
+    <td><strong>${esc(o.numero)}</strong>${o.inspecao && o.inspecao.atrasada ? ' <span class="chip chip-alerta" title="Plano: a cada ' + o.inspecao.intervalo_min + ' min">inspeção atrasada</span>' : ''}</td>
     <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : '<span class="chip chip-alerta">sem cadastro</span>'}</td>
     <td>${esc(o.exec_maquinas || o.maquina_nome || '')}</td><td class="num">${num(o.qtd_boas)}</td>
     <td class="num">${o.quantidade ? num(o.quantidade) : '—'}</td>
@@ -390,6 +421,7 @@ function acoes(o) {
   if (PODE.op_executar && ['em_producao', 'pausada'].includes(st)) a.push(b('concluir', 'concluir'));
   if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('refugo', 'refugo'));
   if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('mp', 'matéria-prima'));
+  if (QUALIDADE !== 'desligado' && ['em_producao', 'pausada', 'concluida'].includes(st)) a.push(b('inspecao', 'inspeção'));
   if (PODE.op_planejar && !['concluida', 'cancelada'].includes(st)) a.push(b('editar', o.cadastro_incompleto ? 'completar' : 'editar'));
   if (PODE.op_planejar && ['planejada', 'liberada'].includes(st)) a.push(b('cancelar', 'cancelar'));
   if (PODE.op_planejar && ['concluida', 'cancelada'].includes(st)) a.push(b('reabrir', 'reabrir'));
@@ -427,6 +459,7 @@ async function acaoOp(acao, o) {
     return $('dlg-ref').showModal();
   }
   if (acao === 'mp') return abrirMp(o);
+  if (acao === 'inspecao') return abrirInspecao(o);
   const pergunta = {concluir: 'Concluir', cancelar: 'Cancelar', pausar: 'Pausar'}[acao];
   if (pergunta && !confirm(`${pergunta} a OP ${o.numero}?`)) return;
   try { await post(`/api/mes/ordens/${o.id}/${acao}`); ordensAba(); } catch (e) { alert(e.message); }
@@ -474,6 +507,31 @@ $('form-mp').onsubmit = async ev => {
     f.quantidade.value = ''; f.observacao.value = ''; $('mp-erro').textContent = '';
     abrirMp(ordensNaTela[f.dataset.id]);
   } catch (e) { $('mp-erro').textContent = e.message; }
+};
+/* ---- inspeção de qualidade (módulo Qualidade) ---- */
+async function abrirInspecao(o) {
+  const f = $('form-insp');
+  f.reset(); $('insp-erro').textContent = ''; $('insp-num').textContent = o.numero; f.dataset.id = o.id;
+  const d = await jget('/api/mes/qualidade/inspecoes?ordem_id=' + o.id);
+  $('insp-plano').innerHTML = d.plano ? `Plano: a cada <strong>${d.plano.intervalo_min} min</strong>, amostra de <strong>${d.plano.amostra}</strong> peça(s).${d.plano.instrucoes ? ' Conferir: ' + esc(d.plano.instrucoes) : ''}`
+    : 'Este produto não tem plano de inspeção (Configurações → Produtos). A inspeção pode ser registrada mesmo assim.';
+  if (d.plano) f.amostra.value = d.plano.amostra;
+  const pode = PODE.inspecionar && QUALIDADE === 'ativo' && o.status !== 'concluida';
+  f.querySelector('.form-insp-campos').hidden = !pode;
+  $('insp-lista').innerHTML = d.inspecoes.length ? '<table class="moldes-table"><thead><tr><th>Quando</th><th>Resultado</th><th class="num">Amostra</th><th class="num">Reprov.</th><th>Observação</th><th>Quem</th></tr></thead><tbody>' +
+    d.inspecoes.map(i => `<tr><td class="num">${hora(i.ts_ms)}</td><td><span class="chip ${i.resultado === 'aprovado' ? 'chip-ok' : 'chip-critico'}">${i.resultado}</span></td>
+      <td class="num">${i.amostra}</td><td class="num">${i.reprovadas}</td><td>${esc(i.observacao)}</td><td>${esc(i.usuario)}</td></tr>`).join('') +
+    '</tbody></table>' : '<p class="hint">Nenhuma inspeção registrada nesta OP.</p>';
+  $('dlg-insp').showModal();
+}
+$('form-insp').reprovadas.oninput = ev => { $('form-insp').resultado.value = Number(ev.target.value) > 0 ? 'reprovado' : 'aprovado'; };
+$('form-insp').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    await post('/api/mes/qualidade/inspecoes', {ordem_id: f.dataset.id, ...Object.fromEntries(new FormData(f))});
+    abrirInspecao(ordensNaTela[f.dataset.id]); ordensAba();
+  } catch (e) { $('insp-erro').textContent = e.message; }
 };
 if ($('btn-nova-op')) $('btn-nova-op').onclick = () => abrirOp(null);
 $('form-ini').onsubmit = async ev => {

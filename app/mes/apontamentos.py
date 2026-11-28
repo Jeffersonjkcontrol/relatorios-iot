@@ -78,6 +78,10 @@ def apontar_refugo(dados: dict, usuario: str = "", origem: str = "manual") -> in
             motivo_id = row["id"]
         if motivo_id and not c.execute("SELECT 1 FROM motivos_refugo WHERE id = ?", (motivo_id,)).fetchone():
             raise ValueError("Motivo de refugo não encontrado.")
+        # Refugo sem motivo não ajuda a melhorar nada: obrigatório no apontamento pela tela.
+        # Pelo ERP (origem 'api') continua opcional — o sistema externo pode não ter o dado.
+        if not motivo_id and origem == "manual":
+            raise ValueError("Informe o motivo do refugo.")
 
         ordem_id, maquina = _resolver_ordem_maquina(c, dados, ts_ms)
         lote_id = lotes.lote_para_refugo(c, maquina["id"], ordem_id, ts_ms)

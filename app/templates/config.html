@@ -2,6 +2,7 @@
 {% block title %}Configurações{% endblock %}
 
 {% block content %}
+{% set mod_qualidade = (modulos.modulos|selectattr('id', 'equalto', 'qualidade')|first).estado %}
 <div class="page-header">
   <h1>Configurações</h1>
   <p>Plataforma, legenda dos cartões e coleta do MES.</p>
@@ -197,6 +198,24 @@
       <th>Código</th><th>Descrição</th><th class="num">Ciclo padrão</th><th class="num">Cavidades</th><th></th>
     </tr></thead><tbody id="tab-prod"></tbody></table></div>
   </div>
+  {% if mod_qualidade != 'desligado' %}
+  <div class="card" id="card-planos">
+    <h2 class="card-titulo">Planos de inspeção <span class="chip">módulo Qualidade</span></h2>
+    <p class="config-desc">A cada intervalo de produção, a OP do produto pede uma inspeção por amostragem. Passou do horário, a OP aparece como "inspeção atrasada" no painel. Intervalo vazio remove o plano.</p>
+    <form class="linha-form" id="form-plano" style="grid-template-columns: 160px 130px 110px 1fr auto;">
+      <label>Produto<input name="produto_codigo" required list="lista-prod-plano" placeholder="código"></label>
+      <label>A cada (min)<input name="intervalo_min" type="number" min="5" max="1440"></label>
+      <label>Amostra (peças)<input name="amostra" type="number" min="1" value="5"></label>
+      <label>O que conferir<input name="instrucoes" maxlength="500" placeholder="ex.: rebarba, peso, dimensional do encaixe"></label>
+      <button type="submit" class="btn-primary"{% if mod_qualidade != 'ativo' %} disabled title="Licença vencida: só consulta"{% endif %}>Salvar</button>
+    </form>
+    <datalist id="lista-prod-plano"></datalist>
+    <p class="status" id="plano-msg" style="margin-top:var(--space-2);"></p>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Produto</th><th class="num">A cada</th><th class="num">Amostra</th><th>O que conferir</th><th></th>
+    </tr></thead><tbody id="tab-plano"></tbody></table></div>
+  </div>
+  {% endif %}
 </section>
 
 <section class="aba hidden" id="aba-moldes">
@@ -608,8 +627,27 @@
   /* ---------- produtos e turnos ---------- */
   let listaProd = [], listaTurno = [];
   const br = v => v == null ? '—' : String(v).replace('.', ',');
+  async function planos() {
+    if (!$('card-planos')) return;
+    const lista = await jget('/api/mes/qualidade/planos');
+    $('lista-prod-plano').innerHTML = listaProd.map(p => `<option value="${esc(p.codigo)}">${esc(p.descricao)}</option>`).join('');
+    $('tab-plano').innerHTML = lista.map((p, i) => `<tr><td><code>${esc(p.produto_codigo)}</code> ${esc(p.produto_descricao)}</td>
+      <td class="num">${p.intervalo_min} min</td><td class="num">${p.amostra}</td><td>${esc(p.instrucoes)}</td>
+      <td style="text-align:right;"><button class="btn-link" data-ed-plano="${i}">editar</button></td></tr>`).join('')
+      || '<tr><td colspan="5" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum plano de inspeção.</td></tr>';
+    document.querySelectorAll('[data-ed-plano]').forEach(b => b.onclick = () => {
+      const p = lista[b.dataset.edPlano], f = $('form-plano');
+      f.produto_codigo.value = p.produto_codigo; f.intervalo_min.value = p.intervalo_min; f.amostra.value = p.amostra; f.instrucoes.value = p.instrucoes;
+    });
+  }
+  if ($('form-plano')) $('form-plano').onsubmit = async ev => {
+    ev.preventDefault();
+    try { await envia('/api/mes/qualidade/planos', Object.fromEntries(new FormData(ev.target))); ev.target.reset(); $('plano-msg').textContent = 'Salvo.'; planos(); }
+    catch (e) { $('plano-msg').textContent = 'Erro: ' + e.message; }
+  };
   async function produtos() {
     listaProd = await jget('/api/mes/produtos');
+    planos();
     $('tab-prod').innerHTML = listaProd.map((p, i) => `<tr><td><code>${esc(p.codigo)}</code></td><td><strong>${esc(p.descricao)}</strong></td>
       <td class="num">${p.ciclo_padrao_s == null ? '—' : br(p.ciclo_padrao_s) + ' s'}</td><td class="num">${br(p.cavidades)}</td>
       <td style="text-align:right; white-space:nowrap;"><button class="btn-link" data-ed-prod="${i}">editar</button>
