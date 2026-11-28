@@ -575,4 +575,53 @@ ALTER TABLE ordens ADD COLUMN pedido_item_id INTEGER REFERENCES pedido_itens(id)
 CREATE INDEX ix_ordens_pedido_item ON ordens (pedido_item_id);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8]
+# Fase 4 — MRP, compras e custos de produção (sem contas a pagar: só o preço que
+# vira custo da matéria-prima)
+V9 = """
+ALTER TABLE materias_primas ADD COLUMN custo_unitario REAL;     -- custo-padrão por unidade (R$)
+ALTER TABLE materias_primas ADD COLUMN prazo_compra_dias INTEGER;  -- prazo de entrega do fornecedor
+ALTER TABLE materias_primas ADD COLUMN lote_compra REAL;        -- compra mínima / múltiplo de compra
+ALTER TABLE lotes_mp ADD COLUMN custo_unitario REAL;            -- preço do recebimento (custo real do lote)
+ALTER TABLE maquinas ADD COLUMN custo_hora REAL;                -- hora-máquina (R$/h)
+CREATE TABLE compras (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    fornecedor_id INTEGER REFERENCES fornecedores(id) ON DELETE SET NULL,
+    fornecedor_nome TEXT NOT NULL DEFAULT '',
+    data_pedido TEXT NOT NULL,                 -- YYYY-MM-DD
+    data_prevista TEXT,                        -- entrega combinada com o fornecedor
+    cancelado INTEGER NOT NULL DEFAULT 0,
+    observacao TEXT NOT NULL DEFAULT '',
+    origem TEXT NOT NULL DEFAULT 'manual',     -- manual | mrp | erp
+    ref_externa TEXT NOT NULL DEFAULT '',
+    criado_por TEXT NOT NULL DEFAULT '',
+    criado_ms INTEGER NOT NULL,
+    atualizado_ms INTEGER NOT NULL
+);
+CREATE INDEX ix_compras_prevista ON compras (data_prevista);
+CREATE TABLE compra_itens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    compra_id INTEGER NOT NULL REFERENCES compras(id) ON DELETE CASCADE,
+    mp_id INTEGER NOT NULL REFERENCES materias_primas(id),
+    quantidade REAL NOT NULL CHECK (quantidade > 0),
+    preco_unitario REAL,
+    data_prevista TEXT,                        -- sobrepõe a da compra (entrega parcelada)
+    observacao TEXT NOT NULL DEFAULT '',
+    UNIQUE (compra_id, mp_id)
+);
+CREATE INDEX ix_compra_itens_mp ON compra_itens (mp_id);
+CREATE TABLE compra_recebimentos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES compra_itens(id) ON DELETE CASCADE,
+    ts_ms INTEGER NOT NULL,
+    quantidade REAL NOT NULL CHECK (quantidade > 0),
+    preco_unitario REAL,
+    lote_mp_id INTEGER REFERENCES lotes_mp(id) ON DELETE SET NULL,
+    movimento_id INTEGER,                      -- entrada no estoque
+    documento TEXT NOT NULL DEFAULT '',        -- NF do fornecedor
+    usuario TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX ix_compra_receb_item ON compra_recebimentos (item_id);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9]

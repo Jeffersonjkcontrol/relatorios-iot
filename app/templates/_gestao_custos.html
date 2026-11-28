@@ -1,0 +1,143 @@
+{# Aba Custos da Gestão (módulo Custos): padrão x real por OP e por produto, e os parâmetros de custo. #}
+{% macro secao() %}
+<section class="aba hidden" id="aba-custos">
+  <div class="card">
+    <h2 class="card-titulo">Custo por OP</h2>
+    <p class="config-desc">Custo direto do chão de fábrica (não é contabilidade). <strong>Real</strong> = matéria-prima baixada, pelo custo do lote consumido + horas em que a OP ocupou a máquina (com as paradas) × R$/h da máquina, dividido pelas peças boas. <strong>Padrão</strong> = ficha técnica × custo-padrão + hora-máquina ÷ (ciclo padrão × cavidades). A variação mostra onde a OP gastou mais que o previsto.</p>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
+      <select id="custos-dias" style="max-width:220px;"><option value="30">Concluídas em 30 dias</option><option value="90">Concluídas em 90 dias</option><option value="365">Concluídas em 1 ano</option></select>
+      <input type="text" id="busca-custos" placeholder="Buscar OP, produto ou cliente" style="max-width:260px;">
+      <span class="hint">e as que estão em produção</span>
+    </div>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>OP</th><th>Produto</th><th>Situação</th><th class="num">Boas</th><th class="num">Horas</th><th class="num">Matéria-prima</th>
+      <th class="num">Máquina</th><th class="num">Total</th><th class="num">Real / peça</th><th class="num">Padrão / peça</th><th class="num">Variação</th><th></th>
+    </tr></thead><tbody id="tab-custos"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Custo por produto</h2>
+    <p class="config-desc">Média das OPs concluídas no período (total real ÷ peças boas) e quanto o refugo custou.</p>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Produto</th><th class="num">OPs</th><th class="num">Peças boas</th><th class="num">Custo total</th><th class="num">Real / peça</th>
+      <th class="num">Padrão / peça</th><th class="num">Variação</th><th class="num">Refugo custou</th>
+    </tr></thead><tbody id="tab-custos-prod"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Parâmetros de custo</h2>
+    <p class="config-desc">Custo-padrão da matéria-prima (o recebimento de compra preenche o primeiro e guarda o preço real em cada lote) e o custo da hora de cada máquina — energia, depreciação e operador, o mesmo número usado para orçar. Vazio = sem custo (a OP aparece como incompleta).</p>
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:var(--space-4);">
+      <div class="table-wrap"><table class="moldes-table"><thead><tr>
+        <th>Matéria-prima</th><th class="num">Último preço</th><th class="num">Custo-padrão (R$ / un.)</th>
+      </tr></thead><tbody id="tab-custo-mps"></tbody></table></div>
+      <div>
+        <div class="table-wrap"><table class="moldes-table"><thead><tr>
+          <th>Máquina</th><th class="num">Hora-máquina (R$/h)</th>
+        </tr></thead><tbody id="tab-custo-maq"></tbody></table></div>
+        <label style="margin-top:var(--space-3); max-width:280px;">Hora-máquina padrão (máquina sem valor)<input id="custo-hora-padrao" type="number" step="any" min="0"></label>
+      </div>
+    </div>
+    <div class="actions"><button class="btn-primary pode-custo" id="custos-salvar">Salvar custos</button><span class="status" id="custos-msg"></span></div>
+  </div>
+</section>
+
+<dialog id="dlg-custo-op" class="dlg" style="max-width:860px;">
+  <h2 class="card-titulo">Custo da OP <span id="co-numero"></span></h2>
+  <p class="hint" id="co-info"></p>
+  <div class="stats-grid" id="co-kpis"></div>
+  <h3 style="margin:var(--space-3) 0 var(--space-2); font-size:var(--fs-md);">Matéria-prima consumida</h3>
+  <div id="co-mps"></div>
+  <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Hora-máquina</h3>
+  <div id="co-maq"></div>
+  <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Custo-padrão por peça</h3>
+  <div id="co-padrao"></div>
+  <div class="actions"><span style="flex:1"></span><button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+</dialog>
+{% endmacro %}
+
+{% macro script() %}
+<script>
+(() => {
+const PODE_CUSTO = PODE.custos && MODS.custos === 'ativo';
+document.querySelectorAll('.pode-custo').forEach(el => el.hidden = !PODE_CUSTO);
+const peca = n => brl(n, 4);
+const FONTE = {lote: 'preço do lote', 'padrão': 'custo-padrão', ficha: 'ficha (sem baixa)'};
+function chipVar(v) {
+  if (v == null) return '—';
+  const cls = v > 5 ? 'chip-critico' : v > 0 ? 'chip-alerta' : 'chip-ok';
+  return `<span class="chip ${cls}">${v > 0 ? '+' : ''}${num(v, 1)}%</span>`;
+}
+const incompleto = x => x.completo ? '' : ` <span class="chip chip-alerta" title="Falta: ${esc(x.faltando.join(', '))}">incompleto</span>`;
+let custosDados = null;
+
+async function carregar() { await Promise.all([tabela(), parametros()]); }
+CARREGA.custos = carregar;
+
+async function tabela() {
+  custosDados = await jget(`/api/mes/custos/ordens?dias=${$('custos-dias').value}&busca=${encodeURIComponent($('busca-custos').value.trim())}`);
+  $('tab-custos').innerHTML = custosDados.ordens.map(x => `<tr>
+    <td><strong>${esc(x.numero)}</strong>${x.cliente ? '<br><span class="hint">' + esc(x.cliente) + '</span>' : ''}</td>
+    <td><code>${esc(x.produto_codigo)}</code> ${esc(x.produto)}</td><td>${esc(x.status_rotulo)}</td>
+    <td class="num">${num(x.boas, 0)}</td><td class="num">${num(x.horas, 1)}</td>
+    <td class="num">${brl(x.mp_real)}${x.mp_teorico ? ' <span class="chip" title="Sem baixa no estoque: produzidas × ficha">ficha</span>' : ''}</td>
+    <td class="num">${brl(x.maquina_real)}</td><td class="num"><strong>${brl(x.total_real)}</strong></td>
+    <td class="num">${peca(x.real_peca)}</td><td class="num">${peca(x.padrao_peca)}</td>
+    <td class="num">${chipVar(x.variacao_pct)}${incompleto(x)}</td>
+    <td style="text-align:right;"><button class="btn-link" data-cop="${x.ordem_id}">ver</button></td></tr>`).join('')
+    || '<tr><td colspan="12" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma OP produzida no período.</td></tr>';
+  document.querySelectorAll('[data-cop]').forEach(b => b.onclick = () => verCusto(Number(b.dataset.cop)));
+  $('tab-custos-prod').innerHTML = custosDados.produtos.map(p => `<tr>
+    <td><code>${esc(p.produto_codigo)}</code> ${esc(p.produto)}</td><td class="num">${p.ops}</td><td class="num">${num(p.boas, 0)}</td>
+    <td class="num">${brl(p.total_real)}</td><td class="num"><strong>${peca(p.real_peca)}</strong></td><td class="num">${peca(p.padrao_peca)}</td>
+    <td class="num">${chipVar(p.variacao_pct)}${p.completo ? '' : ' <span class="chip chip-alerta">incompleto</span>'}</td><td class="num">${brl(p.refugo_valor)}</td></tr>`).join('')
+    || '<tr><td colspan="8" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma OP concluída no período.</td></tr>';
+}
+$('custos-dias').onchange = tabela;
+$('busca-custos').oninput = debounced(tabela, 300);
+
+async function verCusto(id) {
+  const d = await jget('/api/mes/custos/ordens/' + id);
+  $('co-numero').textContent = d.numero;
+  $('co-info').innerHTML = `<code>${esc(d.produto_codigo)}</code> ${esc(d.produto)} · ${esc(d.status_rotulo)} · ${num(d.produzida, 0)} produzidas, ${num(d.refugo, 0)} refugo, <strong>${num(d.boas, 0)} boas</strong>` +
+    (d.faltando.length ? `<br><span class="chip chip-alerta">incompleto</span> falta: ${esc(d.faltando.join(', '))}` : '');
+  const st = (lbl, val) => `<div class="stat"><span class="lbl">${lbl}</span><span class="val">${val}</span></div>`;
+  $('co-kpis').innerHTML = st('Total real', brl(d.total_real)) + st('Real por peça boa', peca(d.real_peca)) + st('Padrão por peça', peca(d.padrao_peca)) +
+    st('Variação', chipVar(d.variacao_pct)) + st('Refugo custou', brl(d.refugo_valor));
+  $('co-mps').innerHTML = d.materiais.length ? '<table class="moldes-table"><thead><tr><th>Matéria-prima</th><th>Lote</th><th class="num">Quantidade</th><th class="num">Custo unit.</th><th>Origem do custo</th><th class="num">Valor</th></tr></thead><tbody>' +
+    d.materiais.map(m => `<tr><td><code>${esc(m.mp_codigo)}</code> ${esc(m.mp_descricao)}</td><td>${esc(m.lote)}</td><td class="num">${num(m.quantidade)} ${esc(m.unidade)}</td>
+      <td class="num">${brl(m.custo_unitario, 4)}</td><td>${FONTE[m.fonte]}</td><td class="num">${brl(m.valor)}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="hint">Nada consumido ainda.</p>';
+  $('co-maq').innerHTML = d.maquinas.length ? '<table class="moldes-table"><thead><tr><th>Máquina</th><th class="num">Horas</th><th class="num">R$/h</th><th class="num">Valor</th></tr></thead><tbody>' +
+    d.maquinas.map(m => `<tr><td>${esc(m.maquina)}</td><td class="num">${num(m.horas, 2)}</td><td class="num">${brl(m.custo_hora)}</td><td class="num">${brl(m.valor)}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="hint">A OP ainda não rodou.</p>';
+  $('co-padrao').innerHTML = '<table class="moldes-table"><thead><tr><th>Item</th><th class="num">Por peça</th><th class="num">Custo unit.</th><th class="num">Valor por peça</th></tr></thead><tbody>' +
+    d.ficha.map(m => `<tr><td><code>${esc(m.mp_codigo)}</code> ${esc(m.mp_descricao)}${m.perda_pct ? ` (+${num(m.perda_pct, 1)}% perda)` : ''}</td><td class="num">${num(m.por_peca, 6)} ${esc(m.unidade)}</td>
+      <td class="num">${brl(m.custo_unitario, 4)}</td><td class="num">${peca(m.valor_peca)}</td></tr>`).join('') +
+    `<tr><td>Hora-máquina ${d.ritmo_h ? `(${num(d.ritmo_h, 0)} peças/h)` : '(sem ciclo padrão)'}</td><td></td><td class="num">${brl(d.custo_hora_padrao)}/h</td><td class="num">${peca(d.padrao_maquina_peca)}</td></tr>` +
+    `<tr><td><strong>Total</strong></td><td></td><td></td><td class="num"><strong>${peca(d.padrao_peca)}</strong></td></tr></tbody></table>`;
+  $('dlg-custo-op').showModal();
+}
+
+async function parametros() {
+  const p = await jget('/api/mes/custos/parametros');
+  const dis = PODE_CUSTO ? '' : 'disabled';
+  $('tab-custo-mps').innerHTML = p.mps.map(m => `<tr${m.ativo ? '' : ' style="opacity:.55"'}><td><code>${esc(m.codigo)}</code> ${esc(m.descricao)}</td>
+    <td class="num">${m.ultimo_preco != null ? brl(m.ultimo_preco, 4) + ' / ' + esc(m.unidade) : '—'}</td>
+    <td class="num"><input type="number" step="any" min="0" data-cmp="${m.id}" value="${m.custo_unitario ?? ''}" style="max-width:120px;" ${dis}> / ${esc(m.unidade)}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="hint">Nenhuma matéria-prima cadastrada.</td></tr>';
+  $('tab-custo-maq').innerHTML = p.maquinas.map(m => `<tr${m.ativo ? '' : ' style="opacity:.55"'}><td>${esc(m.nome || m.codigo)}</td>
+    <td class="num"><input type="number" step="any" min="0" data-cmaq="${m.id}" value="${m.custo_hora ?? ''}" style="max-width:120px;" ${dis}></td></tr>`).join('')
+    || '<tr><td colspan="2" class="hint">Nenhuma máquina.</td></tr>';
+  $('custo-hora-padrao').value = p.custo_hora_padrao ?? '';
+  $('custo-hora-padrao').disabled = !PODE_CUSTO;
+}
+$('custos-salvar').onclick = async () => {
+  const dados = {
+    mps: [...document.querySelectorAll('[data-cmp]')].map(i => ({id: Number(i.dataset.cmp), custo_unitario: i.value})),
+    maquinas: [...document.querySelectorAll('[data-cmaq]')].map(i => ({id: Number(i.dataset.cmaq), custo_hora: i.value})),
+    custo_hora_padrao: $('custo-hora-padrao').value};
+  try { await envia('/api/mes/custos/parametros', dados); $('custos-msg').textContent = 'Custos salvos.'; tabela(); }
+  catch (e) { $('custos-msg').textContent = 'Erro: ' + e.message; }
+};
+})();
+</script>
+{% endmacro %}

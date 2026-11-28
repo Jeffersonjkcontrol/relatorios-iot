@@ -1,0 +1,286 @@
+{# Aba Compras da Gestão (módulo MRP e compras): necessidade de matéria-prima e pedidos de compra. #}
+{% macro secao() %}
+<section class="aba hidden" id="aba-compras">
+  <div class="card">
+    <h2 class="card-titulo">Necessidade de matéria-prima (MRP)</h2>
+    <p class="config-desc">Saldo do estoque − o que as OPs abertas ainda vão consumir (na data em que começam pelo PCP) − o que os pedidos sem OP vão precisar (no prazo do pedido) + o que as compras em aberto vão entregar. <strong>Ruptura</strong> = quando o saldo projetado fica abaixo do mínimo; <strong>pedir até</strong> = ruptura − prazo de entrega do fornecedor. A sugestão completa o mínimo, no múltiplo de compra.</p>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
+      <span id="mrp-resumo"></span>
+      <label class="check-inline"><input type="checkbox" id="mrp-so-acao" checked> só o que precisa de ação</label>
+      <span style="flex:1"></span>
+      <button class="btn-primary pode-compra" id="mrp-gerar" disabled>Gerar pedido de compra</button>
+    </div>
+    <p class="status" id="mrp-msg" style="margin-top:var(--space-2);"></p>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th class="pode-compra"><input type="checkbox" id="mrp-todos" title="Marcar todas com sugestão"></th>
+      <th style="min-width:220px;">Matéria-prima</th><th class="num">Saldo</th><th class="num" title="OPs abertas + pedidos sem OP">Necessidade</th>
+      <th class="num">Em compra</th><th class="num">Mínimo</th><th class="num">Projetado</th><th>Ruptura</th><th>Pedir até</th>
+      <th class="num">Sugestão</th><th>Situação</th><th></th>
+    </tr></thead><tbody id="tab-mrp"></tbody></table></div>
+    <p class="hint" id="mrp-aviso" style="margin-top:var(--space-2);"></p>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Pedidos de compra</h2>
+    <p class="config-desc">Receber um item já cria o lote da matéria-prima e dá entrada no estoque. O preço do recebimento vira o custo real do lote (usado no módulo Custos). Contas a pagar e nota de entrada ficam fora — anote só o nº da NF.</p>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
+      <select id="filtro-compras" style="max-width:170px;"><option value="abertos">Em aberto</option><option value="atrasados">Atrasadas</option><option value="todos">Todas</option></select>
+      <input type="text" id="busca-compras" placeholder="Buscar nº, fornecedor ou matéria-prima" style="max-width:280px;">
+      <span style="flex:1"></span>
+      <button class="btn-primary pode-compra" id="btn-nova-compra">Nova compra</button>
+    </div>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Compra</th><th>Fornecedor</th><th>Itens</th><th>Emitida</th><th>Previsão</th><th class="num">Valor</th><th>Situação</th><th></th>
+    </tr></thead><tbody id="tab-compras"></tbody></table></div>
+  </div>
+</section>
+
+<dialog id="dlg-compra" class="dlg" style="max-width:860px;">
+  <form method="dialog" id="form-compra">
+    <h2 class="card-titulo" id="compra-titulo"></h2>
+    <input type="hidden" name="id">
+    <div class="grid">
+      <label>Número<input name="numero" maxlength="40" placeholder="vazio = automático (OC-00001)"></label>
+      <label style="grid-column: span 2;">Fornecedor<input name="fornecedor" list="lista-forn-compra" required maxlength="120" placeholder="código ou nome do fornecedor cadastrado"></label>
+      <label>Emitida em<input name="data_pedido" type="date"></label>
+      <label>Previsão de entrega<input name="data_prevista" type="date"></label>
+      <label>Ref. do fornecedor<input name="ref_externa" maxlength="60" placeholder="cotação, pedido no portal"></label>
+    </div>
+    <datalist id="lista-forn-compra"></datalist><datalist id="lista-mps-compra"></datalist>
+    <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Itens</h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Matéria-prima</th><th class="num">Quantidade</th><th class="num">Preço unit. (R$)</th><th>Previsão do item</th><th></th>
+    </tr></thead><tbody id="compra-itens"></tbody></table></div>
+    <button type="button" class="btn-link" id="compra-add" style="margin-top:var(--space-2);">+ item</button>
+    <label style="margin-top:var(--space-3);">Observação<input name="observacao" maxlength="500"></label>
+    <p class="error" id="compra-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Salvar compra</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-compra-ver" class="dlg" style="max-width:940px;">
+  <h2 class="card-titulo">Compra <span id="cv-numero"></span> <span id="cv-situacao"></span></h2>
+  <p class="hint" id="cv-info"></p>
+  <div class="table-wrap"><table class="moldes-table"><thead><tr>
+    <th>Matéria-prima</th><th class="num">Pedido</th><th class="num">Recebido</th><th class="num">Preço unit.</th><th>Previsão</th><th>Situação</th><th></th>
+  </tr></thead><tbody id="cv-itens"></tbody></table></div>
+  <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Recebimentos</h3>
+  <div id="cv-receb"></div>
+  <p class="error" id="cv-erro"></p>
+  <div class="actions">
+    <button type="button" class="btn-secondary pode-compra" id="cv-editar">Editar</button>
+    <button type="button" class="btn-ghost pode-compra" id="cv-cancelar"></button>
+    <button type="button" class="btn-ghost pode-compra" id="cv-excluir">Excluir</button>
+    <span style="flex:1"></span>
+    <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-receber" class="dlg" style="max-width:520px;">
+  <form method="dialog" id="form-receber">
+    <h2 class="card-titulo">Receber <span id="rec-mp"></span></h2>
+    <p class="hint" id="rec-dica"></p>
+    <input type="hidden" name="item_id">
+    <div class="grid">
+      <label>Quantidade recebida<input name="quantidade" type="number" step="any" min="0" required></label>
+      <label>Lote<input name="lote_codigo" maxlength="60" placeholder="vazio = nº da compra"></label>
+      <label>NF do fornecedor<input name="documento" maxlength="60"></label>
+      <label>Preço unit. (R$)<input name="preco_unitario" type="number" step="any" min="0"></label>
+    </div>
+    <p class="error" id="rec-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Dar entrada</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button></div>
+  </form>
+</dialog>
+{% endmacro %}
+
+{% macro script() %}
+<script>
+(() => {
+const PODE_COMPRA = PODE.compras && MODS.mrp_compras === 'ativo';
+const PODE_PARAM = (PODE.compras || PODE.cadastros) && MODS.mrp_compras === 'ativo';
+document.querySelectorAll('.pode-compra').forEach(el => el.hidden = !PODE_COMPRA);
+const SIT_MRP = {comprar_ja: ['chip-critico', 'Comprar já'], compra_tarde: ['chip-alerta', 'Compra chega tarde'],
+                 planejar: ['chip-alerta', 'Comprar até a data'], ok: ['chip-ok', 'Coberto']};
+const SIT_OC = {aberto: ['', 'Aberta'], parcial: ['chip-alerta', 'Recebida em parte'], recebido: ['chip-ok', 'Recebida'], cancelado: ['', 'Cancelada']};
+const chip = (m, s) => `<span class="chip ${m[s][0]}">${m[s][1]}</span>`;
+let mrpDados = null, compraAtual = null, mpsLista2 = null;
+
+async function carregar() { await Promise.all([mrpTabela(), comprasTabela()]); }
+CARREGA.compras = carregar;
+
+/* ---------- MRP ---------- */
+async function mrpTabela() {
+  mrpDados = await jget('/api/mes/mrp');
+  const r = mrpDados.resumo;
+  $('mrp-resumo').innerHTML = `${chip(SIT_MRP, 'comprar_ja')} ${r.comprar_ja} &nbsp; ${chip(SIT_MRP, 'compra_tarde')} ${r.compra_tarde} &nbsp; ${chip(SIT_MRP, 'planejar')} ${r.planejar}`;
+  $('n-comprar').textContent = r.comprar_ja || '';
+  const lista = $('mrp-so-acao').checked ? mrpDados.itens.filter(i => i.situacao !== 'ok') : mrpDados.itens;
+  $('tab-mrp').innerHTML = lista.map(i => {
+    const un = esc(i.unidade), nec = i.necessidade_ops + i.necessidade_pedidos;
+    const linha = i.eventos.map(e => `${quando(e.ts_ms)}  ${e.quantidade > 0 ? '+' : ''}${num(e.quantidade)} ${i.unidade}  ${e.origem}`).join('\n');
+    return `<tr data-mp="${i.mp_id}">
+      <td class="pode-compra">${i.sugestao > 0 ? `<input type="checkbox" class="mrp-sel">` : ''}</td>
+      <td><code>${esc(i.codigo)}</code> ${esc(i.descricao)}<br><span class="hint">${esc(i.fornecedor || 'sem fornecedor')}${i.prazo_compra_dias ? ' · entrega em ' + i.prazo_compra_dias + ' d' : ''}${i.lote_compra ? ' · múltiplo ' + num(i.lote_compra) : ''}</span></td>
+      <td class="num">${num(i.saldo)} ${un}</td>
+      <td class="num" title="OPs: ${num(i.necessidade_ops)} · pedidos sem OP: ${num(i.necessidade_pedidos)}">${num(nec)} ${un}</td>
+      <td class="num">${i.em_compra ? num(i.em_compra) + ' ' + un : '—'}</td>
+      <td class="num">${i.minimo != null ? num(i.minimo) + ' ' + un : '—'}</td>
+      <td class="num" style="color:${i.projetado < (i.minimo || 0) ? 'var(--danger-text)' : 'inherit'}"><strong>${num(i.projetado)}</strong> ${un}</td>
+      <td title="${esc(linha)}">${i.ruptura_ms ? quando(i.ruptura_ms) : '—'}</td>
+      <td>${i.pedir_ate ? dataBR(i.pedir_ate) : '—'}</td>
+      <td class="num">${i.sugestao > 0 ? (PODE_COMPRA ? `<input type="number" class="mrp-qtd" step="any" min="0" value="${i.sugestao}" style="max-width:110px;">` : num(i.sugestao)) + ' ' + un : '—'}</td>
+      <td>${chip(SIT_MRP, i.situacao)}</td>
+      <td style="text-align:right;">${PODE_PARAM ? `<button class="btn-link" data-param="${i.mp_id}">prazo/múltiplo</button>` : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="12" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma matéria-prima precisa de compra agora.</td></tr>';
+  document.querySelectorAll('#tab-mrp .pode-compra').forEach(el => el.hidden = !PODE_COMPRA);
+  $('mrp-aviso').textContent = mrpDados.sem_ficha.length ? `Sem ficha técnica (não entram na conta): ${mrpDados.sem_ficha.join(', ')}.` : '';
+  document.querySelectorAll('.mrp-sel').forEach(cb => cb.onchange = atualizarGerar);
+  $('mrp-todos').checked = false; atualizarGerar();
+  document.querySelectorAll('[data-param]').forEach(b => b.onclick = async () => {
+    const i = mrpDados.itens.find(x => x.mp_id === Number(b.dataset.param));
+    const prazo = prompt(`Prazo de entrega de ${i.codigo} pelo fornecedor (dias):`, i.prazo_compra_dias ?? '');
+    if (prazo === null) return;
+    const mult = prompt(`Compra mínima / múltiplo de compra de ${i.codigo} (${i.unidade}). Vazio = qualquer quantidade:`, i.lote_compra ?? '');
+    if (mult === null) return;
+    try { await envia('/api/mes/mrp/parametros/' + i.mp_id, {prazo_compra_dias: prazo, lote_compra: mult.replace(',', '.')}); mrpTabela(); }
+    catch (e) { $('mrp-msg').textContent = 'Erro: ' + e.message; }
+  });
+}
+function atualizarGerar() { $('mrp-gerar').disabled = !document.querySelector('.mrp-sel:checked'); }
+$('mrp-so-acao').onchange = mrpTabela;
+$('mrp-todos').onchange = ev => { document.querySelectorAll('.mrp-sel').forEach(cb => cb.checked = ev.target.checked); atualizarGerar(); };
+$('mrp-gerar').onclick = async () => {
+  const itens = [...document.querySelectorAll('.mrp-sel:checked')].map(cb => {
+    const tr = cb.closest('tr'); return {mp_id: Number(tr.dataset.mp), quantidade: tr.querySelector('.mrp-qtd').value};
+  });
+  try {
+    const r = await envia('/api/mes/mrp/gerar', {itens});
+    $('mrp-msg').textContent = `${r.ids.length} pedido(s) de compra criado(s) — um por fornecedor. Confira e envie ao fornecedor.`;
+    await carregar();
+    if (r.ids.length === 1) verCompra(r.ids[0]);
+  } catch (e) { $('mrp-msg').textContent = 'Erro: ' + e.message; }
+};
+
+/* ---------- pedidos de compra ---------- */
+async function comprasTabela() {
+  const lista = await jget(`/api/mes/compras?filtro=${$('filtro-compras').value}&busca=${encodeURIComponent($('busca-compras').value.trim())}`);
+  $('tab-compras').innerHTML = lista.map(p => `<tr${p.cancelado ? ' style="opacity:.55"' : ''}>
+    <td><strong>${esc(p.numero)}</strong>${p.origem === 'mrp' ? ' <span class="chip">MRP</span>' : p.origem === 'erp' ? ' <span class="chip">ERP</span>' : ''}</td>
+    <td>${esc(p.fornecedor_nome)}</td>
+    <td>${p.itens.map(i => `<code>${esc(i.mp_codigo)}</code> ${num(i.recebido)}/${num(i.quantidade)} ${esc(i.unidade)}`).join('<br>')}</td>
+    <td>${dataBR(p.data_pedido)}</td><td>${dataBR(p.data_prevista)}${p.atrasado ? ' <span class="chip chip-critico">atrasada</span>' : ''}</td>
+    <td class="num">${brl(p.valor)}</td><td>${chip(SIT_OC, p.situacao)}</td>
+    <td style="text-align:right;"><button class="btn-link" data-oc="${p.id}">abrir</button></td></tr>`).join('')
+    || '<tr><td colspan="8" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma compra neste filtro.</td></tr>';
+  document.querySelectorAll('[data-oc]').forEach(b => b.onclick = () => verCompra(Number(b.dataset.oc)));
+}
+$('filtro-compras').onchange = comprasTabela;
+$('busca-compras').oninput = debounced(comprasTabela, 300);
+
+async function auxCompra() {
+  if (mpsLista2 === null) mpsLista2 = await jget('/api/mes/mps').catch(() => []);
+  if (!listas.fornecedores.length) listas.fornecedores = await jget('/api/mes/fornecedores').catch(() => []);
+  $('lista-forn-compra').innerHTML = listas.fornecedores.filter(f => f.ativo).map(f => `<option value="${esc(f.codigo)}">${esc(f.nome)}</option>`).join('');
+  $('lista-mps-compra').innerHTML = mpsLista2.filter(m => m.ativo).map(m => `<option value="${esc(m.codigo)}">${esc(m.descricao)} (${esc(m.unidade)})</option>`).join('');
+}
+function linhaCompra(it) {
+  const tr = document.createElement('tr');
+  const travado = it.id && it.recebido > 0;
+  tr.innerHTML = `<td><input class="ci-mp" list="lista-mps-compra" value="${esc(it.mp_codigo || '')}" placeholder="código da matéria-prima" ${travado ? 'readonly title="Item já recebido"' : ''}></td>
+    <td class="num"><input class="ci-qtd" type="number" step="any" min="0" value="${it.quantidade ?? ''}" style="max-width:120px;"></td>
+    <td class="num"><input class="ci-preco" type="number" step="any" min="0" value="${it.preco_unitario ?? ''}" style="max-width:110px;"></td>
+    <td><input class="ci-data" type="date" value="${esc(it.data_prevista || '')}" title="Vazio = a previsão da compra"></td>
+    <td>${travado ? '' : '<button type="button" class="btn-link ci-del">tirar</button>'}</td>`;
+  const d = tr.querySelector('.ci-del'); if (d) d.onclick = () => tr.remove();
+  return tr;
+}
+async function editarCompra(p) {
+  await auxCompra();
+  const f = $('form-compra');
+  f.reset(); $('compra-erro').textContent = '';
+  $('compra-titulo').textContent = p ? 'Editar compra ' + p.numero : 'Nova compra';
+  f.id.value = p ? p.id : ''; f.numero.value = p ? p.numero : '';
+  f.fornecedor.value = p ? ((listas.fornecedores.find(x => x.id === p.fornecedor_id) || {}).codigo || p.fornecedor_nome) : '';
+  f.data_pedido.value = p ? p.data_pedido : new Date().toLocaleDateString('sv-SE');
+  f.data_prevista.value = p ? (p.data_prevista || '') : '';
+  f.ref_externa.value = p ? (p.ref_externa || '') : ''; f.observacao.value = p ? (p.observacao || '') : '';
+  $('compra-itens').innerHTML = '';
+  (p ? p.itens : [{}]).forEach(it => $('compra-itens').appendChild(linhaCompra(it)));
+  $('dlg-compra-ver').close();
+  $('dlg-compra').showModal();
+}
+$('btn-nova-compra').onclick = () => editarCompra(null);
+$('compra-add').onclick = () => $('compra-itens').appendChild(linhaCompra({}));
+$('form-compra').onsubmit = async ev => {
+  ev.preventDefault();
+  const d = Object.fromEntries(new FormData(ev.target));
+  d.itens = [...$('compra-itens').querySelectorAll('tr')].map(tr => ({mp_codigo: tr.querySelector('.ci-mp').value.trim(),
+    quantidade: tr.querySelector('.ci-qtd').value, preco_unitario: tr.querySelector('.ci-preco').value,
+    data_prevista: tr.querySelector('.ci-data').value})).filter(i => i.mp_codigo || i.quantidade);
+  try { const r = await envia('/api/mes/compras', d); $('dlg-compra').close(); await carregar(); verCompra(r.id); }
+  catch (e) { $('compra-erro').textContent = e.message; }
+};
+
+async function verCompra(id) {
+  const p = compraAtual = await jget('/api/mes/compras/' + id);
+  $('cv-erro').textContent = '';
+  $('cv-numero').textContent = p.numero;
+  $('cv-situacao').innerHTML = chip(SIT_OC, p.situacao) + (p.atrasado ? ' <span class="chip chip-critico">atrasada</span>' : '');
+  $('cv-info').innerHTML = `<strong>${esc(p.fornecedor_nome)}</strong> · emitida ${dataBR(p.data_pedido)} · previsão ${dataBR(p.data_prevista)}` +
+    (p.ref_externa ? ` · ref. ${esc(p.ref_externa)}` : '') + (p.valor != null ? ` · valor ${brl(p.valor)}` : '') +
+    (p.observacao ? `<br>${esc(p.observacao)}` : '');
+  const ativo = !p.cancelado;
+  $('cv-itens').innerHTML = p.itens.map((i, k) => `<tr>
+    <td><code>${esc(i.mp_codigo)}</code> ${esc(i.mp_descricao)}</td><td class="num">${num(i.quantidade)} ${esc(i.unidade)}</td>
+    <td class="num">${num(i.recebido)} ${esc(i.unidade)}</td><td class="num">${brl(i.preco_unitario, 4)}</td>
+    <td>${dataBR(i.prevista)}${i.atrasado ? ' <span class="chip chip-critico">atrasado</span>' : ''}</td><td>${chip(SIT_OC, i.situacao)}</td>
+    <td style="text-align:right;">${ativo && PODE_RECEBER && i.a_receber > 0 ? `<button class="btn-link" data-rec="${k}">receber</button>` : ''}</td></tr>`).join('');
+  const recs = p.itens.flatMap(i => (i.recebimentos || []).map(r => ({...r, mp: i.mp_codigo, unidade: i.unidade})));
+  $('cv-receb').innerHTML = recs.length ? '<table class="moldes-table"><thead><tr><th>Quando</th><th>Matéria-prima</th><th>Lote</th><th class="num">Quantidade</th><th class="num">Preço</th><th>NF</th><th>Quem</th><th></th></tr></thead><tbody>' +
+    recs.map(r => `<tr><td>${quando(r.ts_ms)}</td><td><code>${esc(r.mp)}</code></td><td>${esc(r.lote_codigo || '')}</td>
+      <td class="num">${num(r.quantidade)} ${esc(r.unidade)}</td><td class="num">${brl(r.preco_unitario, 4)}</td><td>${esc(r.documento)}</td><td>${esc(r.usuario)}</td>
+      <td style="text-align:right;">${PODE_RECEBER ? `<button class="btn-link" data-estrec="${r.id}">estornar</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="hint">Nada recebido ainda.</p>';
+  document.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => abrirReceber(p.itens[b.dataset.rec]));
+  document.querySelectorAll('[data-estrec]').forEach(b => b.onclick = async () => {
+    if (!confirm('Estornar este recebimento? A entrada no estoque é desfeita (o lote fica cadastrado).')) return;
+    try { await envia(`/api/mes/compras/recebimentos/${b.dataset.estrec}/estornar`); verCompra(p.id); carregar(); }
+    catch (e) { $('cv-erro').textContent = e.message; }
+  });
+  $('cv-editar').hidden = !PODE_COMPRA || !ativo;
+  $('cv-cancelar').textContent = ativo ? 'Cancelar compra' : 'Reabrir';
+  if (!$('dlg-compra-ver').open) $('dlg-compra-ver').showModal();
+}
+const PODE_RECEBER = (PODE.compras || PODE.estoque) && MODS.mrp_compras === 'ativo';
+function abrirReceber(i) {
+  const f = $('form-receber');
+  f.reset(); $('rec-erro').textContent = '';
+  f.item_id.value = i.id;
+  $('rec-mp').textContent = `${i.mp_codigo} — ${i.mp_descricao}`;
+  $('rec-dica').textContent = `Falta receber ${num(i.a_receber)} ${i.unidade} da compra ${compraAtual.numero}. Entra no estoque no lote informado.`;
+  f.quantidade.value = i.a_receber; f.preco_unitario.value = i.preco_unitario ?? '';
+  $('dlg-receber').showModal();
+}
+$('form-receber').onsubmit = async ev => {
+  ev.preventDefault();
+  const d = Object.fromEntries(new FormData(ev.target));
+  try { await envia(`/api/mes/compras/itens/${d.item_id}/recebimentos`, d); $('dlg-receber').close(); verCompra(compraAtual.id); carregar(); }
+  catch (e) { $('rec-erro').textContent = e.message; }
+};
+$('cv-editar').onclick = () => editarCompra(compraAtual);
+$('cv-cancelar').onclick = async () => {
+  const p = compraAtual, acao = p.cancelado ? 'reabrir' : 'cancelar';
+  if (acao === 'cancelar' && !confirm('Cancelar a compra? O que já foi recebido continua no estoque.')) return;
+  try { await envia(`/api/mes/compras/${p.id}/${acao}`); verCompra(p.id); carregar(); }
+  catch (e) { $('cv-erro').textContent = e.message; }
+};
+$('cv-excluir').onclick = async () => {
+  if (!confirm('Excluir a compra? Só é possível se nada foi recebido.')) return;
+  try { await envia('/api/mes/compras/' + compraAtual.id, null, 'DELETE'); $('dlg-compra-ver').close(); carregar(); }
+  catch (e) { $('cv-erro').textContent = e.message; }
+};
+if (location.hash !== '#compras') jget('/api/mes/mrp').then(d => $('n-comprar').textContent = d.resumo.comprar_ja || '').catch(() => {});
+})();
+</script>
+{% endmacro %}

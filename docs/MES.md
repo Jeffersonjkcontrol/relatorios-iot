@@ -284,7 +284,53 @@ num calendário.
 - Modo **integrado**: o ERP envia os pedidos em `POST /api/v1/pedidos` (produto
   desconhecido é criado, como nas OPs) e acompanha a situação em `GET /api/v1/pedidos`.
 
-## 6f. Gravar cartões RFID
+## 6f. MRP, compras e custos (módulos MRP e compras, Custos)
+
+Abas **Compras** e **Custos** da Gestão. Continua só o setor fabril: sem contas a
+pagar, condição de pagamento, nota de entrada ou contabilidade.
+
+**MRP** — uma linha do tempo por matéria-prima:
+
+- começa no saldo do estoque;
+- sai o que as OPs abertas ainda vão consumir (falta produzir × ficha da OP), na
+  data em que a OP começa pelo PCP (sem o módulo PCP: agora — a conta conservadora);
+- sai o que os pedidos de venda ainda não viraram OP (× ficha atual), no prazo do
+  pedido (com o módulo Pedidos);
+- entra o que as compras em aberto vão entregar, na data prevista.
+
+| Coluna | Significado |
+|---|---|
+| Ruptura | primeiro instante em que o saldo projetado fica abaixo do mínimo |
+| Pedir até | ruptura − prazo de entrega do fornecedor (*prazo/múltiplo* na linha) |
+| Sugestão | o que falta para o saldo final voltar ao mínimo, arredondado para cima no múltiplo de compra |
+| Situação | *comprar já* (pedir até ≤ hoje), *comprar até a data*, *compra chega tarde* (coberto, mas a entrega é depois da ruptura), *coberto* |
+
+Produto sem ficha técnica não entra na conta (aparece no aviso abaixo da tabela).
+Marque as linhas e **Gerar pedido de compra**: sai um pedido por fornecedor, com a
+previsão = hoje + o maior prazo e o último preço pago (ou o custo-padrão).
+
+**Pedidos de compra** (permissão *Compras*): fornecedor cadastrado + itens
+(matéria-prima, quantidade, preço unitário, previsão). **Receber** cria ou completa
+o lote, dá entrada no estoque e guarda o preço no lote (média ponderada se o mesmo
+lote chegar em mais de uma vez); aceita até 10% acima do pedido. O primeiro preço
+recebido vira o custo-padrão da matéria-prima que ainda não tinha. Recebimento
+errado se estorna; compra com recebimento não se exclui — cancela.
+
+**Custos** (permissão *Custos*; o supervisor não tem por padrão):
+
+- **Padrão por peça** = Σ ficha (quantidade × (1 + perda)) × custo-padrão da MP +
+  R$/h da máquina ÷ (3600 ÷ ciclo padrão × cavidades).
+- **Real da OP** = matéria-prima baixada no estoque, pelo custo do **lote**
+  consumido (lote sem preço: custo-padrão; sem o módulo Estoque: produzidas × ficha)
+  + horas em que a OP ocupou cada máquina, com as paradas × R$/h da máquina.
+- Real por peça boa = total ÷ (produzidas − refugo); o refugo aparece como o que
+  custou (total × refugo ÷ produzidas). Variação = real ÷ padrão − 1.
+- **Custo por produto**: média das OPs concluídas no período.
+- **Parâmetros de custo**: custo-padrão de cada matéria-prima, R$/h de cada máquina
+  e a hora-máquina padrão (para a máquina sem valor). Faltando algum, a OP aparece
+  como *incompleta* e diz o que falta.
+
+## 6g. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
 **ACR122U** plugado num PC da mesma rede do app.
@@ -370,6 +416,11 @@ Documentação interativa em `/docs` (com login).
 | GET | `/api/v1/pedidos?filtro=abertos\|atrasados\|todos` | pedidos com entregue, em OP, produzido, previsão e situação |
 | GET | `/api/v1/pedidos/{numero}` | um pedido, com OPs e entregas |
 | POST | `/api/v1/pedidos` | `{numero, cliente, data_pedido, data_entrega, ref_externa, itens:[{produto_codigo, quantidade, data_entrega}]}` |
+| GET | `/api/v1/mrp` | necessidade por matéria-prima: saldo, OPs, pedidos, em compra, projetado, ruptura, pedir até, sugestão |
+| GET | `/api/v1/compras?filtro=abertos\|atrasados\|todos`, `/api/v1/compras/{numero}` | pedidos de compra com o recebido |
+| POST | `/api/v1/compras` | `{numero, fornecedor, data_pedido, data_prevista, itens:[{mp_codigo, quantidade, preco_unitario, data_prevista}]}` |
+| POST | `/api/v1/compras/{numero}/recebimentos` | `{mp_codigo, quantidade, lote_codigo, documento, preco_unitario}` — cria o lote e dá entrada |
+| GET | `/api/v1/custos/ordens?dias=30` | custo padrão x real das OPs e resumo por produto |
 
 As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas aceitam
 um objeto ou uma lista e devolvem o resultado item a item.
@@ -387,7 +438,7 @@ Datas: `AAAA-MM-DD` ou `AAAA-MM-DDTHH:MM` (horário da fábrica).
 O MES faz `POST` no endereço cadastrado quando ocorre um evento: `ordem.criada`,
 `ordem.liberada`, `ordem.iniciada`, `ordem.pausada`, `ordem.concluida`,
 `ordem.cancelada`, `ordem.meta_atingida`, `refugo.apontado`, `inspecao.registrada`,
-`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `parada.iniciada`, `parada.encerrada`.
+`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `parada.iniciada`, `parada.encerrada`.
 
 - Corpo: `{"evento": "...", "ts_ms": ..., "dados": {...}}`.
 - Cabeçalhos: `X-MES-Evento` e `X-MES-Assinatura: sha256=<HMAC-SHA256 do corpo com o segredo>`.

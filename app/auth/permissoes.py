@@ -33,6 +33,8 @@ PERMISSOES: dict[str, tuple[str, str]] = {
     "inspecionar": ("Inspecionar", "Registrar inspeção de qualidade na OP (módulo Qualidade)"),
     "estoque": ("Estoque", "Lançar entrada, saída, inventário e estorno de estoque (módulo Estoque)"),
     "pedidos": ("Pedidos", "Criar e editar pedidos de venda e registrar entregas (módulo Pedidos)"),
+    "compras": ("Compras", "Criar pedidos de compra e registrar o recebimento da matéria-prima (módulo MRP e compras)"),
+    "custos": ("Custos", "Ver os custos de produção e editar o custo da matéria-prima e da hora-máquina (módulo Custos)"),
     "cartoes": ("Cartões RFID", "Gravar e ler cartões RFID"),
     "relatorios": ("Relatórios", "Gerar relatórios em PDF e CSV"),
     "ia": ("IA", "Usar o assistente de IA"),
@@ -42,7 +44,7 @@ PERMISSOES: dict[str, tuple[str, str]] = {
 PADRAO: dict[str, list[str]] = {
     "operador": ["op_executar", "apontar", "relatorios", "ia", "inspecionar"],
     "supervisor": ["op_executar", "apontar", "op_planejar", "refugo_excluir", "legenda", "cadastros",
-                   "cartoes", "relatorios", "ia", "manutencao", "inspecionar", "estoque", "pedidos"],
+                   "cartoes", "relatorios", "ia", "manutencao", "inspecionar", "estoque", "pedidos", "compras"],
 }
 
 # Abas de Configurações e a permissão que cada uma exige (None = só gestor)

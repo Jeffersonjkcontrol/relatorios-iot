@@ -13,7 +13,7 @@ from app.modulos import registro as modulos
 
 router = APIRouter()
 
-_VER = ("cadastros", "estoque", "op_planejar", "pedidos")       # quem abre a Gestão
+_VER = ("cadastros", "estoque", "op_planejar", "pedidos", "compras", "custos")       # quem abre a Gestão
 
 
 def _erro(e: Exception) -> HTTPException:
@@ -27,7 +27,8 @@ def registrar_paginas(app, templates, tctx) -> None:
         user = current_user(request)
         if not modulos.liberado("cadastros_mestres") or not any(pode(user, p) for p in _VER):
             return RedirectResponse(url="/mes", status_code=303)
-        mods = {i: modulos.situacao(i).estado for i in ("cadastros_mestres", "ficha_tecnica", "estoque", "pedidos")}
+        mods = {i: modulos.situacao(i).estado for i in ("cadastros_mestres", "ficha_tecnica", "estoque", "pedidos",
+                                                         "mrp_compras", "custos")}
         modo = {i: modulos.modo(i) for i in mods}
         return templates.TemplateResponse("gestao.html", tctx(
             request, current_page="cadastros_mestres", mods=mods, modo=modo, tipos_mp=cadastros.TIPOS_MP))

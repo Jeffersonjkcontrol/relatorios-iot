@@ -35,7 +35,8 @@ CAMPOS = (
     "modulo", "visivel", "amostra", "reprovadas", "resultado", "lote_mp_id", "mp_id",
     "intervalo_min", "produto_id", "manut_intervalo_ciclos", "documento", "item_tipo", "item_id",
     "lote_codigo", "contado", "minimo", "estoque_minimo", "fornecedor", "molde_codigo", "peso_galho_g", "uf",
-    "cidade", "data_entrega", "data_pedido", "ordem_ids",
+    "cidade", "data_entrega", "data_pedido", "ordem_ids", "data_prevista", "preco_unitario", "prazo_compra_dias",
+    "lote_compra", "custo_hora_padrao",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -85,6 +86,15 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/api/mes/pedidos/(?P<id>\d+)/reabrir", "Reabriu pedido"),
     ("DELETE", r"/api/mes/pedidos/(?P<id>\d+)", "Excluiu pedido"),
     ("POST", r"/api/mes/pedidos", "Salvou pedido"),
+    ("POST", r"/api/mes/mrp/gerar", "Gerou pedidos de compra pelo MRP"),
+    ("POST", r"/api/mes/mrp/parametros/(?P<id>\d+)", "Alterou prazo/múltiplo de compra da matéria-prima"),
+    ("POST", r"/api/mes/compras/itens/(?P<id>\d+)/recebimentos", "Registrou recebimento de compra"),
+    ("POST", r"/api/mes/compras/recebimentos/(?P<id>\d+)/estornar", "Estornou recebimento de compra"),
+    ("POST", r"/api/mes/compras/(?P<id>\d+)/cancelar", "Cancelou pedido de compra"),
+    ("POST", r"/api/mes/compras/(?P<id>\d+)/reabrir", "Reabriu pedido de compra"),
+    ("DELETE", r"/api/mes/compras/(?P<id>\d+)", "Excluiu pedido de compra"),
+    ("POST", r"/api/mes/compras", "Salvou pedido de compra"),
+    ("POST", r"/api/mes/custos/parametros", "Alterou custos de matéria-prima/hora-máquina"),
     ("POST", r"/api/mes/clientes", "Salvou cliente"),
     ("DELETE", r"/api/mes/clientes/(?P<id>\d+)", "Excluiu cliente"),
     ("POST", r"/api/mes/fornecedores", "Salvou fornecedor"),

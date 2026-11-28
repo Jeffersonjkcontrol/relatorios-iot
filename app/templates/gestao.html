@@ -1,8 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Gestão fabril{% endblock %}
+{% set m_mrp = mods.mrp_compras %}
+{% set m_cus = mods.custos if pode.custos else 'desligado' %}
+{% import '_gestao_compras.html' as compras_ui with context %}
+{% import '_gestao_custos.html' as custos_ui with context %}
 
 {% block content %}
 {% set m_cad, m_ficha, m_est, m_ped = mods.cadastros_mestres, mods.ficha_tecnica, mods.estoque, mods.pedidos %}
+<div class="mes-wide"></div>
 <style>
   .check-inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
   .check-inline input { width: auto; margin: 0; }
@@ -26,6 +31,8 @@
   {% if m_ficha != 'desligado' %}<button class="tab" data-aba="fichas">Fichas técnicas</button>{% endif %}
   {% if m_est != 'desligado' %}<button class="tab" data-aba="estoque">Estoque <b id="n-alertas"></b></button>
   <button class="tab" data-aba="movimentos">Movimentações</button>{% endif %}
+  {% if m_mrp != 'desligado' %}<button class="tab" data-aba="compras">Compras <b id="n-comprar"></b></button>{% endif %}
+  {% if m_cus != 'desligado' %}<button class="tab" data-aba="custos">Custos</button>{% endif %}
 </div>
 
 <!-- ============================================ pedidos de venda -->
@@ -143,6 +150,9 @@
   </div>
 </section>
 {% endif %}
+
+{% if m_mrp != 'desligado' %}{{ compras_ui.secao() }}{% endif %}
+{% if m_cus != 'desligado' %}{{ custos_ui.secao() }}{% endif %}
 
 <!-- ============================================ diálogos -->
 <dialog id="dlg-parceiro" class="dlg" style="max-width:640px;">
@@ -721,7 +731,11 @@ async function movimentos() {
 }
 if ($('form-filtro-mov')) $('form-filtro-mov').onsubmit = ev => { ev.preventDefault(); movimentos(); };
 
-mostrar(location.hash.slice(1));
+const brl = (n, casas = 2) => n == null ? '—' : Number(n).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas});
+// as abas de Compras e Custos (scripts abaixo) se registram em CARREGA antes de abrir a aba
+window.addEventListener('DOMContentLoaded', () => mostrar(location.hash.slice(1)));
 if ($('aba-estoque') && location.hash !== '#estoque') jget('/api/mes/estoque/alertas').then(a => $('n-alertas').textContent = a.length || '').catch(() => {});
 </script>
+{% if m_mrp != 'desligado' %}{{ compras_ui.script() }}{% endif %}
+{% if m_cus != 'desligado' %}{{ custos_ui.script() }}{% endif %}
 {% endblock %}

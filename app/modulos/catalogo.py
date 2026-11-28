@@ -49,7 +49,7 @@ CATALOGO: tuple[Modulo, ...] = (
     # ---- Gestão fabril
     Modulo("cadastros_mestres", "Cadastros mestres", "Clientes e fornecedores, ligados a produtos, "
            "matérias-primas e lotes recebidos.", "fabril", modos=(PROPRIO, INTEGRADO), disponivel=True,
-           menu=(("Gestão", "/gestao"),), perms=("cadastros", "estoque", "op_planejar", "pedidos")),
+           menu=(("Gestão", "/gestao"),), perms=("cadastros", "estoque", "op_planejar", "pedidos", "compras", "custos")),
     Modulo("ficha_tecnica", "Ficha técnica", "Lista de materiais por peça (com galho e perda) e roteiro: "
            "molde e máquina preferida, que a OP nova já traz.", "fabril", depende=("cadastros_mestres",),
            modos=(PROPRIO, INTEGRADO), disponivel=True),
@@ -59,10 +59,11 @@ CATALOGO: tuple[Modulo, ...] = (
     Modulo("pedidos", "Pedidos de venda", "Pedido do cliente gera a OP; prazo prometido x previsão do PCP, "
            "carteira por produto e entregas (com baixa no estoque).", "fabril", depende=("cadastros_mestres",),
            modos=(PROPRIO, INTEGRADO), disponivel=True),
-    Modulo("mrp_compras", "MRP e compras", "Necessidade de matéria-prima, sugestão e pedido de compra, recebimento.",
-           "fabril", depende=("estoque", "pedidos"), modos=(PROPRIO, INTEGRADO)),
-    Modulo("custos", "Custos de produção", "Custo-padrão x real por OP (matéria-prima, hora-máquina, refugo).",
-           "fabril", depende=("ficha_tecnica",)),
+    Modulo("mrp_compras", "MRP e compras", "Necessidade de matéria-prima pelas OPs e pedidos, data de ruptura, "
+           "sugestão e pedido de compra, recebimento que já cria o lote.",
+           "fabril", depende=("estoque",), modos=(PROPRIO, INTEGRADO), disponivel=True),
+    Modulo("custos", "Custos de produção", "Custo-padrão x real por OP (matéria-prima pelo lote consumido, "
+           "hora-máquina, refugo) e por produto.", "fabril", depende=("ficha_tecnica",), disponivel=True),
     Modulo("expedicao", "Expedição", "Separação, romaneio e etiqueta de volume; dados para o emissor de nota externo.",
            "fabril", depende=("estoque", "pedidos"), modos=(PROPRIO, INTEGRADO)),
 )

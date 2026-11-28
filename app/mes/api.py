@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
-from app.mes import cadastros, estoque, ficha, integracao, ordens, parceiros, pedidos, producao, rastreabilidade, tempo
+from app.mes import cadastros, compras, custos, estoque, ficha, integracao, mrp, ordens, parceiros, pedidos, producao, rastreabilidade, tempo
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor
 from app.mes.db import agora_ms
@@ -256,3 +256,61 @@ def enviar_pedidos(corpo=Body(...), info: dict = Depends(chave_escrita)):
     return _lote_de_itens(corpo, lambda i: {"numero": i.get("numero"),
                                             "id": pedidos.salvar({**i, "id": None}, "api:" + info["nome"], "erp")},
                           "pedidos", info)
+
+
+@router.get("/mrp", summary="Necessidade de matéria-prima e sugestão de compra (módulo MRP e compras)")
+def necessidade_mrp(info: dict = Depends(chave)):
+    """Por matéria-prima: saldo, necessidade das OPs e dos pedidos, em compra, projetado,
+    data de ruptura, 'pedir até' e sugestão de compra."""
+    _exigir("mrp_compras")
+    return mrp.calcular()
+
+
+@router.get("/compras", summary="Pedidos de compra com o recebido calculado")
+def listar_compras(filtro: str = "abertos", busca: str = "", info: dict = Depends(chave)):
+    """filtro: abertos | atrasados | todos."""
+    _exigir("mrp_compras")
+    return compras.listar(filtro, busca)
+
+
+@router.get("/compras/{numero}", summary="Um pedido de compra, com os recebimentos")
+def obter_compra(numero: str, info: dict = Depends(chave)):
+    _exigir("mrp_compras")
+    p = compras.obter_por_numero(numero)
+    if not p:
+        raise HTTPException(status_code=404, detail="Compra não encontrada.")
+    return p
+
+
+@router.post("/compras", summary="Cria ou atualiza pedidos de compra pelo número")
+def enviar_compras(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Um objeto ou lista: numero*, fornecedor* (código ou nome), data_pedido, data_prevista,
+    observacao, ref_externa, itens*: [{mp_codigo*, quantidade*, preco_unitario, data_prevista}]."""
+    _exigir("mrp_compras", True)
+    return _lote_de_itens(corpo, lambda i: {"numero": i.get("numero"),
+                                            "id": compras.salvar({**i, "id": None}, "api:" + info["nome"], "erp")},
+                          "compras", info)
+
+
+@router.post("/compras/{numero}/recebimentos", summary="Registra o recebimento (cria o lote e dá entrada)")
+def receber_compra(numero: str, corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Um objeto ou lista: mp_codigo*, quantidade*, lote_codigo, documento, preco_unitario."""
+    _exigir("mrp_compras", True)
+    p = compras.obter_por_numero(numero)
+    if not p:
+        raise HTTPException(status_code=404, detail="Compra não encontrada.")
+
+    def um(i):
+        cod = str(i.get("mp_codigo") or "").strip().lower()
+        item = next((x for x in p["itens"] if x["mp_codigo"].lower() == cod), None)
+        if not item:
+            raise ValueError(f"A compra {p['numero']} não tem a matéria-prima '{i.get('mp_codigo')}'.")
+        return {"mp_codigo": item["mp_codigo"], "id": compras.receber(item["id"], i, "api:" + info["nome"])}
+    return _lote_de_itens(corpo, um, "recebimentos", info)
+
+
+@router.get("/custos/ordens", summary="Custo padrão x real das OPs (módulo Custos)")
+def custos_ordens(dias: int = 30, info: dict = Depends(chave)):
+    """OPs em andamento e concluídas nos últimos `dias`, com o resumo por produto."""
+    _exigir("custos")
+    return custos.listar(dias)

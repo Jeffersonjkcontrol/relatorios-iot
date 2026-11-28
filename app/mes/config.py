@@ -47,6 +47,7 @@ PADROES: dict[str, str] = {
     "ocioso_min": "3",               # sem ciclo há N minutos (e sem parada) = ociosa
     "retencao_ciclos_dias": "400",   # ciclos brutos mais velhos que isso são apagados (0 = nunca)
     "pcp_setup_min": "60",           # PCP: tempo de troca de molde entre OPs na mesma máquina
+    "custo_hora_padrao": "",         # Custos: R$/h da máquina que não tem o seu (vazio = sem)
 }
 
 # Papel usado pela ingestão -> chave de configuração com o label da variável
@@ -79,6 +80,7 @@ DESCRICOES: dict[str, str] = {
     "ciclos_por_publicacao": "Ciclos da máquina por leitura de ciclo publicada",
     "retencao_ciclos_dias": "Guardar leituras de ciclo por (dias; 0 = sempre)",
     "pcp_setup_min": "PCP: troca de molde entre OPs (minutos)",
+    "custo_hora_padrao": "Custos: hora-máquina padrão (R$/h)",
     "ctx_op": "Chave do contexto com o nº da OP",
     "ctx_molde": "Chave do contexto com o molde",
 }

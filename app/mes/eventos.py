@@ -25,6 +25,8 @@ EVENTOS: dict[str, str] = {
     "estoque.movimentado": "Entrada, saída, ajuste ou estorno de estoque lançado por alguém",
     "pedido.salvo": "Pedido de venda criado ou alterado",
     "pedido.entrega": "Entrega de pedido registrada",
+    "compra.salva": "Pedido de compra criado ou alterado",
+    "compra.recebida": "Recebimento de matéria-prima de um pedido de compra",
     "parada.iniciada": "Máquina parou",
     "parada.encerrada": "Máquina voltou a produzir",
 }
