@@ -9,7 +9,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
-from app.mes import cadastros, compras, custos, estoque, ficha, integracao, mrp, ordens, parceiros, pedidos, producao, rastreabilidade, tempo
+from app.mes import cadastros, compras, custos, estoque, expedicao, ficha, integracao, mrp, ordens, parceiros, pedidos, \
+    producao, rastreabilidade, tempo
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor
 from app.mes.db import agora_ms
@@ -314,3 +315,43 @@ def custos_ordens(dias: int = 30, info: dict = Depends(chave)):
     """OPs em andamento e concluídas nos últimos `dias`, com o resumo por produto."""
     _exigir("custos")
     return custos.listar(dias)
+
+
+@router.get("/romaneios", summary="Romaneios de carga (módulo Expedição)")
+def listar_romaneios(filtro: str = "expedidos", busca: str = "", info: dict = Depends(chave)):
+    """filtro: abertos (em separação) | expedidos | todos. Cada um com itens, volumes, peso e lotes."""
+    _exigir("expedicao")
+    return expedicao.listar(filtro, busca)
+
+
+@router.get("/romaneios/{numero}", summary="Um romaneio: cliente, itens, volumes, peso e lotes de produção")
+def obter_romaneio(numero: str, info: dict = Depends(chave)):
+    _exigir("expedicao")
+    r = expedicao.obter_por_numero(numero)
+    if not r:
+        raise HTTPException(status_code=404, detail="Romaneio não encontrado.")
+    return r
+
+
+@router.post("/romaneios/{numero}/documento", summary="Devolve ao MES o nº da nota emitida para o romaneio")
+def documento_romaneio(numero: str, corpo: dict = Body(...), info: dict = Depends(chave_escrita)):
+    """{"documento": "NF 12345"} — o emissor/ERP informa a nota depois de emitir."""
+    _exigir("expedicao", True)
+    r = expedicao.obter_por_numero(numero)
+    if not r:
+        raise HTTPException(status_code=404, detail="Romaneio não encontrado.")
+    try:
+        expedicao.definir_documento(r["id"], corpo.get("documento"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    integracao.registrar("entrada", "api", "romaneios", f"NF do romaneio {r['numero']}", True, info["nome"])
+    return {"ok": True}
+
+
+@router.get("/rastrear/{codigo}", summary="Para a frente: de um lote (MP ou produção) ou OP até os clientes")
+def rastrear(codigo: str, info: dict = Depends(chave)):
+    _exigir("expedicao")
+    try:
+        return expedicao.rastrear(codigo)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))

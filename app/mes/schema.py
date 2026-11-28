@@ -624,4 +624,53 @@ CREATE TABLE compra_recebimentos (
 CREATE INDEX ix_compra_receb_item ON compra_recebimentos (item_id);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9]
+# Fase 5 — expedição: romaneio de carga por cliente, ligado aos lotes de produção
+# (rastreabilidade para a frente: lote → cliente). A nota fiscal segue no emissor
+# externo; aqui só se anota o número.
+V10 = """
+ALTER TABLE produtos ADD COLUMN pecas_por_volume INTEGER;       -- peças por caixa/volume (embalagem)
+CREATE TABLE romaneios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+    cliente_nome TEXT NOT NULL DEFAULT '',
+    data_prevista TEXT,                        -- carregamento combinado (YYYY-MM-DD)
+    transportadora TEXT NOT NULL DEFAULT '',
+    placa TEXT NOT NULL DEFAULT '',
+    motorista TEXT NOT NULL DEFAULT '',
+    documento TEXT NOT NULL DEFAULT '',        -- NF emitida no emissor externo
+    observacao TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'aberto' CHECK (status IN ('aberto', 'expedido', 'cancelado')),
+    expedido_ms INTEGER,
+    expedido_por TEXT NOT NULL DEFAULT '',
+    criado_por TEXT NOT NULL DEFAULT '',
+    criado_ms INTEGER NOT NULL,
+    atualizado_ms INTEGER NOT NULL
+);
+CREATE INDEX ix_romaneios_status ON romaneios (status);
+CREATE TABLE romaneio_itens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    romaneio_id INTEGER NOT NULL REFERENCES romaneios(id) ON DELETE CASCADE,
+    pedido_item_id INTEGER NOT NULL REFERENCES pedido_itens(id),
+    quantidade REAL NOT NULL CHECK (quantidade > 0),
+    volumes INTEGER,
+    peso_kg REAL,
+    observacao TEXT NOT NULL DEFAULT '',
+    conferido_ms INTEGER,                      -- separação conferida
+    conferido_por TEXT NOT NULL DEFAULT '',
+    UNIQUE (romaneio_id, pedido_item_id)
+);
+CREATE INDEX ix_romaneio_itens_pedido ON romaneio_itens (pedido_item_id);
+CREATE TABLE romaneio_lotes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    romaneio_item_id INTEGER NOT NULL REFERENCES romaneio_itens(id) ON DELETE CASCADE,
+    lote_id INTEGER REFERENCES lotes(id) ON DELETE SET NULL,
+    lote_codigo TEXT NOT NULL,                 -- fica mesmo se o lote for refeito
+    quantidade REAL NOT NULL CHECK (quantidade > 0)
+);
+CREATE INDEX ix_romaneio_lotes_item ON romaneio_lotes (romaneio_item_id);
+CREATE INDEX ix_romaneio_lotes_codigo ON romaneio_lotes (lote_codigo);
+ALTER TABLE pedido_entregas ADD COLUMN romaneio_id INTEGER REFERENCES romaneios(id) ON DELETE SET NULL;
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10]

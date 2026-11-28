@@ -49,7 +49,7 @@ CATALOGO: tuple[Modulo, ...] = (
     # ---- Gestão fabril
     Modulo("cadastros_mestres", "Cadastros mestres", "Clientes e fornecedores, ligados a produtos, "
            "matérias-primas e lotes recebidos.", "fabril", modos=(PROPRIO, INTEGRADO), disponivel=True,
-           menu=(("Gestão", "/gestao"),), perms=("cadastros", "estoque", "op_planejar", "pedidos", "compras", "custos")),
+           menu=(("Gestão", "/gestao"),), perms=("cadastros", "estoque", "op_planejar", "pedidos", "compras", "custos", "expedicao")),
     Modulo("ficha_tecnica", "Ficha técnica", "Lista de materiais por peça (com galho e perda) e roteiro: "
            "molde e máquina preferida, que a OP nova já traz.", "fabril", depende=("cadastros_mestres",),
            modos=(PROPRIO, INTEGRADO), disponivel=True),
@@ -64,8 +64,9 @@ CATALOGO: tuple[Modulo, ...] = (
            "fabril", depende=("estoque",), modos=(PROPRIO, INTEGRADO), disponivel=True),
     Modulo("custos", "Custos de produção", "Custo-padrão x real por OP (matéria-prima pelo lote consumido, "
            "hora-máquina, refugo) e por produto.", "fabril", depende=("ficha_tecnica",), disponivel=True),
-    Modulo("expedicao", "Expedição", "Separação, romaneio e etiqueta de volume; dados para o emissor de nota externo.",
-           "fabril", depende=("estoque", "pedidos"), modos=(PROPRIO, INTEGRADO)),
+    Modulo("expedicao", "Expedição", "Romaneio de carga com os lotes de produção, conferência da separação, "
+           "etiqueta de volume, saída com baixa no estoque e rastreio lote → cliente; dados para o emissor de nota.",
+           "fabril", depende=("estoque", "pedidos"), modos=(PROPRIO, INTEGRADO), disponivel=True),
 )
 
 POR_ID: dict[str, Modulo] = {m.id: m for m in CATALOGO}

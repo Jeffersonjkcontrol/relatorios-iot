@@ -27,6 +27,7 @@ EVENTOS: dict[str, str] = {
     "pedido.entrega": "Entrega de pedido registrada",
     "compra.salva": "Pedido de compra criado ou alterado",
     "compra.recebida": "Recebimento de matéria-prima de um pedido de compra",
+    "romaneio.expedido": "Carga saiu: romaneio com cliente, itens, volumes, peso e lotes (para emitir a nota)",
     "parada.iniciada": "Máquina parou",
     "parada.encerrada": "Máquina voltou a produzir",
 }

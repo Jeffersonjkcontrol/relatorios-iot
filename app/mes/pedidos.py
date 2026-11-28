@@ -242,6 +242,10 @@ def estornar_entrega(entrega_id: int, usuario: str = "") -> None:
         e = c.execute("SELECT * FROM pedido_entregas WHERE id = ?", (entrega_id,)).fetchone()
         if not e:
             raise ValueError("Entrega não encontrada.")
+        if e["romaneio_id"]:
+            rom = c.execute("SELECT numero FROM romaneios WHERE id = ?", (e["romaneio_id"],)).fetchone()
+            raise ValueError(f"Entrega feita pelo romaneio {rom['numero'] if rom else ''}: estorne a saída no "
+                             f"romaneio (Gestão → Expedição).")
     if e["movimento_id"]:
         from app.mes import estoque
         try:

@@ -1,0 +1,337 @@
+{# Aba Expedição da Gestão (módulo Expedição): fila de expedição, romaneios e rastreio lote → cliente. #}
+{% macro secao() %}
+<section class="aba hidden" id="aba-expedicao">
+  <div class="card">
+    <h2 class="card-titulo">Para expedir</h2>
+    <p class="config-desc">Itens de pedidos em aberto que ainda não estão em nenhum romaneio. <strong>Pronto</strong> = já produzido ou com acabado em estoque suficiente. Monte um romaneio por cliente: os lotes de produção que vão na carga são escolhidos sozinhos (os das OPs do pedido primeiro, depois o mais antigo).</p>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Pedido</th><th>Produto</th><th class="num">A expedir</th><th class="num">Em estoque</th><th>Prazo</th><th>Situação</th>
+    </tr></thead><tbody id="tab-exp-pend"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Romaneios</h2>
+    <p class="config-desc">Romaneio de carga = o que vai no caminhão para um cliente, com volumes, peso e lotes. <strong>Confirmar a saída</strong> registra a entrega nos pedidos e dá baixa no acabado. A nota fiscal é emitida no emissor da empresa: anote aqui só o número.</p>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
+      <select id="filtro-rom" style="max-width:170px;"><option value="abertos">Em separação</option><option value="expedidos">Expedidos</option><option value="todos">Todos</option></select>
+      <input type="text" id="busca-rom" placeholder="Buscar nº, cliente, NF, placa, pedido ou lote" style="max-width:320px;">
+      <span style="flex:1"></span>
+      <button class="btn-primary pode-exp" id="btn-novo-rom">Novo romaneio</button>
+    </div>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Romaneio</th><th>Cliente</th><th>Pedidos</th><th class="num">Volumes</th><th class="num">Peso</th><th>Transporte</th><th>Saída / NF</th><th>Situação</th><th></th>
+    </tr></thead><tbody id="tab-rom"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Rastrear para a frente (recall)</h2>
+    <p class="config-desc">Informe um lote de matéria-prima, um lote de produção ou o nº de uma OP: aparecem os lotes de produção envolvidos e os clientes que receberam as peças.</p>
+    <form id="form-rastrear" style="display:flex; gap:var(--space-2); flex-wrap:wrap;">
+      <input name="codigo" required placeholder="ex.: BRK-8102, OP001001.261128.T1.INJ01" style="max-width:360px;">
+      <button class="btn-secondary" type="submit">Rastrear</button>
+    </form>
+    <div id="rastreio" style="margin-top:var(--space-3);"></div>
+  </div>
+</section>
+
+<dialog id="dlg-romaneio" class="dlg" style="max-width:1000px;">
+  <form method="dialog" id="form-romaneio">
+    <h2 class="card-titulo" id="rom-titulo"></h2>
+    <input type="hidden" name="id">
+    <div class="grid">
+      <label>Número<input name="numero" maxlength="40" placeholder="vazio = automático (RM-00001)"></label>
+      <label style="grid-column: span 2;">Cliente<input name="cliente" list="lista-cli-rom" required maxlength="120" placeholder="código ou nome do cliente"></label>
+      <label>Carregamento<input name="data_prevista" type="date"></label>
+      <label>Transportadora<input name="transportadora" maxlength="120" placeholder="ou &quot;própria&quot;"></label>
+      <label>Placa<input name="placa" maxlength="12"></label>
+      <label>Motorista<input name="motorista" maxlength="80"></label>
+    </div>
+    <datalist id="lista-cli-rom"></datalist>
+    <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Itens dos pedidos do cliente</h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th></th><th>Pedido</th><th>Produto</th><th class="num">A expedir</th><th class="num">Estoque</th><th class="num">Quantidade</th>
+      <th class="num" title="Peças por caixa/volume — fica gravado no produto">Pç/volume</th><th class="num">Volumes</th><th class="num">Peso (kg)</th>
+    </tr></thead><tbody id="rom-itens"></tbody></table></div>
+    <p class="hint" id="rom-vazio"></p>
+    <label style="margin-top:var(--space-3);">Observação<input name="observacao" maxlength="500"></label>
+    <p class="error" id="rom-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Salvar romaneio</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-romaneio-ver" class="dlg" style="max-width:1040px;">
+  <h2 class="card-titulo">Romaneio <span id="rv-numero"></span> <span id="rv-situacao"></span></h2>
+  <p class="hint" id="rv-info"></p>
+  <div class="table-wrap"><table class="moldes-table"><thead><tr>
+    <th>Pedido</th><th>Produto</th><th class="num">Quantidade</th><th class="num">Vol.</th><th class="num">Peso</th><th>Lotes de produção</th><th>Conferido</th><th></th>
+  </tr></thead><tbody id="rv-itens"></tbody></table></div>
+  <p class="hint" id="rv-aviso" style="margin-top:var(--space-2);"></p>
+  <p class="error" id="rv-erro"></p>
+  <div class="actions" style="flex-wrap:wrap;">
+    <button type="button" class="btn-primary pode-exp" id="rv-expedir">Confirmar saída</button>
+    <button type="button" class="btn-secondary pode-exp" id="rv-editar">Editar</button>
+    <a class="btn-secondary" id="rv-pdf" target="_blank" style="text-decoration:none;">Imprimir romaneio</a>
+    <a class="btn-secondary" id="rv-etq" target="_blank" style="text-decoration:none;">Etiquetas de volume</a>
+    <button type="button" class="btn-ghost pode-exp" id="rv-nf">Anotar NF</button>
+    <button type="button" class="btn-ghost pode-exp" id="rv-estornar">Estornar saída</button>
+    <button type="button" class="btn-ghost pode-exp" id="rv-cancelar"></button>
+    <button type="button" class="btn-ghost pode-exp" id="rv-excluir">Excluir</button>
+    <span style="flex:1"></span>
+    <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-rom-lotes" class="dlg" style="max-width:820px;">
+  <h2 class="card-titulo">Lotes de <span id="rl-produto"></span></h2>
+  <p class="hint" id="rl-dica"></p>
+  <div class="table-wrap"><table class="moldes-table"><thead><tr>
+    <th>Lote</th><th>OP</th><th>Máquina</th><th>Dia / turno</th><th class="num">Livres</th><th class="num">Neste item</th>
+  </tr></thead><tbody id="rl-lotes"></tbody></table></div>
+  <p class="hint" id="rl-soma"></p>
+  <p class="error" id="rl-erro"></p>
+  <div class="actions">
+    <button type="button" class="btn-primary" id="rl-salvar">Salvar lotes</button>
+    <button type="button" class="btn-secondary" id="rl-auto" title="Os das OPs do pedido primeiro, depois o mais antigo">Automático</button>
+    <span style="flex:1"></span>
+    <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+  </div>
+</dialog>
+{% endmacro %}
+
+{% macro script() %}
+<script>
+(() => {
+const PODE_EXP = PODE.expedicao && MODS.expedicao === 'ativo';
+document.querySelectorAll('.pode-exp').forEach(el => el.hidden = !PODE_EXP);
+const SIT_RM = {aberto: ['', 'Em separação'], conferido: ['chip-ok', 'Conferido'], expedido: ['chip-ok', 'Expedido'], cancelado: ['', 'Cancelado']};
+const chipRm = s => `<span class="chip ${SIT_RM[s][0]}">${SIT_RM[s][1]}</span>`;
+const SIT_IT = {pronto: 'Pronto', parcial: 'Entregue em parte', em_producao: 'Em produção', aberto: 'Sem OP'};
+let pend = [], romAtual = null, itemLotes = null, clientesRom = null;
+
+async function carregar() { await Promise.all([pendentesTabela(), romaneiosTabela()]); }
+CARREGA.expedicao = carregar;
+
+/* ---------- fila de expedição ---------- */
+async function pendentesTabela() {
+  pend = await jget('/api/mes/expedicao/pendentes');
+  $('n-expedir').textContent = pend.filter(p => p.pronto).length || '';
+  let cli = null;
+  $('tab-exp-pend').innerHTML = pend.map(p => {
+    let cab = '';
+    if (p.cliente_nome !== cli) {
+      cli = p.cliente_nome;
+      cab = `<tr style="background:var(--surface-2, transparent);"><td colspan="5"><strong>${esc(p.cliente_nome)}</strong></td>
+        <td style="text-align:right;">${PODE_EXP ? `<button class="btn-link" data-montar="${esc(p.cliente_codigo || p.cliente_nome)}">montar romaneio</button>` : ''}</td></tr>`;
+    }
+    return cab + `<tr><td>${esc(p.pedido_numero)}</td><td><code>${esc(p.produto_codigo)}</code> ${esc(p.produto_descricao)}</td>
+      <td class="num">${num(p.livre, 0)} ${esc(p.unidade)}</td>
+      <td class="num" style="color:${p.estoque < p.livre ? 'var(--danger-text)' : 'inherit'}">${num(p.estoque, 0)}</td>
+      <td>${dataBR(p.prazo)}${p.atrasado ? ' <span class="chip chip-critico">atrasado</span>' : ''}</td>
+      <td>${p.pronto ? '<span class="chip chip-ok">pronto</span>' : `<span class="chip">${SIT_IT[p.situacao] || esc(p.situacao)}</span>`}</td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="hint" style="padding:var(--space-4); text-align:center;">Nada esperando expedição.</td></tr>';
+  document.querySelectorAll('[data-montar]').forEach(b => b.onclick = () => editarRomaneio(null, b.dataset.montar));
+}
+
+/* ---------- romaneios ---------- */
+async function romaneiosTabela() {
+  const lista = await jget(`/api/mes/romaneios?filtro=${$('filtro-rom').value}&busca=${encodeURIComponent($('busca-rom').value.trim())}`);
+  $('tab-rom').innerHTML = lista.map(r => `<tr${r.status === 'cancelado' ? ' style="opacity:.55"' : ''}>
+    <td><strong>${esc(r.numero)}</strong></td><td>${esc(r.cliente_nome)}</td><td>${r.pedidos.map(esc).join(', ')}</td>
+    <td class="num">${num(r.volumes, 0)}</td><td class="num">${r.peso_kg != null ? num(r.peso_kg, 1) + ' kg' : '—'}</td>
+    <td>${esc([r.transportadora, r.placa].filter(Boolean).join(' · ') || '—')}</td>
+    <td>${r.expedido_ms ? quando(r.expedido_ms) : (r.data_prevista ? 'prev. ' + dataBR(r.data_prevista) : '—')}${r.documento ? '<br><span class="hint">' + esc(r.documento) + '</span>' : ''}</td>
+    <td>${chipRm(r.situacao)}${r.status === 'aberto' ? ` <span class="hint">${r.conferidos}/${r.itens.length}</span>` : ''}</td>
+    <td style="text-align:right;"><button class="btn-link" data-rom="${r.id}">abrir</button></td></tr>`).join('')
+    || '<tr><td colspan="9" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum romaneio neste filtro.</td></tr>';
+  document.querySelectorAll('[data-rom]').forEach(b => b.onclick = () => verRomaneio(Number(b.dataset.rom)));
+}
+$('filtro-rom').onchange = romaneiosTabela;
+$('busca-rom').oninput = debounced(romaneiosTabela, 300);
+$('btn-novo-rom').onclick = () => editarRomaneio(null, '');
+
+/* ---------- montar / editar ---------- */
+function linhasCliente(textoCliente, r) {
+  const t = String(textoCliente || '').trim().toLowerCase();
+  const c = (clientesRom || []).find(x => x.codigo.toLowerCase() === t || x.nome.toLowerCase() === t);
+  const linhas = c ? pend.filter(p => p.cliente_id === c.id).map(p => ({...p})) : [];
+  for (const it of (r ? r.itens : [])) {
+    const ja = linhas.find(l => l.pedido_item_id === it.pedido_item_id);
+    const base = ja || {pedido_item_id: it.pedido_item_id, pedido_numero: it.pedido_numero, produto_codigo: it.produto_codigo,
+      produto_descricao: it.produto_descricao, unidade: it.unidade, livre: 0, estoque: it.estoque,
+      pecas_por_volume: it.pecas_por_volume, peso_g: it.peso_g};
+    base.livre += it.quantidade; base.sel = true; base.qtd = it.quantidade; base.volumes = it.volumes; base.peso_kg = it.peso_kg;
+    if (!ja) linhas.push(base);
+  }
+  return linhas;
+}
+function volumesDe(tr) {
+  const q = Number(tr.querySelector('.ri-qtd').value || 0), ppv = Number(tr.querySelector('.ri-ppv').value || 0);
+  if (ppv > 0) tr.querySelector('.ri-vol').value = Math.ceil(q / ppv - 1e-9);
+  const pg = Number(tr.dataset.pesog || 0);
+  tr.querySelector('.ri-peso').placeholder = pg ? num(q * pg / 1000, 2) : '';
+}
+function desenharItens(linhas, marcarPedido, novo) {
+  $('rom-itens').innerHTML = linhas.map(l => {
+    const sel = l.sel || (novo && (marcarPedido ? l.pedido_id === marcarPedido : l.estoque > 0));
+    const qtd = l.qtd ?? Math.max(0, Math.min(l.livre, l.estoque > 0 ? l.estoque : l.livre));
+    return `<tr data-pi="${l.pedido_item_id}" data-pesog="${l.peso_g || ''}">
+      <td><input type="checkbox" class="ri-sel" ${sel ? 'checked' : ''}></td>
+      <td>${esc(l.pedido_numero)}</td><td><code>${esc(l.produto_codigo)}</code> ${esc(l.produto_descricao)}</td>
+      <td class="num">${num(l.livre, 0)} ${esc(l.unidade)}</td><td class="num">${num(l.estoque, 0)}</td>
+      <td class="num"><input class="ri-qtd" type="number" step="any" min="0" value="${qtd}" style="max-width:110px;"></td>
+      <td class="num"><input class="ri-ppv" type="number" step="1" min="1" value="${l.pecas_por_volume ?? ''}" style="max-width:90px;"></td>
+      <td class="num"><input class="ri-vol" type="number" step="1" min="0" value="${l.volumes ?? ''}" style="max-width:80px;"></td>
+      <td class="num"><input class="ri-peso" type="number" step="any" min="0" value="${l.peso_kg ?? ''}" style="max-width:90px;" title="Vazio = quantidade × peso da peça"></td></tr>`;
+  }).join('');
+  $('rom-vazio').textContent = linhas.length ? '' : 'Escolha um cliente com itens de pedido a expedir.';
+  $('rom-itens').querySelectorAll('tr').forEach(tr => {
+    tr.querySelector('.ri-qtd').oninput = tr.querySelector('.ri-ppv').oninput = () => { volumesDe(tr); tr.querySelector('.ri-sel').checked = Number(tr.querySelector('.ri-qtd').value) > 0; };
+    if (!tr.querySelector('.ri-vol').value) volumesDe(tr); else volumesDe2(tr);
+  });
+}
+function volumesDe2(tr) {           // edição: mantém os volumes gravados, só mostra o peso calculado
+  const q = Number(tr.querySelector('.ri-qtd').value || 0), pg = Number(tr.dataset.pesog || 0);
+  tr.querySelector('.ri-peso').placeholder = pg ? num(q * pg / 1000, 2) : '';
+}
+async function editarRomaneio(r, cliente, pedidoId) {
+  if (clientesRom === null) clientesRom = await jget('/api/mes/clientes').catch(() => []);
+  pend = await jget('/api/mes/expedicao/pendentes');
+  $('lista-cli-rom').innerHTML = clientesRom.filter(c => c.ativo).map(c => `<option value="${esc(c.codigo)}">${esc(c.nome)}</option>`).join('');
+  const f = $('form-romaneio');
+  f.reset(); $('rom-erro').textContent = '';
+  $('rom-titulo').textContent = r ? 'Editar romaneio ' + r.numero : 'Novo romaneio';
+  f.id.value = r ? r.id : ''; f.numero.value = r ? r.numero : '';
+  f.cliente.value = r ? (r.cliente.codigo || r.cliente_nome) : (cliente || '');
+  f.cliente.readOnly = !!r;
+  for (const k of ['data_prevista', 'transportadora', 'placa', 'motorista', 'observacao']) f[k].value = r ? (r[k] || '') : '';
+  if (!r) f.data_prevista.value = new Date().toLocaleDateString('sv-SE');
+  desenharItens(linhasCliente(f.cliente.value, r), pedidoId, !r);
+  f.cliente.onchange = () => desenharItens(linhasCliente(f.cliente.value, null), null, true);
+  $('dlg-romaneio-ver').close();
+  $('dlg-romaneio').showModal();
+}
+window.novoRomaneio = (cliente, pedidoId) => editarRomaneio(null, cliente, pedidoId);
+$('form-romaneio').onsubmit = async ev => {
+  ev.preventDefault();
+  const d = Object.fromEntries(new FormData(ev.target));
+  d.itens = [...$('rom-itens').querySelectorAll('tr')].filter(tr => tr.querySelector('.ri-sel').checked).map(tr => ({
+    pedido_item_id: Number(tr.dataset.pi), quantidade: tr.querySelector('.ri-qtd').value, pecas_por_volume: tr.querySelector('.ri-ppv').value,
+    volumes: tr.querySelector('.ri-vol').value, peso_kg: tr.querySelector('.ri-peso').value}));
+  if (!d.itens.length) { $('rom-erro').textContent = 'Marque ao menos um item.'; return; }
+  try { const r = await envia('/api/mes/romaneios', d); $('dlg-romaneio').close(); await carregar(); verRomaneio(r.id); }
+  catch (e) { $('rom-erro').textContent = e.message; }
+};
+
+/* ---------- ver / conferir / sair ---------- */
+async function verRomaneio(id) {
+  const r = romAtual = await jget('/api/mes/romaneios/' + id);
+  const aberto = r.status === 'aberto';
+  $('rv-erro').textContent = '';
+  $('rv-numero').textContent = r.numero;
+  $('rv-situacao').innerHTML = chipRm(r.situacao);
+  $('rv-info').innerHTML = `<strong>${esc(r.cliente_nome)}</strong>${r.cliente.cidade ? ' · ' + esc(r.cliente.cidade) + '/' + esc(r.cliente.uf) : ''}` +
+    ` · ${num(r.volumes, 0)} volume(s)${r.peso_kg != null ? ' · ' + num(r.peso_kg, 1) + ' kg' : ''}` +
+    (r.transportadora || r.placa || r.motorista ? ' · ' + esc([r.transportadora, r.placa, r.motorista].filter(Boolean).join(' · ')) : '') +
+    (r.expedido_ms ? ` · saiu ${quando(r.expedido_ms)} (${esc(r.expedido_por)})` : r.data_prevista ? ' · carregamento ' + dataBR(r.data_prevista) : '') +
+    (r.documento ? ' · <strong>' + esc(r.documento) + '</strong>' : '') + (r.observacao ? '<br>' + esc(r.observacao) : '');
+  $('rv-itens').innerHTML = r.itens.map((it, k) => `<tr>
+    <td>${esc(it.pedido_numero)}</td><td><code>${esc(it.produto_codigo)}</code> ${esc(it.produto_descricao)}</td>
+    <td class="num">${num(it.quantidade, 0)} ${esc(it.unidade)}</td><td class="num">${num(it.volumes, 0)}</td>
+    <td class="num">${it.peso_kg != null ? num(it.peso_kg, 2) : '—'}</td>
+    <td>${it.lotes.map(x => `<a href="/mes?lote=${encodeURIComponent(x.lote_codigo)}#rastreabilidade" target="_blank" class="chip" style="text-decoration:none;">${esc(x.lote_codigo)} · ${num(x.quantidade, 0)}</a>`).join(' ')}${it.sem_lote > 0 ? ` <span class="chip chip-alerta">sem lote ${num(it.sem_lote, 0)}</span>` : ''}</td>
+    <td>${aberto && PODE_EXP ? `<label class="check-inline"><input type="checkbox" data-conf="${it.id}" ${it.conferido ? 'checked' : ''}> ${it.conferido ? esc(it.conferido_por) : ''}</label>` : (it.conferido ? 'sim' : '—')}</td>
+    <td style="text-align:right;">${aberto && PODE_EXP ? `<button class="btn-link" data-lotes="${k}">lotes</button>` : ''}</td></tr>`).join('');
+  const faltaEst = r.itens.filter(i => aberto && i.estoque < i.quantidade);
+  $('rv-aviso').textContent = [r.sem_lote > 0 ? `${num(r.sem_lote, 0)} peça(s) sem lote de produção (rastreio incompleto).` : '',
+    faltaEst.length ? `Estoque de acabado menor que a carga em: ${faltaEst.map(i => i.produto_codigo).join(', ')} (a saída deixa o saldo negativo).` : ''].filter(Boolean).join(' ');
+  document.querySelectorAll('[data-conf]').forEach(cb => cb.onchange = async () => {
+    try { await envia(`/api/mes/romaneios/itens/${cb.dataset.conf}/conferir`, {sim: cb.checked}); verRomaneio(r.id); romaneiosTabela(); }
+    catch (e) { $('rv-erro').textContent = e.message; }
+  });
+  document.querySelectorAll('[data-lotes]').forEach(b => b.onclick = () => abrirLotes(r.itens[b.dataset.lotes]));
+  $('rv-pdf').href = `/api/mes/romaneios/${r.id}/romaneio.pdf`;
+  $('rv-etq').href = `/api/mes/romaneios/${r.id}/etiquetas.pdf`;
+  $('rv-expedir').hidden = $('rv-editar').hidden = !PODE_EXP || !aberto;
+  $('rv-estornar').hidden = !PODE_EXP || r.status !== 'expedido';
+  $('rv-nf').hidden = !PODE_EXP || r.status === 'cancelado';
+  $('rv-cancelar').hidden = !PODE_EXP || r.status === 'expedido';
+  $('rv-cancelar').textContent = r.status === 'cancelado' ? 'Reabrir' : 'Cancelar romaneio';
+  $('rv-excluir').hidden = !PODE_EXP || r.status === 'expedido';
+  if (!$('dlg-romaneio-ver').open) $('dlg-romaneio-ver').showModal();
+}
+async function acao(nome, corpo) {
+  try { await envia(`/api/mes/romaneios/${romAtual.id}/${nome}`, corpo); await verRomaneio(romAtual.id); carregar(); }
+  catch (e) { $('rv-erro').textContent = e.message; }
+}
+$('rv-editar').onclick = () => editarRomaneio(romAtual);
+$('rv-expedir').onclick = () => {
+  const r = romAtual, falta = r.itens.length - r.conferidos;
+  const doc = prompt((falta ? `Atenção: ${falta} item(ns) ainda não conferido(s).\n\n` : '') +
+    `Confirmar a saída de ${r.numero} para ${r.cliente_nome}? Registra a entrega nos pedidos` +
+    (MODS.estoque === 'ativo' ? ' e dá baixa no acabado' : '') + '.\n\nNº da nota fiscal (opcional, pode anotar depois):', r.documento || '');
+  if (doc !== null) acao('expedir', {documento: doc});
+};
+$('rv-estornar').onclick = () => {
+  if (confirm('Estornar a saída? As entregas saem dos pedidos e o acabado volta ao estoque. O romaneio volta para separação.')) acao('estornar');
+};
+$('rv-nf').onclick = () => {
+  const doc = prompt('Nº da nota fiscal emitida para este romaneio:', romAtual.documento || '');
+  if (doc !== null) acao('documento', {documento: doc});
+};
+$('rv-cancelar').onclick = () => {
+  const cancelar = romAtual.status !== 'cancelado';
+  if (!cancelar || confirm('Cancelar o romaneio? Os itens voltam para a fila de expedição e os lotes ficam livres.')) acao(cancelar ? 'cancelar' : 'reabrir');
+};
+$('rv-excluir').onclick = async () => {
+  if (!confirm('Excluir o romaneio?')) return;
+  try { await envia('/api/mes/romaneios/' + romAtual.id, null, 'DELETE'); $('dlg-romaneio-ver').close(); carregar(); }
+  catch (e) { $('rv-erro').textContent = e.message; }
+};
+
+/* ---------- lotes do item ---------- */
+async function abrirLotes(it) {
+  const d = itemLotes = await jget(`/api/mes/romaneios/itens/${it.id}/lotes`);
+  $('rl-erro').textContent = '';
+  $('rl-produto').textContent = `${it.produto_codigo} — ${it.pedido_numero}`;
+  $('rl-dica').textContent = `O item leva ${num(it.quantidade, 0)} ${it.unidade}. Livres = peças boas do lote que ainda não estão em outro romaneio. Os lotes das OPs deste pedido aparecem primeiro.`;
+  $('rl-lotes').innerHTML = d.lotes.map(x => `<tr data-lote="${x.id}">
+    <td><code>${esc(x.codigo)}</code>${x.do_pedido ? ' <span class="chip">deste pedido</span>' : ''}</td><td>${esc(x.ordem_numero || '')}</td>
+    <td>${esc(x.maquina_nome)}</td><td>${dataBR(x.dia)} · ${esc(x.turno_nome)}</td><td class="num">${num(x.disponivel, 0)}</td>
+    <td class="num"><input class="rl-qtd" type="number" step="any" min="0" max="${x.disponivel}" value="${x.escolhido || ''}" style="max-width:100px;"></td></tr>`).join('')
+    || '<tr><td colspan="6" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum lote de produção livre deste produto.</td></tr>';
+  const soma = () => {
+    const t = [...document.querySelectorAll('.rl-qtd')].reduce((s, i) => s + Number(i.value || 0), 0);
+    $('rl-soma').textContent = `Escolhido: ${num(t, 0)} de ${num(it.quantidade, 0)}` + (t < it.quantidade ? ` — ${num(it.quantidade - t, 0)} sem lote` : '');
+  };
+  document.querySelectorAll('.rl-qtd').forEach(i => i.oninput = soma); soma();
+  $('rl-salvar').onclick = () => salvarLotes(it, {lotes: [...document.querySelectorAll('#rl-lotes tr[data-lote]')].map(tr => ({
+    lote_id: Number(tr.dataset.lote), quantidade: tr.querySelector('.rl-qtd').value})).filter(l => Number(l.quantidade) > 0)});
+  $('rl-auto').onclick = () => salvarLotes(it, {automatico: true});
+  $('dlg-rom-lotes').showModal();
+}
+async function salvarLotes(it, corpo) {
+  try { await envia(`/api/mes/romaneios/itens/${it.id}/lotes`, corpo); $('dlg-rom-lotes').close(); verRomaneio(romAtual.id); }
+  catch (e) { $('rl-erro').textContent = e.message; }
+}
+
+/* ---------- rastreio para a frente ---------- */
+const ORIGEM = {lote: 'Lote de produção', lote_mp: 'Lote de matéria-prima', ordem: 'Ordem de produção'};
+$('form-rastrear').onsubmit = async ev => {
+  ev.preventDefault();
+  let t;
+  try { t = await jget('/api/mes/expedicao/rastrear?codigo=' + encodeURIComponent(ev.target.codigo.value.trim())); }
+  catch (e) { $('rastreio').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  const linhas = t.lotes.flatMap(l => (l.expedicoes.length ? l.expedicoes : [null]).map(e => `<tr>
+    <td><a href="/mes?lote=${encodeURIComponent(l.codigo)}#rastreabilidade" target="_blank"><code>${esc(l.codigo)}</code></a></td>
+    <td>${esc(l.produto_codigo || '—')}</td><td>${esc(l.maquina_nome)} · ${dataBR(l.dia)}</td><td class="num">${num(l.boas, 0)}</td>
+    <td>${e ? esc(e.cliente_nome) : '<span class="hint">ainda na fábrica</span>'}</td><td>${e ? esc(e.romaneio) + (e.documento ? ' · ' + esc(e.documento) : '') : ''}</td>
+    <td class="num">${e ? num(e.quantidade, 0) : num(l.na_fabrica, 0)}</td><td>${e ? (e.status === 'expedido' ? quando(e.expedido_ms) : '<span class="chip">em separação</span>') : ''}</td></tr>`)).join('');
+  $('rastreio').innerHTML = `<p><strong>${ORIGEM[t.origem.tipo]} ${esc(t.origem.codigo)}</strong>${t.origem.materias_primas ? ' (' + t.origem.materias_primas.map(esc).join(', ') + ')' : ''}:
+      ${t.lotes.length} lote(s) de produção · <strong>${num(t.expedido, 0)}</strong> peça(s) expedida(s) · ${num(t.na_fabrica, 0)} ainda na fábrica.
+      ${t.clientes.length ? '<br>Clientes: ' + t.clientes.map(c => `<span class="chip chip-alerta">${esc(c.cliente)} · ${num(c.quantidade, 0)}</span>`).join(' ') : ''}</p>` +
+    (linhas ? `<div class="table-wrap"><table class="moldes-table"><thead><tr><th>Lote</th><th>Produto</th><th>Onde / quando</th><th class="num">Boas</th><th>Cliente</th><th>Romaneio / NF</th><th class="num">Peças</th><th>Saída</th></tr></thead><tbody>${linhas}</tbody></table></div>` : '');
+};
+
+if (location.hash !== '#expedicao') jget('/api/mes/expedicao/pendentes').then(d => $('n-expedir').textContent = d.filter(p => p.pronto).length || '').catch(() => {});
+})();
+</script>
+{% endmacro %}

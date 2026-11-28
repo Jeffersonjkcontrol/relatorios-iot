@@ -36,7 +36,7 @@ CAMPOS = (
     "intervalo_min", "produto_id", "manut_intervalo_ciclos", "documento", "item_tipo", "item_id",
     "lote_codigo", "contado", "minimo", "estoque_minimo", "fornecedor", "molde_codigo", "peso_galho_g", "uf",
     "cidade", "data_entrega", "data_pedido", "ordem_ids", "data_prevista", "preco_unitario", "prazo_compra_dias",
-    "lote_compra", "custo_hora_padrao",
+    "lote_compra", "custo_hora_padrao", "placa", "motorista", "transportadora", "sim", "automatico",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -95,6 +95,15 @@ ACOES: list[tuple[str, str, str]] = [
     ("DELETE", r"/api/mes/compras/(?P<id>\d+)", "Excluiu pedido de compra"),
     ("POST", r"/api/mes/compras", "Salvou pedido de compra"),
     ("POST", r"/api/mes/custos/parametros", "Alterou custos de matéria-prima/hora-máquina"),
+    ("POST", r"/api/mes/romaneios/itens/(?P<id>\d+)/lotes", "Alterou os lotes de um item do romaneio"),
+    ("POST", r"/api/mes/romaneios/itens/(?P<id>\d+)/conferir", "Conferiu item do romaneio"),
+    ("POST", r"/api/mes/romaneios/(?P<id>\d+)/expedir", "Confirmou a saída do romaneio"),
+    ("POST", r"/api/mes/romaneios/(?P<id>\d+)/estornar", "Estornou a saída do romaneio"),
+    ("POST", r"/api/mes/romaneios/(?P<id>\d+)/documento", "Anotou a NF do romaneio"),
+    ("POST", r"/api/mes/romaneios/(?P<id>\d+)/cancelar", "Cancelou romaneio"),
+    ("POST", r"/api/mes/romaneios/(?P<id>\d+)/reabrir", "Reabriu romaneio"),
+    ("DELETE", r"/api/mes/romaneios/(?P<id>\d+)", "Excluiu romaneio"),
+    ("POST", r"/api/mes/romaneios", "Salvou romaneio"),
     ("POST", r"/api/mes/clientes", "Salvou cliente"),
     ("DELETE", r"/api/mes/clientes/(?P<id>\d+)", "Excluiu cliente"),
     ("POST", r"/api/mes/fornecedores", "Salvou fornecedor"),

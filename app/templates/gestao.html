@@ -4,6 +4,8 @@
 {% set m_cus = mods.custos if pode.custos else 'desligado' %}
 {% import '_gestao_compras.html' as compras_ui with context %}
 {% import '_gestao_custos.html' as custos_ui with context %}
+{% set m_exp = mods.expedicao %}
+{% import '_gestao_expedicao.html' as expedicao_ui with context %}
 
 {% block content %}
 {% set m_cad, m_ficha, m_est, m_ped = mods.cadastros_mestres, mods.ficha_tecnica, mods.estoque, mods.pedidos %}
@@ -32,6 +34,7 @@
   {% if m_est != 'desligado' %}<button class="tab" data-aba="estoque">Estoque <b id="n-alertas"></b></button>
   <button class="tab" data-aba="movimentos">Movimentações</button>{% endif %}
   {% if m_mrp != 'desligado' %}<button class="tab" data-aba="compras">Compras <b id="n-comprar"></b></button>{% endif %}
+  {% if m_exp != 'desligado' %}<button class="tab" data-aba="expedicao">Expedição <b id="n-expedir"></b></button>{% endif %}
   {% if m_cus != 'desligado' %}<button class="tab" data-aba="custos">Custos</button>{% endif %}
 </div>
 
@@ -153,6 +156,7 @@
 
 {% if m_mrp != 'desligado' %}{{ compras_ui.secao() }}{% endif %}
 {% if m_cus != 'desligado' %}{{ custos_ui.secao() }}{% endif %}
+{% if m_exp != 'desligado' %}{{ expedicao_ui.secao() }}{% endif %}
 
 <!-- ============================================ diálogos -->
 <dialog id="dlg-parceiro" class="dlg" style="max-width:640px;">
@@ -233,6 +237,7 @@
   <p class="error" id="pv-erro"></p>
   <div class="actions">
     <button type="button" class="btn-secondary pode-ped" id="pv-editar">Editar</button>
+    <button type="button" class="btn-secondary" id="pv-romaneio" hidden>Montar romaneio</button>
     <button type="button" class="btn-ghost pode-ped" id="pv-cancelar"></button>
     <button type="button" class="btn-ghost pode-ped" id="pv-excluir">Excluir</button>
     <span style="flex:1"></span>
@@ -414,7 +419,7 @@ async function verPedido(id) {
     `<h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Entregas</h3>` +
     (ents.length ? '<table class="moldes-table"><thead><tr><th>Quando</th><th>Produto</th><th class="num">Quantidade</th><th>Documento</th><th>Quem</th><th></th></tr></thead><tbody>' +
       ents.map(e => `<tr><td>${quando(e.ts_ms)}</td><td><code>${esc(e.produto)}</code></td><td class="num">${num(e.quantidade, 0)} ${esc(e.unidade)}</td><td>${esc(e.documento)}</td><td>${esc(e.usuario)}</td>
-        <td style="text-align:right;">${PODE_PED ? `<button class="btn-link" data-estent="${e.id}">estornar</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
+        <td style="text-align:right;">${e.romaneio_id ? '<span class="hint">pelo romaneio</span>' : PODE_PED ? `<button class="btn-link" data-estent="${e.id}">estornar</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
       : '<p class="hint">Nada entregue ainda.</p>');
   document.querySelectorAll('[data-gop]').forEach(b => b.onclick = async () => {
     const it = p.itens[b.dataset.gop];
@@ -438,6 +443,8 @@ async function verPedido(id) {
     catch (e) { $('pv-erro').textContent = e.message; }
   });
   $('pv-editar').hidden = !PODE_PED || !ativo;
+  $('pv-romaneio').hidden = !window.novoRomaneio || !PODE.expedicao || MODS.expedicao !== 'ativo' || !ativo || !p.itens.some(i => i.a_entregar > 0);
+  $('pv-romaneio').onclick = () => { $('dlg-pedido-ver').close(); window.novoRomaneio((listas.clientes.find(c => c.id === p.cliente_id) || {}).codigo || p.cliente_nome, p.id); };
   $('pv-cancelar').textContent = ativo ? 'Cancelar pedido' : 'Reabrir';
   if (!$('dlg-pedido-ver').open) $('dlg-pedido-ver').showModal();
 }
@@ -738,4 +745,5 @@ if ($('aba-estoque') && location.hash !== '#estoque') jget('/api/mes/estoque/ale
 </script>
 {% if m_mrp != 'desligado' %}{{ compras_ui.script() }}{% endif %}
 {% if m_cus != 'desligado' %}{{ custos_ui.script() }}{% endif %}
+{% if m_exp != 'desligado' %}{{ expedicao_ui.script() }}{% endif %}
 {% endblock %}

@@ -330,7 +330,40 @@ errado se estorna; compra com recebimento não se exclui — cancela.
   e a hora-máquina padrão (para a máquina sem valor). Faltando algum, a OP aparece
   como *incompleta* e diz o que falta.
 
-## 6g. Gravar cartões RFID
+## 6g. Expedição e romaneio (módulo Expedição)
+
+Aba **Expedição** da Gestão. Continua só o setor fabril: o romaneio é controle de
+carga, não nota fiscal — a nota sai no emissor da empresa e aqui só se anota o número.
+
+- **Para expedir**: itens de pedidos em aberto que ainda não estão em nenhum
+  romaneio, por cliente, com o acabado em estoque. *Pronto* = produzido ou com
+  estoque suficiente.
+- **Romaneio** = um cliente + itens dos pedidos dele (quantidade, peças por volume,
+  volumes, peso) + transportadora, placa e motorista. Peças por volume ficam gravadas
+  no produto; volumes = quantidade ÷ peças por volume (arredondado para cima); peso =
+  quantidade × peso da peça, se não for informado. O que já está num romaneio em
+  separação não aparece para outro.
+- **Lotes de produção** de cada item são escolhidos sozinhos: primeiro os das OPs do
+  próprio pedido, depois o mais antigo (FIFO), só com peças boas ainda não
+  comprometidas. Dá para trocar à mão (botão *lotes*). Peça sem lote aparece como
+  aviso (rastreio incompleto).
+- **Conferido**: marque cada item na separação. Não é obrigatório, mas a saída avisa.
+- **Confirmar saída** (uma transação): registra a entrega em cada item do pedido,
+  dá baixa no acabado e publica o webhook `romaneio.expedido` — cliente (código,
+  CNPJ, cidade/UF), transporte, volumes, peso, itens com o pedido do cliente e os lotes:
+  o que o emissor de nota precisa. A entrega feita pelo romaneio só se desfaz por
+  **Estornar saída** (o acabado volta ao estoque e o romaneio volta para separação,
+  com os mesmos lotes).
+- **Imprimir romaneio** (A4, com assinaturas do conferente, do motorista e do cliente)
+  e **etiquetas de volume** (100 × 70 mm, uma por volume: cliente, produto, pedido,
+  quantidade, volume n/N, lote, QR da genealogia quando o item tem um lote só).
+- **Rastrear para a frente (recall)**: um lote de matéria-prima, um lote de produção
+  ou o nº de uma OP → os lotes de produção envolvidos e os clientes que receberam as
+  peças. A genealogia do lote no MES também mostra *Para onde foi*.
+
+Permissão *Expedição* (o supervisor tem por padrão).
+
+## 6h. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
 **ACR122U** plugado num PC da mesma rede do app.
@@ -421,6 +454,9 @@ Documentação interativa em `/docs` (com login).
 | POST | `/api/v1/compras` | `{numero, fornecedor, data_pedido, data_prevista, itens:[{mp_codigo, quantidade, preco_unitario, data_prevista}]}` |
 | POST | `/api/v1/compras/{numero}/recebimentos` | `{mp_codigo, quantidade, lote_codigo, documento, preco_unitario}` — cria o lote e dá entrada |
 | GET | `/api/v1/custos/ordens?dias=30` | custo padrão x real das OPs e resumo por produto |
+| GET | `/api/v1/romaneios?filtro=expedidos\|abertos\|todos`, `/api/v1/romaneios/{numero}` | romaneios com itens, volumes, peso e lotes |
+| POST | `/api/v1/romaneios/{numero}/documento` | `{documento}` — o emissor devolve o nº da nota emitida |
+| GET | `/api/v1/rastrear/{codigo}` | de um lote (MP ou produção) ou OP até os clientes que receberam |
 
 As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas aceitam
 um objeto ou uma lista e devolvem o resultado item a item.
@@ -438,7 +474,7 @@ Datas: `AAAA-MM-DD` ou `AAAA-MM-DDTHH:MM` (horário da fábrica).
 O MES faz `POST` no endereço cadastrado quando ocorre um evento: `ordem.criada`,
 `ordem.liberada`, `ordem.iniciada`, `ordem.pausada`, `ordem.concluida`,
 `ordem.cancelada`, `ordem.meta_atingida`, `refugo.apontado`, `inspecao.registrada`,
-`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `parada.iniciada`, `parada.encerrada`.
+`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `romaneio.expedido`, `parada.iniciada`, `parada.encerrada`.
 
 - Corpo: `{"evento": "...", "ts_ms": ..., "dados": {...}}`.
 - Cabeçalhos: `X-MES-Evento` e `X-MES-Assinatura: sha256=<HMAC-SHA256 do corpo com o segredo>`.
