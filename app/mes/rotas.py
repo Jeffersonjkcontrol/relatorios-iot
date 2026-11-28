@@ -427,11 +427,18 @@ def api_lotes_mp(busca: str = "", mp_id: int | None = None, user: User = Depends
 
 @router.post("/api/mes/lotes-mp")
 def api_salvar_lote_mp(dados: dict = Body(...), user: User = Depends(require_perm("cadastros", "apontar"))):
-    """Recebimento de lote. Quem aponta também cadastra o lote na hora de abastecer."""
+    """Recebimento de lote. Quem aponta também cadastra o lote na hora de abastecer.
+    Com o módulo Estoque, a quantidade recebida entra no estoque (e a correção dela também)."""
     try:
-        return {"id": cadastros.salvar_lote_mp(dados, int(dados["id"]) if dados.get("id") else None)}
+        lote_id = int(dados["id"]) if dados.get("id") else None
+        antes = (cadastros.obter_lote_mp(lote_id) or {}).get("quantidade") if lote_id else None
+        lote_id = cadastros.salvar_lote_mp(dados, lote_id)
     except ValueError as e:
         raise _erro(e)
+    if modulos.liberado("estoque", escrita=True):
+        from app.mes import estoque
+        estoque.registrar_recebimento(lote_id, antes, user.username)
+    return {"id": lote_id}
 
 
 @router.delete("/api/mes/lotes-mp/{lote_id}")

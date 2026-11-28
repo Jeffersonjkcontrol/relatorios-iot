@@ -308,10 +308,26 @@ def _campos_comuns(dados: dict) -> dict:
 
 
 # ------------------------------------------------------------------ escrita
+def _aplicar_roteiro(refs: dict) -> None:
+    """OP nova sem molde/máquina: usa o roteiro da ficha técnica (se o módulo está liberado)."""
+    if refs.get("molde_id") and refs.get("maquina_id"):
+        return
+    from app.modulos import registro
+    if not registro.liberado("ficha_tecnica"):
+        return
+    from app.mes import ficha
+    with get_conn() as c:
+        rot = ficha.roteiro(c, refs["produto_id"])
+    for campo in ("molde_id", "maquina_id"):
+        if not refs.get(campo) and rot.get(campo):
+            refs[campo] = rot[campo]
+
+
 def criar(dados: dict, usuario: str = "", origem: str = "manual") -> int:
     refs = _resolver_referencias(dados, origem)
     if not refs["produto_id"]:
         raise ValueError("Informe o produto da ordem.")
+    _aplicar_roteiro(refs)
     campos = _campos_comuns(dados)
     if "quantidade" not in campos:
         raise ValueError("Quantidade: valor obrigatório.")

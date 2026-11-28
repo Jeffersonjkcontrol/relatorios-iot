@@ -33,7 +33,9 @@ CAMPOS = (
     "eventos", "uid", "observacao", "substituir", "platform", "device", "variable", "formato", "start", "end",
     "classe", "categoria", "liberar", "status", "cliente", "pedido", "provider", "model",
     "modulo", "visivel", "amostra", "reprovadas", "resultado", "lote_mp_id", "mp_id",
-    "intervalo_min", "produto_id", "manut_intervalo_ciclos",
+    "intervalo_min", "produto_id", "manut_intervalo_ciclos", "documento", "item_tipo", "item_id",
+    "lote_codigo", "contado", "minimo", "estoque_minimo", "fornecedor", "molde_codigo", "peso_galho_g", "uf",
+    "cidade",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -75,6 +77,16 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/api/mes/ordens/(?P<id>\d+)/excluir", "Excluiu ordem de produção"),
     ("POST", r"/api/mes/refugos", "Apontou refugo"),
     ("POST", r"/api/mes/qualidade/inspecoes", "Registrou inspeção de qualidade"),
+    ("POST", r"/api/mes/clientes", "Salvou cliente"),
+    ("DELETE", r"/api/mes/clientes/(?P<id>\d+)", "Excluiu cliente"),
+    ("POST", r"/api/mes/fornecedores", "Salvou fornecedor"),
+    ("DELETE", r"/api/mes/fornecedores/(?P<id>\d+)", "Excluiu fornecedor"),
+    ("POST", r"/api/mes/fichas/(?P<id>\d+)", "Salvou ficha técnica"),
+    ("DELETE", r"/api/mes/fichas/(?P<id>\d+)", "Excluiu ficha técnica"),
+    ("POST", r"/api/mes/estoque/movimentos/(?P<id>\d+)/estornar", "Estornou movimento de estoque"),
+    ("POST", r"/api/mes/estoque/movimentos", "Lançou movimento de estoque"),
+    ("POST", r"/api/mes/estoque/inventario", "Lançou inventário de estoque"),
+    ("POST", r"/api/mes/estoque/minimo", "Alterou estoque mínimo"),
     ("POST", r"/api/mes/qualidade/planos", "Alterou plano de inspeção"),
     ("POST", r"/api/mes/moldes/(?P<id>\d+)/manutencao", "Registrou preventiva de molde"),
     ("POST", r"/api/mes/moldes", "Salvou molde"),

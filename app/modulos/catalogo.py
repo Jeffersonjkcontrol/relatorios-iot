@@ -27,6 +27,7 @@ class Modulo:
     modos: tuple[str, ...] = (PROPRIO,)
     disponivel: bool = False
     menu: tuple[tuple[str, str], ...] = ()   # (rótulo, endereço) no menu do topo
+    perms: tuple[str, ...] = ()              # o item do menu só aparece para quem tem uma destas
 
 
 GRUPOS = {"mes": "MES avançado", "fabril": "Gestão fabril (para fábricas sem ERP)"}
@@ -45,12 +46,15 @@ CATALOGO: tuple[Modulo, ...] = (
     Modulo("processo", "Processo e receitas", "Parâmetros-padrão por produto e molde, alerta fora da faixa.", "mes"),
     Modulo("energia", "Energia", "kWh por máquina, por peça e por OP (requer medidor).", "mes"),
     # ---- Gestão fabril
-    Modulo("cadastros_mestres", "Cadastros mestres", "Produtos, clientes, fornecedores e unidades.",
-           "fabril", modos=(PROPRIO, INTEGRADO)),
-    Modulo("ficha_tecnica", "Ficha técnica", "Lista de materiais e roteiro (molde, máquina, ciclo, cavidades).",
-           "fabril", depende=("cadastros_mestres",), modos=(PROPRIO, INTEGRADO)),
-    Modulo("estoque", "Estoque", "Matéria-prima, em processo e acabado; baixa automática pela produção; inventário.",
-           "fabril", depende=("ficha_tecnica",), modos=(PROPRIO, INTEGRADO)),
+    Modulo("cadastros_mestres", "Cadastros mestres", "Clientes e fornecedores, ligados a produtos, "
+           "matérias-primas e lotes recebidos.", "fabril", modos=(PROPRIO, INTEGRADO), disponivel=True,
+           menu=(("Gestão", "/gestao"),), perms=("cadastros", "estoque", "op_planejar")),
+    Modulo("ficha_tecnica", "Ficha técnica", "Lista de materiais por peça (com galho e perda) e roteiro: "
+           "molde e máquina preferida, que a OP nova já traz.", "fabril", depende=("cadastros_mestres",),
+           modos=(PROPRIO, INTEGRADO), disponivel=True),
+    Modulo("estoque", "Estoque", "Matéria-prima e acabado por lote; baixa automática pela produção da OP; "
+           "entrada, saída, inventário, mínimo e empenho das OPs abertas.", "fabril", depende=("ficha_tecnica",),
+           modos=(PROPRIO, INTEGRADO), disponivel=True),
     Modulo("pedidos", "Pedidos de venda", "Pedido do cliente gera OP; prazo prometido e carteira.",
            "fabril", depende=("cadastros_mestres",), modos=(PROPRIO, INTEGRADO)),
     Modulo("mrp_compras", "MRP e compras", "Necessidade de matéria-prima, sugestão e pedido de compra, recebimento.",

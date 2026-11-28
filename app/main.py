@@ -58,11 +58,13 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 from app.mes import config as mes_config            # noqa: E402
 from app.mes.coletor import coletor as mes_coletor  # noqa: E402
 from app.mes.rotas import registrar_paginas as mes_registrar_paginas, router as mes_router  # noqa: E402
+from app.mes.rotas_gestao import registrar_paginas as gestao_registrar_paginas, router as gestao_router  # noqa: E402
 
 from app.mes.api import router as mes_api_router     # noqa: E402
 from app.mes import integracao as mes_integracao     # noqa: E402
 
 app.include_router(mes_router)
+app.include_router(gestao_router)                    # gestão fabril: cadastros mestres, ficha técnica, estoque
 app.include_router(mes_api_router)                   # /api/v1: ERP, autenticado por chave de API
 _mes_tarefas: list = []
 
@@ -132,7 +134,9 @@ def tctx(request: Request, **extra) -> dict:
         "abas_config": _perm.abas_config(usuario),
         "papeis": _perm.PAPEIS,
         "modulos": mods,
-        "modulos_menu": mods["menu"],                 # [(rótulo, endereço, id)] dos módulos liberados
+        # [(rótulo, endereço, id)] dos módulos liberados que o usuário pode abrir
+        "modulos_menu": [(r, u, i) for r, u, i, perms in mods["menu"]
+                         if not perms or any(_perm.pode(usuario, p) for p in perms)],
         "licenca_aviso": _aviso_licenca(mods) if usuario and usuario.role == "gestor" else "",
         "platforms": PLATFORMS,
         "year": datetime.now().year,
@@ -143,6 +147,7 @@ def tctx(request: Request, **extra) -> dict:
 
 
 mes_registrar_paginas(app, templates, tctx)
+gestao_registrar_paginas(app, templates, tctx)
 
 
 # ============================================================

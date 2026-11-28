@@ -69,6 +69,20 @@ def _linhas(rows) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+TIPOS_MP = {"resina": "Resina", "masterbatch": "Masterbatch / pigmento", "aditivo": "Aditivo",
+            "embalagem": "Embalagem", "componente": "Componente / inserto", "outro": "Outro"}
+
+
+def _parceiro(c: sqlite3.Connection, tabela: str, texto) -> int | None:
+    """Id do cliente/fornecedor pelo código ou nome (cadastros mestres)."""
+    s = str(texto or "").strip()
+    if not s:
+        return None
+    row = c.execute(f"SELECT id FROM {tabela} WHERE codigo = ? COLLATE NOCASE OR nome = ? COLLATE NOCASE "
+                    f"ORDER BY (codigo = ? COLLATE NOCASE) DESC LIMIT 1", (s, s, s)).fetchone()
+    return row["id"] if row else None
+
+
 # ------------------------------------------------------------------- máquinas
 def listar_maquinas(so_ativas: bool = False) -> list[dict]:
     sql = "SELECT * FROM maquinas"
@@ -198,6 +212,9 @@ def obter_produto_por_codigo(codigo: str) -> dict | None:
 
 
 def _salvar_produto_base(dados: dict, produto_id: int | None = None, origem: str = "manual") -> int:
+    if produto_id is not None:       # campo que não veio continua como estava (tela/ERP parciais)
+        atual = obter_produto(produto_id) or {}
+        dados = {**{k: atual.get(k) for k in ("unidade", "peso_g", "cliente", "ativo")}, **dados}
     codigo = _texto(dados.get("codigo"), "Código", 1, 40)
     descricao = _texto(dados.get("descricao"), "Descrição", 2)
     unidade = _opcional(dados.get("unidade") or "PC", 6).upper() or "PC"
@@ -231,10 +248,16 @@ def salvar_produto(dados: dict, produto_id: int | None = None, origem: str = "ma
     de padrão para as OPs desse produto (base da Performance no OEE)."""
     ciclo = _decimal(dados.get("ciclo_padrao_s"), "Ciclo padrão (s)", 0.1)
     cav = _inteiro(dados.get("cavidades"), "Cavidades", 1, 128, obrigatorio=False)
+    minimo = _decimal(dados.get("estoque_minimo"), "Estoque mínimo", 0)
     pid = _salvar_produto_base(dados, produto_id, origem)
-    if "ciclo_padrao_s" in dados or "cavidades" in dados:
-        with get_conn() as c:
+    with get_conn() as c:
+        if "ciclo_padrao_s" in dados or "cavidades" in dados:
             c.execute("UPDATE produtos SET ciclo_padrao_s = ?, cavidades = ? WHERE id = ?", (ciclo, cav, pid))
+        if "cliente" in dados:      # liga ao cadastro de clientes quando o nome/código bate
+            c.execute("UPDATE produtos SET cliente_id = ? WHERE id = ?",
+                      (_parceiro(c, "clientes", dados.get("cliente")), pid))
+        if "estoque_minimo" in dados:
+            c.execute("UPDATE produtos SET estoque_minimo = ? WHERE id = ?", (minimo, pid))
     return pid
 
 
@@ -259,6 +282,9 @@ def excluir_produto(produto_id: int) -> None:
             raise ValueError(
                 f"Produto usado em {em_uso} ordem(ns) de produção — desative-o em vez de excluir."
             )
+        if c.execute("SELECT 1 FROM estoque_movimentos WHERE item_tipo = 'produto' AND item_id = ? LIMIT 1",
+                     (produto_id,)).fetchone():
+            raise ValueError("Produto com movimentos de estoque — desative-o em vez de excluir.")
         c.execute("DELETE FROM produtos WHERE id = ?", (produto_id,))
 
 
@@ -382,11 +408,12 @@ def excluir_molde(molde_id: int) -> None:
 
 # ------------------------------------------------------------ matérias-primas
 def listar_mps(so_ativas: bool = False) -> list[dict]:
-    sql = "SELECT * FROM materias_primas"
+    sql = ("SELECT m.*, f.nome AS fornecedor_nome FROM materias_primas m "
+           "LEFT JOIN fornecedores f ON f.id = m.fornecedor_id")
     if so_ativas:
-        sql += " WHERE ativo = 1"
+        sql += " WHERE m.ativo = 1"
     with get_conn() as c:
-        return _linhas(c.execute(sql + " ORDER BY codigo COLLATE NOCASE"))
+        return _linhas(c.execute(sql + " ORDER BY m.codigo COLLATE NOCASE"))
 
 
 def salvar_mp(dados: dict, mp_id: int | None = None) -> int:
@@ -394,19 +421,34 @@ def salvar_mp(dados: dict, mp_id: int | None = None) -> int:
     descricao = _texto(dados.get("descricao"), "Descrição", 2)
     unidade = _opcional(dados.get("unidade") or "KG", 6).upper() or "KG"
     ativo = _bool(dados.get("ativo", 1))
+    tipo = str(dados.get("tipo") or "resina").strip().lower()
+    if tipo not in TIPOS_MP:
+        raise ValueError("Tipo de matéria-prima inválido.")
+    minimo = _decimal(dados.get("estoque_minimo"), "Estoque mínimo", 0)
     try:
         with get_conn() as c:
             if mp_id is None:
-                return c.execute(
+                mp_id = c.execute(
                     "INSERT INTO materias_primas (codigo, descricao, unidade, ativo, criado_ms) "
                     "VALUES (?, ?, ?, ?, ?)", (codigo, descricao, unidade, ativo, agora_ms()),
                 ).lastrowid
-            cur = c.execute(
-                "UPDATE materias_primas SET codigo = ?, descricao = ?, unidade = ?, ativo = ? WHERE id = ?",
-                (codigo, descricao, unidade, ativo, mp_id),
-            )
-            if cur.rowcount == 0:
-                raise ValueError("Matéria-prima não encontrada.")
+            else:
+                cur = c.execute(
+                    "UPDATE materias_primas SET codigo = ?, descricao = ?, unidade = ?, ativo = ? WHERE id = ?",
+                    (codigo, descricao, unidade, ativo, mp_id),
+                )
+                if cur.rowcount == 0:
+                    raise ValueError("Matéria-prima não encontrada.")
+            # campos dos módulos de gestão: só mudam quando a tela/ERP os envia
+            if "tipo" in dados:
+                c.execute("UPDATE materias_primas SET tipo = ? WHERE id = ?", (tipo, mp_id))
+            if "fornecedor" in dados:
+                forn = _parceiro(c, "fornecedores", dados.get("fornecedor"))
+                if str(dados.get("fornecedor") or "").strip() and not forn:
+                    raise ValueError(f"Fornecedor '{dados['fornecedor']}' não cadastrado.")
+                c.execute("UPDATE materias_primas SET fornecedor_id = ? WHERE id = ?", (forn, mp_id))
+            if "estoque_minimo" in dados:
+                c.execute("UPDATE materias_primas SET estoque_minimo = ? WHERE id = ?", (minimo, mp_id))
             return mp_id
     except sqlite3.IntegrityError:
         raise ValueError(f"Já existe uma matéria-prima com o código '{codigo}'.")
@@ -416,6 +458,11 @@ def excluir_mp(mp_id: int) -> None:
     with get_conn() as c:
         if c.execute("SELECT 1 FROM lotes_mp WHERE mp_id = ? LIMIT 1", (mp_id,)).fetchone():
             raise ValueError("Matéria-prima com lotes cadastrados — desative-a em vez de excluir.")
+        if c.execute("SELECT 1 FROM ficha_itens WHERE mp_id = ? LIMIT 1", (mp_id,)).fetchone():
+            raise ValueError("Matéria-prima usada em ficha técnica — tire-a da ficha ou desative-a.")
+        if c.execute("SELECT 1 FROM estoque_movimentos WHERE item_tipo = 'mp' AND item_id = ? LIMIT 1",
+                     (mp_id,)).fetchone():
+            raise ValueError("Matéria-prima com movimentos de estoque — desative-a em vez de excluir.")
         c.execute("DELETE FROM materias_primas WHERE id = ?", (mp_id,))
 
 
@@ -457,16 +504,17 @@ def salvar_lote_mp(dados: dict, lote_mp_id: int | None = None) -> int:
     recebido_ms = tempo.parse_local(recebido) if recebido else None
     try:
         with get_conn() as c:
+            forn = _parceiro(c, "fornecedores", fornecedor)
             if lote_mp_id is None:
                 return c.execute(
-                    "INSERT INTO lotes_mp (mp_id, codigo, fornecedor, quantidade, recebido_ms, "
-                    "observacao, criado_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (mp_id, codigo, fornecedor, quantidade, recebido_ms, observacao, agora_ms()),
+                    "INSERT INTO lotes_mp (mp_id, codigo, fornecedor, fornecedor_id, quantidade, recebido_ms, "
+                    "observacao, criado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (mp_id, codigo, fornecedor, forn, quantidade, recebido_ms, observacao, agora_ms()),
                 ).lastrowid
             cur = c.execute(
-                "UPDATE lotes_mp SET mp_id = ?, codigo = ?, fornecedor = ?, quantidade = ?, "
+                "UPDATE lotes_mp SET mp_id = ?, codigo = ?, fornecedor = ?, fornecedor_id = ?, quantidade = ?, "
                 "recebido_ms = ?, observacao = ? WHERE id = ?",
-                (mp_id, codigo, fornecedor, quantidade, recebido_ms, observacao, lote_mp_id),
+                (mp_id, codigo, fornecedor, forn, quantidade, recebido_ms, observacao, lote_mp_id),
             )
             if cur.rowcount == 0:
                 raise ValueError("Lote de matéria-prima não encontrado.")
@@ -481,6 +529,8 @@ def excluir_lote_mp(lote_mp_id: int) -> None:
     with get_conn() as c:
         if c.execute("SELECT 1 FROM consumo_mp WHERE lote_mp_id = ? LIMIT 1", (lote_mp_id,)).fetchone():
             raise ValueError("Lote já abastecido em produção — ele faz parte da rastreabilidade.")
+        if c.execute("SELECT 1 FROM estoque_movimentos WHERE lote_mp_id = ? LIMIT 1", (lote_mp_id,)).fetchone():
+            raise ValueError("Lote com movimentos de estoque — estorne os lançamentos antes de excluir.")
         c.execute("DELETE FROM lotes_mp WHERE id = ?", (lote_mp_id,))
 
 

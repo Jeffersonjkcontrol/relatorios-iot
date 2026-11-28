@@ -49,7 +49,9 @@ python_runtime\python.exe tools\licenca\gerar_licenca.py emitir --instalacao JK-
 python_runtime\python.exe tools\licenca\gerar_licenca.py ver licenca_JK-ABCD-EFGH-JKLM.lic
 ```
 
-- Modo integrado ao ERP do cliente: `--modulos estoque:integrado` (quando o módulo existir).
+- Modo integrado ao ERP do cliente: `--modulos cadastros_mestres:integrado,ficha_tecnica:integrado,estoque:integrado`
+  (a tela avisa que o ERP é o dono dos dados; a API recebe cadastros e devolve os movimentos).
+- Gestão fabril completa: `--modulos cadastros_mestres,ficha_tecnica,estoque`.
 - Módulo "em breve" pode ir na licença: liga sozinho quando sair numa atualização.
 - Dependências são conferidas na emissão (ex.: `estoque` exige `ficha_tecnica`).
 

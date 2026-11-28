@@ -9,7 +9,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
-from app.mes import integracao, ordens, producao, rastreabilidade, tempo
+from app.mes import cadastros, estoque, ficha, integracao, ordens, parceiros, producao, rastreabilidade, tempo
+from app.modulos import registro as modulos
 from app.mes.coletor import coletor
 from app.mes.db import agora_ms
 
@@ -131,3 +132,100 @@ def enviar_funcionarios(corpo: list = Body(...), info: dict = Depends(chave_escr
             erros.append(f"{item}: {e}"[:160])
     integracao.registrar("entrada", "api", "funcionarios", f"{ok} ok, {len(erros)} erro(s)", not erros, info["nome"])
     return {"recebidos": len(corpo), "gravados": ok, "erros": erros[:30]}
+
+
+# ------------------------------------------------------------ gestão fabril
+def _lote_de_itens(corpo, fn, rotulo: str, info: dict) -> dict:
+    """Aplica `fn` a cada item (um objeto ou lista) e devolve o resultado item a item."""
+    itens = corpo if isinstance(corpo, list) else [corpo]
+    resultado, erros = [], 0
+    for item in itens:
+        try:
+            if not isinstance(item, dict):
+                raise ValueError("Cada item deve ser um objeto JSON.")
+            resultado.append({"ok": True, **(fn(item) or {})})
+        except ValueError as e:
+            erros += 1
+            resultado.append({"ok": False, "erro": str(e), "item": item if isinstance(item, dict) else None})
+    integracao.registrar("entrada", "api", rotulo, f"{len(itens) - erros} ok, {erros} erro(s)", erros == 0, info["nome"])
+    if erros and len(itens) == 1:
+        raise HTTPException(status_code=400, detail=resultado[0]["erro"])
+    return {"recebidos": len(itens), "erros": erros, "itens": resultado}
+
+
+def _exigir(modulo: str, escrita: bool = False) -> None:
+    modulos.exigir(modulo, escrita)()          # 403 se o módulo não está liberado
+
+
+@router.get("/clientes", summary="Clientes (módulo Cadastros mestres)")
+def listar_clientes(busca: str = "", info: dict = Depends(chave)):
+    _exigir("cadastros_mestres")
+    return parceiros.listar("clientes", busca)
+
+
+@router.post("/clientes", summary="Cria ou atualiza clientes pelo código")
+def enviar_clientes(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Um objeto ou lista. Campos: codigo*, nome*, documento (CNPJ/CPF), contato,
+    telefone, email, cidade, uf, observacao, ativo."""
+    _exigir("cadastros_mestres", True)
+    return _lote_de_itens(corpo, lambda i: {"id": parceiros.salvar("clientes", {**i, "id": None}, "erp")},
+                          "clientes", info)
+
+
+@router.get("/fornecedores", summary="Fornecedores (módulo Cadastros mestres)")
+def listar_fornecedores(busca: str = "", info: dict = Depends(chave)):
+    _exigir("cadastros_mestres")
+    return parceiros.listar("fornecedores", busca)
+
+
+@router.post("/fornecedores", summary="Cria ou atualiza fornecedores pelo código")
+def enviar_fornecedores(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    _exigir("cadastros_mestres", True)
+    return _lote_de_itens(corpo, lambda i: {"id": parceiros.salvar("fornecedores", {**i, "id": None}, "erp")},
+                          "fornecedores", info)
+
+
+@router.post("/fichas", summary="Grava a ficha técnica de produtos (substitui os itens)")
+def enviar_fichas(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Um objeto ou lista: produto_codigo*, molde_codigo, maquina, peso_galho_g, observacao,
+    itens: [{mp_codigo*, quantidade* (por peça, na unidade da MP), perda_pct}]."""
+    _exigir("ficha_tecnica", True)
+
+    def gravar(item: dict) -> dict:
+        p = cadastros.obter_produto_por_codigo(str(item.get("produto_codigo") or ""))
+        if not p:
+            raise ValueError(f"Produto '{item.get('produto_codigo')}' não cadastrado.")
+        return {"produto_codigo": p["codigo"], "revisao": ficha.salvar(p["id"], item, "api:" + info["nome"])}
+    return _lote_de_itens(corpo, gravar, "fichas", info)
+
+
+@router.get("/estoque/saldos", summary="Saldo de matérias-primas e acabados (módulo Estoque)")
+def saldos_estoque(tipo: str = "", info: dict = Depends(chave)):
+    _exigir("estoque")
+    return estoque.saldos(tipo)
+
+
+@router.get("/estoque/movimentos", summary="Movimentos de estoque no período")
+def movimentos_estoque(desde: str = "", ate: str = "", tipo: str = "", info: dict = Depends(chave)):
+    """Inclui a baixa automática pela produção (consumo_op, producao_op) — é o que o
+    ERP importa no modo integrado."""
+    _exigir("estoque")
+    ini, fim = _janela(desde, ate)
+    return estoque.movimentos(tipo=tipo, ini_ms=ini, fim_ms=fim, limite=5000)
+
+
+@router.post("/estoque/movimentos", summary="Lança entrada, saída ou ajuste")
+def enviar_movimentos(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Um objeto ou lista: tipo* (entrada|saida|ajuste), item_tipo* (mp|produto), codigo*,
+    quantidade*, lote_codigo, fornecedor, documento, observacao."""
+    _exigir("estoque", True)
+    return _lote_de_itens(corpo, lambda i: {"id": estoque.movimentar(i, "api:" + info["nome"], "api")},
+                          "estoque", info)
+
+
+@router.post("/estoque/inventario", summary="Informa o saldo contado (o MES lança o ajuste)")
+def enviar_inventario(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Um objeto ou lista: item_tipo* (mp|produto), codigo*, contado*, lote_codigo."""
+    _exigir("estoque", True)
+    return _lote_de_itens(corpo, lambda i: estoque.inventariar(i, "api:" + info["nome"], "api"),
+                          "inventario", info)

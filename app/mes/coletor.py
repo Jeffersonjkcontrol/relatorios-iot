@@ -85,6 +85,7 @@ class Coletor:
             intervalo = max(15, config.get_int("intervalo_s", 60))
             try:
                 await self.passada()
+                await self._estoque()
                 await self._faxina()
             except asyncio.CancelledError:
                 raise
@@ -95,6 +96,16 @@ class Coletor:
                 await asyncio.wait_for(self._acordar.wait(), timeout=intervalo)
             except asyncio.TimeoutError:
                 pass
+
+    async def _estoque(self) -> None:
+        """Baixa automática do estoque pela produção (módulo Estoque)."""
+        from app.modulos import registro
+        if not registro.liberado("estoque", escrita=True):
+            return
+        from app.mes import estoque
+        n = await asyncio.to_thread(estoque.sincronizar)
+        if n:
+            log.info("Estoque: %d movimento(s) lançado(s) pela produção", n)
 
     async def _faxina(self) -> None:
         """Tarefas de hora em hora: concluir OPs que não voltaram à máquina."""

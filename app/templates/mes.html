@@ -36,6 +36,7 @@
 <section class="aba" id="aba-geral">
   <div class="card warnings" id="alerta-preventiva" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-inspecao" hidden style="margin-top:0;"></div>
+  <div class="card warnings" id="alerta-estoque" hidden style="margin-top:0;"></div>
   <div class="stats-grid" id="kpis"></div>
   <div class="card" style="padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
     <span class="hint">Mostrar:</span>
@@ -236,6 +237,7 @@
 const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 'false' }};
 const PODE = {{ pode | tojson }};
 const QUALIDADE = '{{ mod_qualidade }}';   // ativo | leitura | desligado
+const ESTOQUE_VISIVEL = {{ 'true' if (modulos.modulos|selectattr('id', 'equalto', 'estoque')|first).estado != 'desligado' and (pode.cadastros or pode.estoque or pode.op_planejar) else 'false' }};
 const { jget } = window.app;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -286,6 +288,16 @@ async function geral() {
   $('geral-status').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR');
   alertasPreventiva();
   alertasInspecao();
+  alertasEstoque();
+}
+async function alertasEstoque() {
+  if (!ESTOQUE_VISIVEL) return;
+  const lista = await jget('/api/mes/estoque/alertas').catch(() => []);
+  const el = $('alerta-estoque');
+  el.hidden = !lista.length;
+  const rot = {negativo: 'negativo', abaixo: 'abaixo do mínimo', falta: 'falta para as OPs abertas'};
+  if (lista.length) el.innerHTML = `<strong>Estoque:</strong> ${lista.slice(0, 6).map(s => `${esc(s.codigo)} (${rot[s.situacao]})`).join(', ')}${lista.length > 6 ? ` e mais ${lista.length - 6}` : ''}.
+    <a href="/gestao#estoque">Ver estoque</a>`;
 }
 async function alertasInspecao() {
   if (QUALIDADE === 'desligado') return;

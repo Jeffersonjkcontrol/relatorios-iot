@@ -105,6 +105,12 @@ def exigir(modulo_id: str, escrita: bool = False):
     return dependencia
 
 
+def modo(modulo_id: str) -> str:
+    """'proprio' (a fábrica é dona dos dados) ou 'integrado' (o ERP do cliente é)."""
+    from app.modulos.catalogo import PROPRIO
+    return licenca.estado().modulos.get(modulo_id) or PROPRIO
+
+
 def resumo() -> dict:
     """Tudo o que as telas precisam: menu, página de licença e configurações."""
     est = licenca.estado()
@@ -114,7 +120,7 @@ def resumo() -> dict:
         itens.append({"id": m.id, "nome": m.nome, "descricao": m.descricao, "grupo": m.grupo,
                       "disponivel": m.disponivel, "estado": s.estado, "motivo": s.motivo, "ate": s.ate,
                       "oculto": oculto(m.id), "visivel": s.estado != "desligado" and not oculto(m.id),
-                      "menu": m.menu, "modo": est.modulos.get(m.id),
+                      "menu": m.menu, "perms": m.perms, "modo": est.modulos.get(m.id),
                       "depende": [POR_ID[d].nome for d in m.depende]})
     return {"licenca": est, "modulos": itens, "grupos": GRUPOS,
-            "menu": [(rot, url, i["id"]) for i in itens if i["visivel"] for rot, url in i["menu"]]}
+            "menu": [(rot, url, i["id"], i["perms"]) for i in itens if i["visivel"] for rot, url in i["menu"]]}

@@ -211,7 +211,42 @@ omitido para o número ficar legível de longe.
   amostra de X peças), ação **inspeção** na OP, selo "inspeção atrasada" e alerta
   na visão geral. Reprovar exige descrever o problema. Webhook `inspecao.registrada`.
 
-## 6d. Gravar cartões RFID
+## 6d. Gestão fabril (módulos Cadastros mestres, Ficha técnica e Estoque)
+
+Para a fábrica que não tem ERP. Menu **Gestão** (aparece com a licença). Só o
+setor fabril: faturamento, financeiro, fiscal e RH ficam fora.
+
+- **Clientes e fornecedores** (Cadastros mestres): CNPJ/CPF conferido pelos
+  dígitos. O cliente liga ao produto (Configurações → Produtos, campo Cliente);
+  o fornecedor, à matéria-prima e ao lote recebido. Cadastro em uso não se
+  exclui — desativa.
+- **Ficha técnica**: materiais por **peça produzida** (a refugada também gastou
+  material), na unidade da matéria-prima, com perda %. Para resina, o botão
+  "pelo peso" calcula `(peso da peça + galho ÷ cavidades) ÷ 1000` kg. Roteiro:
+  molde e máquina preferida — a OP nova sem molde/máquina já vem com eles.
+  Cada gravação sobe a revisão.
+- **Estoque**: livro de movimentos; o saldo é a soma (nada se apaga — erro se
+  desfaz com *estornar*).
+  - Receber lote em Configurações → Matérias-primas (ou na Entrada) = entrada no estoque.
+  - **Baixa automática** a cada coleta: a OP dá entrada nas peças boas e baixa a
+    matéria-prima (produzidas × ficha × (1 + perda)) no lote que estava abastecido
+    na máquina; sem lote abastecido, baixa sem lote. É reconciliação: lança só a
+    diferença, então refugo apontado depois corrige sozinho.
+  - A OP congela a ficha quando começa a produzir: mudar a ficha não muda o
+    consumo de OP em andamento.
+  - **Empenhado**: o que as OPs abertas ainda vão consumir; **disponível** =
+    saldo − empenhado. Alerta na visão geral: saldo negativo, abaixo do mínimo ou
+    falta para as OPs.
+  - Saldo negativo é permitido (a nota pode chegar depois), mas aparece em vermelho.
+  - **Ao ligar o módulo, faça um inventário** (Inventário → quantidade contada):
+    OPs em andamento recebem a baixa de toda a produção já feita.
+- Permissões: *Cadastros* edita clientes, fornecedores e fichas; *Estoque*
+  lança entrada, saída, inventário e estorno (supervisor tem por padrão).
+- Modo **integrado**: o ERP manda clientes, fornecedores, fichas e inventário pela
+  API e importa os movimentos (inclusive a baixa da produção) em
+  `GET /api/v1/estoque/movimentos`.
+
+## 6e. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
 **ACR122U** plugado num PC da mesma rede do app.
@@ -288,6 +323,15 @@ Documentação interativa em `/docs` (com login).
 | GET | `/api/v1/paradas?desde=&ate=` | paradas com motivo |
 | GET | `/api/v1/lotes/{codigo}` | genealogia do lote |
 | POST | `/api/v1/funcionarios` | sincroniza `[{codigo, nome}]` |
+| GET/POST | `/api/v1/clientes`, `/api/v1/fornecedores` | lista / cria-atualiza pelo `codigo` (Cadastros mestres) |
+| POST | `/api/v1/fichas` | `{produto_codigo, molde_codigo, maquina, peso_galho_g, itens:[{mp_codigo, quantidade, perda_pct}]}` |
+| GET | `/api/v1/estoque/saldos?tipo=mp\|produto` | saldos, empenho e situação |
+| GET | `/api/v1/estoque/movimentos?desde=&ate=&tipo=` | movimentos (inclui `consumo_op` e `producao_op`) |
+| POST | `/api/v1/estoque/movimentos` | `{tipo: entrada\|saida\|ajuste, item_tipo: mp\|produto, codigo, quantidade, lote_codigo, documento}` |
+| POST | `/api/v1/estoque/inventario` | `{item_tipo, codigo, contado, lote_codigo}` — o MES lança o ajuste |
+
+As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas aceitam
+um objeto ou uma lista e devolvem o resultado item a item.
 
 ```bash
 curl -X POST http://relatorios.local/api/v1/ordens -H "X-API-Key: mes_..." \
@@ -301,8 +345,8 @@ Datas: `AAAA-MM-DD` ou `AAAA-MM-DDTHH:MM` (horário da fábrica).
 
 O MES faz `POST` no endereço cadastrado quando ocorre um evento: `ordem.criada`,
 `ordem.liberada`, `ordem.iniciada`, `ordem.pausada`, `ordem.concluida`,
-`ordem.cancelada`, `ordem.meta_atingida`, `refugo.apontado`, `parada.iniciada`,
-`parada.encerrada`.
+`ordem.cancelada`, `ordem.meta_atingida`, `refugo.apontado`, `inspecao.registrada`,
+`estoque.movimentado`, `parada.iniciada`, `parada.encerrada`.
 
 - Corpo: `{"evento": "...", "ts_ms": ..., "dados": {...}}`.
 - Cabeçalhos: `X-MES-Evento` e `X-MES-Assinatura: sha256=<HMAC-SHA256 do corpo com o segredo>`.
@@ -326,8 +370,15 @@ app/mes/
   producao.py          estado das máquinas, produção, paradas, OEE
   rastreabilidade.py   genealogia e etiqueta
   apontamentos.py      refugo, matéria-prima, motivo manual
+  previsao.py          previsão de término da OP, situação da preventiva
+  qualidade.py         plano de inspeção e inspeções (módulo Qualidade)
+  retencao.py          expurgo dos ciclos brutos antigos
+  parceiros.py         clientes e fornecedores (Cadastros mestres)
+  ficha.py             ficha técnica e roteiro
+  estoque.py           livro de movimentos, baixa pela produção, empenho
   integracao.py        chaves, CSV, webhooks
   api.py               /api/v1 (ERP)      rotas.py   /api/mes/* (telas)
+  rotas_gestao.py      /gestao e /api/mes/{clientes,fornecedores,fichas,estoque}
 app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
 ```
 

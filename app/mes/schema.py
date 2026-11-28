@@ -438,4 +438,98 @@ ALTER TABLE lotes ADD COLUMN ciclo_max_ms INTEGER;
 ALTER TABLE lotes ADD COLUMN ciclo_quad_ms REAL;      -- média dos quadrados (ms²), para o desvio
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6]
+# Fase 2 — gestão fabril: cadastros mestres, ficha técnica e estoque
+V7 = """
+CREATE TABLE clientes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nome TEXT NOT NULL,
+    documento TEXT NOT NULL DEFAULT '',     -- CNPJ/CPF, só dígitos
+    contato TEXT NOT NULL DEFAULT '',
+    telefone TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    cidade TEXT NOT NULL DEFAULT '',
+    uf TEXT NOT NULL DEFAULT '',
+    observacao TEXT NOT NULL DEFAULT '',
+    ativo INTEGER NOT NULL DEFAULT 1,
+    origem TEXT NOT NULL DEFAULT 'manual',  -- manual | erp
+    criado_ms INTEGER NOT NULL,
+    atualizado_ms INTEGER NOT NULL
+);
+CREATE TABLE fornecedores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nome TEXT NOT NULL,
+    documento TEXT NOT NULL DEFAULT '',
+    contato TEXT NOT NULL DEFAULT '',
+    telefone TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    cidade TEXT NOT NULL DEFAULT '',
+    uf TEXT NOT NULL DEFAULT '',
+    observacao TEXT NOT NULL DEFAULT '',
+    ativo INTEGER NOT NULL DEFAULT 1,
+    origem TEXT NOT NULL DEFAULT 'manual',
+    criado_ms INTEGER NOT NULL,
+    atualizado_ms INTEGER NOT NULL
+);
+ALTER TABLE produtos ADD COLUMN cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL;
+ALTER TABLE produtos ADD COLUMN estoque_minimo REAL;
+ALTER TABLE materias_primas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'resina';
+ALTER TABLE materias_primas ADD COLUMN fornecedor_id INTEGER REFERENCES fornecedores(id) ON DELETE SET NULL;
+ALTER TABLE materias_primas ADD COLUMN estoque_minimo REAL;
+ALTER TABLE lotes_mp ADD COLUMN fornecedor_id INTEGER REFERENCES fornecedores(id) ON DELETE SET NULL;
+
+-- Ficha técnica: roteiro (molde, máquina preferida) + lista de materiais por peça
+CREATE TABLE fichas (
+    produto_id INTEGER PRIMARY KEY REFERENCES produtos(id) ON DELETE CASCADE,
+    molde_id INTEGER REFERENCES moldes(id) ON DELETE SET NULL,
+    maquina_id INTEGER REFERENCES maquinas(id) ON DELETE SET NULL,
+    peso_galho_g REAL,                     -- canal/galho por injeção (entra no consumo de resina)
+    observacao TEXT NOT NULL DEFAULT '',
+    revisao INTEGER NOT NULL DEFAULT 1,
+    atualizado_ms INTEGER NOT NULL,
+    atualizado_por TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE ficha_itens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    produto_id INTEGER NOT NULL REFERENCES fichas(produto_id) ON DELETE CASCADE,
+    mp_id INTEGER NOT NULL REFERENCES materias_primas(id),
+    quantidade REAL NOT NULL CHECK (quantidade > 0),   -- por peça produzida, na unidade da MP
+    perda_pct REAL NOT NULL DEFAULT 0,                 -- perda de processo (purga, setup)
+    observacao TEXT NOT NULL DEFAULT '',
+    UNIQUE (produto_id, mp_id)
+);
+-- Materiais da OP: cópia da ficha quando a OP começa a produzir. Mudar a ficha
+-- depois não muda o consumo de uma OP que já estava rodando.
+CREATE TABLE ordem_materiais (
+    ordem_id INTEGER NOT NULL REFERENCES ordens(id) ON DELETE CASCADE,
+    mp_id INTEGER NOT NULL REFERENCES materias_primas(id),
+    quantidade REAL NOT NULL,
+    perda_pct REAL NOT NULL DEFAULT 0,
+    revisao INTEGER,
+    PRIMARY KEY (ordem_id, mp_id)
+);
+
+-- Estoque: livro de movimentos. Saldo = soma dos movimentos (nunca um número solto).
+CREATE TABLE estoque_movimentos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts_ms INTEGER NOT NULL,
+    item_tipo TEXT NOT NULL CHECK (item_tipo IN ('mp', 'produto')),
+    item_id INTEGER NOT NULL,
+    lote_mp_id INTEGER REFERENCES lotes_mp(id),
+    quantidade REAL NOT NULL,              -- positivo entra, negativo sai
+    tipo TEXT NOT NULL CHECK (tipo IN ('entrada', 'saida', 'ajuste', 'consumo_op', 'producao_op', 'estorno')),
+    ordem_id INTEGER REFERENCES ordens(id) ON DELETE SET NULL,
+    documento TEXT NOT NULL DEFAULT '',    -- NF, pedido, OP
+    observacao TEXT NOT NULL DEFAULT '',
+    usuario TEXT NOT NULL DEFAULT '',
+    origem TEXT NOT NULL DEFAULT 'manual', -- manual | auto (baixa pela produção) | api
+    estornado_por INTEGER                  -- id do estorno, quando houver
+);
+CREATE INDEX ix_estmov_item ON estoque_movimentos (item_tipo, item_id, ts_ms);
+CREATE INDEX ix_estmov_ordem ON estoque_movimentos (ordem_id);
+CREATE INDEX ix_estmov_lote ON estoque_movimentos (lote_mp_id);
+CREATE INDEX ix_estmov_ts ON estoque_movimentos (ts_ms);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7]

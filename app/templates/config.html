@@ -3,6 +3,7 @@
 
 {% block content %}
 {% set mod_qualidade = (modulos.modulos|selectattr('id', 'equalto', 'qualidade')|first).estado %}
+{% set mod_cad = (modulos.modulos|selectattr('id', 'equalto', 'cadastros_mestres')|first).estado %}
 <div class="page-header">
   <h1>Configurações</h1>
   <p>Plataforma, legenda dos cartões e coleta do MES.</p>
@@ -186,16 +187,19 @@
   <div class="card">
     <h2 class="card-titulo">Produtos</h2>
     <p class="config-desc">O ciclo padrão e as cavidades valem para as OPs do produto — é a referência da Performance no OEE. Salvar com um código existente atualiza o produto.</p>
-    <form class="linha-form" id="form-prod" style="grid-template-columns: 140px 1fr 130px 110px auto;">
+    <form class="linha-form" id="form-prod" style="grid-template-columns: 130px 1fr 110px 90px 100px 180px auto;">
       <label>Código<input name="codigo" required></label>
       <label>Descrição<input name="descricao" required minlength="2"></label>
       <label>Ciclo padrão (s)<input name="ciclo_padrao_s" type="number" step="0.1" min="0.1"></label>
       <label>Cavidades<input name="cavidades" type="number" min="1" max="128"></label>
+      <label title="Peso da peça: base do consumo de resina na ficha técnica">Peso (g)<input name="peso_g" type="number" step="0.01" min="0"></label>
+      <label>Cliente<input name="cliente" maxlength="80" list="lista-clientes"{% if mod_cad != 'desligado' %} placeholder="do cadastro de clientes"{% endif %}></label>
       <button type="submit" class="btn-primary">Salvar</button>
     </form>
+    <datalist id="lista-clientes"></datalist>
     <p class="status" id="prod-msg" style="margin-top:var(--space-2);"></p>
     <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
-      <th>Código</th><th>Descrição</th><th class="num">Ciclo padrão</th><th class="num">Cavidades</th><th></th>
+      <th>Código</th><th>Descrição</th><th class="num">Ciclo padrão</th><th class="num">Cavidades</th><th class="num">Peso</th><th>Cliente</th><th></th>
     </tr></thead><tbody id="tab-prod"></tbody></table></div>
   </div>
   {% if mod_qualidade != 'desligado' %}
@@ -247,16 +251,21 @@
   <div class="card">
     <h2 class="card-titulo">Matérias-primas</h2>
     <p class="config-desc">Resinas, master e aditivos. Os lotes recebidos ficam ligados à produção quando o operador abastece a máquina — é o que monta a rastreabilidade (de qual lote de resina saiu cada lote de peças).</p>
-    <form class="linha-form" id="form-mp" style="grid-template-columns: 140px 1fr 100px auto;">
+    <form class="linha-form" id="form-mp" style="grid-template-columns: 130px 1fr 160px 90px{% if mod_cad != 'desligado' %} 180px{% endif %} auto;">
       <input type="hidden" name="id">
       <label>Código<input name="codigo" required maxlength="40"></label>
       <label>Descrição<input name="descricao" required minlength="2" placeholder="ex.: PP Homopolímero H503"></label>
-      <label>Unidade<input name="unidade" value="KG" maxlength="6"></label>
+      <label>Tipo<select name="tipo"><option value="resina">Resina</option><option value="masterbatch">Masterbatch / pigmento</option>
+        <option value="aditivo">Aditivo</option><option value="embalagem">Embalagem</option><option value="componente">Componente / inserto</option><option value="outro">Outro</option></select></label>
+      <label>Unidade<input name="unidade" value="KG" maxlength="6" list="lista-unidades"></label>
+      {% if mod_cad != 'desligado' %}<label>Fornecedor<input name="fornecedor" list="lista-forn" placeholder="do cadastro"></label>{% endif %}
       <button type="submit" class="btn-primary">Salvar</button>
     </form>
+    <datalist id="lista-unidades"><option value="KG"><option value="G"><option value="UN"><option value="PC"><option value="CX"><option value="L"><option value="M"><option value="MIL"></datalist>
+    <datalist id="lista-forn"></datalist>
     <p class="status" id="mp-msg" style="margin-top:var(--space-2);"></p>
     <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
-      <th>Código</th><th>Descrição</th><th>Unidade</th><th></th>
+      <th>Código</th><th>Descrição</th><th>Tipo</th><th>Unidade</th><th>Fornecedor</th><th></th>
     </tr></thead><tbody id="tab-mp"></tbody></table></div>
   </div>
   <div class="card">
@@ -264,7 +273,7 @@
     <form class="linha-form" id="form-lotemp" style="grid-template-columns: 1fr 160px 1fr 110px 150px auto;">
       <label>Matéria-prima<select name="mp_id" required></select></label>
       <label>Lote<input name="codigo" required maxlength="60" placeholder="nº do lote"></label>
-      <label>Fornecedor<input name="fornecedor" maxlength="80"></label>
+      <label>Fornecedor<input name="fornecedor" maxlength="80" list="lista-forn"></label>
       <label>Quantidade<input name="quantidade" type="number" step="0.01" min="0"></label>
       <label>Recebido em<input name="recebido_em" type="date"></label>
       <button type="submit" class="btn-primary">Registrar</button>
@@ -369,6 +378,13 @@
 <script>
   const { currentPlatform, setPlatform, jget } = window.app;
   const $ = id => document.getElementById(id);
+  const MOD_CAD = '{{ mod_cad }}';    // cadastros mestres: ativo | leitura | desligado
+  const TIPOS_MP = {resina: 'Resina', masterbatch: 'Masterbatch', aditivo: 'Aditivo', embalagem: 'Embalagem', componente: 'Componente', outro: 'Outro'};
+  async function parceirosParaLista(tabela, id) {
+    if (MOD_CAD === 'desligado' || !$(id)) return;
+    const lista = await jget('/api/mes/' + tabela).catch(() => []);
+    $(id).innerHTML = lista.filter(p => p.ativo).map(p => `<option value="${esc(p.nome)}">${esc(p.codigo)}</option>`).join('');
+  }
   const num = n => Number(n || 0).toLocaleString('pt-BR');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const $sel = $('platform-select'), $msg = $('save-msg');
@@ -648,14 +664,17 @@
   async function produtos() {
     listaProd = await jget('/api/mes/produtos');
     planos();
+    parceirosParaLista('clientes', 'lista-clientes');
     $('tab-prod').innerHTML = listaProd.map((p, i) => `<tr><td><code>${esc(p.codigo)}</code></td><td><strong>${esc(p.descricao)}</strong></td>
       <td class="num">${p.ciclo_padrao_s == null ? '—' : br(p.ciclo_padrao_s) + ' s'}</td><td class="num">${br(p.cavidades)}</td>
+      <td class="num">${p.peso_g == null ? '—' : br(p.peso_g) + ' g'}</td><td>${esc(p.cliente)}</td>
       <td style="text-align:right; white-space:nowrap;"><button class="btn-link" data-ed-prod="${i}">editar</button>
         <button class="btn-link" data-ex-prod="${p.id}" data-nome="${esc(p.descricao)}">excluir</button></td></tr>`).join('')
-      || '<tr><td colspan="5" class="hint" style="padding:var(--space-5); text-align:center;">Nenhum produto cadastrado.</td></tr>';
+      || '<tr><td colspan="7" class="hint" style="padding:var(--space-5); text-align:center;">Nenhum produto cadastrado.</td></tr>';
     document.querySelectorAll('[data-ed-prod]').forEach(b => b.onclick = () => {
       const p = listaProd[b.dataset.edProd], f = $('form-prod');
       f.codigo.value = p.codigo; f.descricao.value = p.descricao; f.ciclo_padrao_s.value = p.ciclo_padrao_s ?? ''; f.cavidades.value = p.cavidades ?? '';
+      f.peso_g.value = p.peso_g ?? ''; f.cliente.value = p.cliente || '';
       f.ciclo_padrao_s.focus();
     });
     document.querySelectorAll('[data-ex-prod]').forEach(b => b.onclick = async () => {
@@ -752,11 +771,12 @@
   async function mps() {
     const [lista, lotes] = await Promise.all([jget('/api/mes/mps'), jget('/api/mes/lotes-mp')]);
     listaMp = lista;
+    parceirosParaLista('fornecedores', 'lista-forn');
     $('tab-mp').innerHTML = lista.map((m, i) => `<tr style="${m.ativo ? '' : 'opacity:.5'}"><td><code>${esc(m.codigo)}</code></td>
-      <td><strong>${esc(m.descricao)}</strong></td><td>${esc(m.unidade)}</td>
+      <td><strong>${esc(m.descricao)}</strong></td><td>${esc(TIPOS_MP[m.tipo] || m.tipo)}</td><td>${esc(m.unidade)}</td><td>${esc(m.fornecedor_nome || '')}</td>
       <td style="text-align:right; white-space:nowrap;"><button class="btn-link" data-ed-mp="${i}">editar</button>
         <button class="btn-link" data-ex-mp="${m.id}" data-nome="${esc(m.descricao)}">excluir</button></td></tr>`).join('')
-      || '<tr><td colspan="4" class="hint" style="padding:var(--space-5); text-align:center;">Nenhuma matéria-prima cadastrada.</td></tr>';
+      || '<tr><td colspan="6" class="hint" style="padding:var(--space-5); text-align:center;">Nenhuma matéria-prima cadastrada.</td></tr>';
     $('form-lotemp').mp_id.innerHTML = lista.filter(m => m.ativo).map(m => `<option value="${m.id}">${esc(m.codigo)} — ${esc(m.descricao)}</option>`).join('');
     $('tab-lotemp').innerHTML = lotes.map(l => `<tr><td><code>${esc(l.codigo)}</code></td><td>${esc(l.mp_codigo)} — ${esc(l.mp_descricao)}</td>
       <td>${esc(l.fornecedor)}</td><td class="num">${l.quantidade == null ? '—' : br(l.quantidade) + ' ' + esc(l.mp_unidade)}</td>
@@ -766,6 +786,7 @@
     document.querySelectorAll('[data-ed-mp]').forEach(b => b.onclick = () => {
       const m = listaMp[b.dataset.edMp], f = $('form-mp');
       f.elements.id.value = m.id; f.codigo.value = m.codigo; f.descricao.value = m.descricao; f.unidade.value = m.unidade;
+      f.tipo.value = m.tipo || 'resina'; if (f.fornecedor) f.fornecedor.value = m.fornecedor_nome || '';
     });
     document.querySelectorAll('[data-ex-mp]').forEach(b => b.onclick = async () => {
       if (!confirm(`Excluir "${b.dataset.nome}"?`)) return;

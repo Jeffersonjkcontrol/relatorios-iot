@@ -1,0 +1,508 @@
+{% extends "base.html" %}
+{% block title %}Gestão fabril{% endblock %}
+
+{% block content %}
+{% set m_cad, m_ficha, m_est = mods.cadastros_mestres, mods.ficha_tecnica, mods.estoque %}
+<style>
+  .check-inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+  .check-inline input { width: auto; margin: 0; }
+</style>
+<div class="page-header">
+  <h1>Gestão fabril</h1>
+  <p>Clientes, fornecedores, ficha técnica e estoque do chão de fábrica. Faturamento, financeiro e fiscal ficam no emissor de nota da empresa.</p>
+</div>
+
+{% if 'leitura' in mods.values() %}
+<div class="card warnings">Licença vencida: as telas abrem para consulta, mas nada pode ser alterado. Nenhum dado foi apagado. <a href="/admin/licenca">Ver licença</a></div>
+{% endif %}
+{% if 'integrado' in modo.values() %}
+<div class="card warnings">Modo integrado: o ERP da empresa é o dono destes cadastros e envia as alterações pela API. O que for mudado aqui pode ser sobrescrito na próxima sincronização.</div>
+{% endif %}
+
+<div class="tabs" role="tablist">
+  <button class="tab" data-aba="clientes">Clientes</button>
+  <button class="tab" data-aba="fornecedores">Fornecedores</button>
+  {% if m_ficha != 'desligado' %}<button class="tab" data-aba="fichas">Fichas técnicas</button>{% endif %}
+  {% if m_est != 'desligado' %}<button class="tab" data-aba="estoque">Estoque <b id="n-alertas"></b></button>
+  <button class="tab" data-aba="movimentos">Movimentações</button>{% endif %}
+</div>
+
+<!-- ============================================ clientes e fornecedores -->
+{% for tabela, rotulo in (('clientes', 'cliente'), ('fornecedores', 'fornecedor')) %}
+<section class="aba hidden" id="aba-{{ tabela }}">
+  <div class="card">
+    <h2 class="card-titulo">{{ tabela|capitalize }}</h2>
+    <p class="config-desc">{% if tabela == 'clientes' %}O cliente fica ligado ao produto (Configurações → Produtos, campo Cliente). Pedidos de venda chegam na próxima fase.{% else %}O fornecedor fica ligado à matéria-prima e aos lotes recebidos.{% endif %}</p>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
+      <input type="text" id="busca-{{ tabela }}" placeholder="Buscar por nome, código, CNPJ ou cidade" style="max-width:320px;">
+      <button class="btn-primary pode-cad" data-novo="{{ tabela }}">Novo {{ rotulo }}</button>
+    </div>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Código</th><th>Nome</th><th>CNPJ/CPF</th><th>Cidade</th><th>Contato</th><th>Telefone</th><th></th>
+    </tr></thead><tbody id="tab-{{ tabela }}"></tbody></table></div>
+  </div>
+</section>
+{% endfor %}
+
+<!-- ============================================ fichas técnicas -->
+{% if m_ficha != 'desligado' %}
+<section class="aba hidden" id="aba-fichas">
+  <div class="card">
+    <h2 class="card-titulo">Fichas técnicas</h2>
+    <p class="config-desc">O que cada peça consome e onde é feita. A quantidade é por peça produzida (a refugada também gastou material). A OP guarda a cópia da ficha quando começa a produzir; mudar a ficha depois vale para as próximas OPs. Molde e máquina do roteiro já vêm preenchidos na OP nova.</p>
+    <input type="text" id="busca-fichas" placeholder="Buscar produto" style="max-width:260px;">
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Produto</th><th>Molde</th><th>Máquina</th><th class="num">Materiais</th><th class="num">Revisão</th><th>Atualizada</th><th></th>
+    </tr></thead><tbody id="tab-fichas"></tbody></table></div>
+  </div>
+</section>
+{% endif %}
+
+<!-- ============================================ estoque -->
+{% if m_est != 'desligado' %}
+<section class="aba hidden" id="aba-estoque">
+  <div class="card">
+    <h2 class="card-titulo">Saldos</h2>
+    <p class="config-desc">Saldo = soma das movimentações. A produção da OP dá entrada nas peças boas e baixa a matéria-prima pela ficha técnica, no lote abastecido na máquina — sozinha, a cada coleta. <strong>Empenhado</strong> é o que as OPs abertas ainda vão consumir. Ao ligar o estoque, comece com um inventário.</p>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
+      <select id="filtro-tipo" style="max-width:180px;"><option value="">Tudo</option><option value="mp">Matérias-primas</option><option value="produto">Produtos acabados</option></select>
+      <input type="text" id="busca-estoque" placeholder="Buscar item" style="max-width:220px;">
+      <label class="check-inline"><input type="checkbox" id="so-alertas"> só o que precisa de atenção</label>
+      <span style="flex:1"></span>
+      <button class="btn-primary pode-est" data-mov="entrada">Entrada</button>
+      <button class="btn-secondary pode-est" data-mov="saida">Saída</button>
+      <button class="btn-secondary pode-est" data-mov="inventario">Inventário</button>
+      {% if current_user and current_user.role == 'gestor' and m_est == 'ativo' %}<button class="btn-ghost" id="btn-sync" title="A coleta já faz isso sozinha a cada passada">Recalcular baixa agora</button>{% endif %}
+    </div>
+    <p class="status" id="estoque-msg" style="margin-top:var(--space-2);"></p>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Código</th><th>Descrição</th><th>Tipo</th><th class="num">Saldo</th><th class="num">Mínimo</th>
+      <th class="num" title="MP: o que as OPs abertas ainda vão consumir. Acabado: o que as OPs abertas ainda vão produzir.">Empenhado / a produzir</th>
+      <th class="num">Disponível</th><th>Situação</th><th></th>
+    </tr></thead><tbody id="tab-estoque"></tbody></table></div>
+  </div>
+  <div class="card" id="card-lotes" hidden>
+    <h2 class="card-titulo">Lotes de <span id="lotes-titulo"></span></h2>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Lote</th><th>Fornecedor</th><th>Recebido em</th><th class="num">Recebido</th><th class="num">Saldo</th><th>Último uso na máquina</th>
+    </tr></thead><tbody id="tab-lotes"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Consumo por OP</h2>
+    <p class="config-desc">Previsto pela ficha (quantidade da OP) x o que já foi baixado pela produção.</p>
+    <form id="form-op-consumo" style="display:flex; gap:var(--space-2); max-width:420px;">
+      <input name="numero" placeholder="nº da OP" required><button type="submit" class="btn-secondary">Ver</button>
+    </form>
+    <p class="status" id="op-consumo-msg"></p>
+    <div id="op-consumo" style="margin-top:var(--space-3);"></div>
+  </div>
+</section>
+
+<section class="aba hidden" id="aba-movimentos">
+  <div class="card">
+    <h2 class="card-titulo">Movimentações</h2>
+    <p class="config-desc">Nada se apaga: um lançamento errado se desfaz com <strong>estornar</strong> (fica o original e o contrário). A baixa automática da produção não se estorna — ela se corrige sozinha quando a produção ou o refugo da OP mudam.</p>
+    <form id="form-filtro-mov" style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:end;">
+      <label>De<input type="date" name="inicio"></label>
+      <label>Até<input type="date" name="fim"></label>
+      <label>Tipo<select name="tipo"><option value="">Todos</option><option value="entrada">Entrada</option><option value="saida">Saída</option>
+        <option value="ajuste">Ajuste/inventário</option><option value="consumo_op">Consumo da OP</option><option value="producao_op">Produção da OP</option><option value="estorno">Estorno</option></select></label>
+      <button type="submit" class="btn-secondary">Filtrar</button>
+      <span id="filtro-item" class="chip" hidden></span>
+    </form>
+    <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
+      <th>Quando</th><th>Tipo</th><th>Item</th><th>Lote</th><th class="num">Quantidade</th><th>Documento</th><th>Quem</th><th>Observação</th><th></th>
+    </tr></thead><tbody id="tab-movimentos"></tbody></table></div>
+  </div>
+</section>
+{% endif %}
+
+<!-- ============================================ diálogos -->
+<dialog id="dlg-parceiro" class="dlg" style="max-width:640px;">
+  <form method="dialog" id="form-parceiro">
+    <h2 class="card-titulo" id="parceiro-titulo"></h2>
+    <input type="hidden" name="id"><input type="hidden" name="tabela">
+    <div class="grid">
+      <label>Código<input name="codigo" required maxlength="40"></label>
+      <label>Nome / razão social<input name="nome" required minlength="2" maxlength="120"></label>
+      <label>CNPJ/CPF<input name="documento" maxlength="20" inputmode="numeric"></label>
+      <label>Contato<input name="contato" maxlength="80"></label>
+      <label>Telefone<input name="telefone" maxlength="40"></label>
+      <label>E-mail<input name="email" type="email" maxlength="120"></label>
+      <label>Cidade<input name="cidade" maxlength="80"></label>
+      <label>UF<input name="uf" maxlength="2" style="text-transform:uppercase;"></label>
+    </div>
+    <label style="margin-top:var(--space-3);">Observação<input name="observacao" maxlength="500"></label>
+    <label class="check-inline" style="margin-top:var(--space-3);"><input type="checkbox" name="ativo" value="1" checked> Ativo</label>
+    <p class="error" id="parceiro-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Salvar</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-ficha" class="dlg" style="max-width:860px;">
+  <form method="dialog" id="form-ficha">
+    <h2 class="card-titulo">Ficha técnica — <span id="ficha-produto"></span></h2>
+    <p class="hint" id="ficha-info"></p>
+    <div class="grid">
+      <label>Molde<input name="molde_codigo" list="lista-moldes" placeholder="código do molde"></label>
+      <label>Máquina preferida<select name="maquina_id"></select></label>
+      <label>Galho por injeção (g)<input name="peso_galho_g" type="number" step="0.01" min="0" placeholder="canal/galho"></label>
+    </div>
+    <datalist id="lista-moldes"></datalist>
+    <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Materiais por peça</h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Matéria-prima</th><th class="num">Por peça</th><th class="num">Perda %</th><th class="num">Por 1.000 peças</th><th></th>
+    </tr></thead><tbody id="ficha-itens"></tbody></table></div>
+    <button type="button" class="btn-link" id="ficha-add" style="margin-top:var(--space-2);">+ material</button>
+    <label style="margin-top:var(--space-3);">Observações (processo, embalagem, cuidados)<input name="observacao" maxlength="1000"></label>
+    <p class="error" id="ficha-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary" id="ficha-salvar">Salvar ficha</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-mov" class="dlg" style="max-width:620px;">
+  <form method="dialog" id="form-mov">
+    <h2 class="card-titulo" id="mov-titulo"></h2>
+    <p class="hint" id="mov-dica"></p>
+    <input type="hidden" name="modo">
+    <div class="grid">
+      <label>Item<select name="item_tipo"><option value="mp">Matéria-prima</option><option value="produto">Produto acabado</option></select></label>
+      <label style="grid-column: span 2;">Qual<select name="item_id" required></select></label>
+      <label class="so-mp">Lote<input name="lote_codigo" list="lista-lotes" maxlength="60" placeholder="opcional"></label>
+      <label class="so-entrada-mp">Fornecedor<input name="fornecedor" list="lista-fornecedores" maxlength="80"></label>
+      <label id="mov-qtd-rotulo">Quantidade<input name="quantidade" type="number" step="any" min="0" required></label>
+      <label class="nao-inv">Documento<input name="documento" maxlength="60" placeholder="NF, pedido, romaneio"></label>
+    </div>
+    <datalist id="lista-lotes"></datalist><datalist id="lista-fornecedores"></datalist>
+    <p class="hint" id="mov-saldo"></p>
+    <label style="margin-top:var(--space-3);">Observação<input name="observacao" maxlength="300"></label>
+    <p class="error" id="mov-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Lançar</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button></div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PODE = {{ pode | tojson }};
+const MODS = {{ mods | tojson }};
+const TIPOS_MP = {{ tipos_mp | tojson }};
+const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 'false' }};
+const PODE_CAD = PODE.cadastros && MODS.cadastros_mestres === 'ativo';
+const PODE_FICHA = PODE.cadastros && MODS.ficha_tecnica === 'ativo';
+const PODE_EST = PODE.estoque && MODS.estoque === 'ativo';
+const { jget, debounced } = window.app;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (n, casas = 3) => n == null ? '—' : Number(n).toLocaleString('pt-BR', {maximumFractionDigits: casas});
+const quando = ms => ms ? new Date(ms).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit'}) : '—';
+const dia = ms => ms ? new Date(ms).toLocaleDateString('pt-BR') : '—';
+function fmtDoc(d) {
+  d = String(d || '');
+  if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+  if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  return d;
+}
+async function envia(url, corpo, metodo = 'POST') {
+  const r = await fetch(url, {method: metodo, headers: {'Content-Type': 'application/json'}, body: corpo ? JSON.stringify(corpo) : undefined});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || r.statusText);
+  return d;
+}
+document.querySelectorAll('.pode-cad').forEach(b => b.hidden = !PODE_CAD);
+document.querySelectorAll('.pode-est').forEach(b => b.hidden = !PODE_EST);
+
+/* ---------- abas ---------- */
+const CARREGA = {clientes: () => parceiros('clientes'), fornecedores: () => parceiros('fornecedores'),
+                 fichas: () => fichas(), estoque: () => saldos(), movimentos: () => movimentos()};
+function mostrar(nome) {
+  if (!$('aba-' + nome)) nome = 'clientes';
+  history.replaceState(null, '', '#' + nome);
+  document.querySelectorAll('.tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.aba === nome));
+  document.querySelectorAll('.aba').forEach(s => s.classList.toggle('hidden', s.id !== 'aba-' + nome));
+  CARREGA[nome]();
+}
+document.querySelectorAll('.tabs .tab').forEach(b => b.onclick = () => mostrar(b.dataset.aba));
+
+/* ---------- clientes e fornecedores ---------- */
+const listas = {clientes: [], fornecedores: []};
+async function parceiros(tabela) {
+  const busca = $('busca-' + tabela).value.trim();
+  listas[tabela] = await jget(`/api/mes/${tabela}?busca=${encodeURIComponent(busca)}`);
+  $('tab-' + tabela).innerHTML = listas[tabela].map((p, i) => `<tr${p.ativo ? '' : ' style="opacity:.55"'}>
+    <td><code>${esc(p.codigo)}</code></td><td><strong>${esc(p.nome)}</strong>${p.ativo ? '' : ' <span class="chip">inativo</span>'}${p.origem === 'erp' ? ' <span class="chip">ERP</span>' : ''}</td>
+    <td>${esc(fmtDoc(p.documento))}</td><td>${esc(p.cidade)}${p.uf ? '/' + esc(p.uf) : ''}</td><td>${esc(p.contato)}${p.email ? '<br><span class="hint">' + esc(p.email) + '</span>' : ''}</td>
+    <td>${esc(p.telefone)}</td>
+    <td style="text-align:right; white-space:nowrap;">${PODE_CAD ? `<button class="btn-link" data-ed="${tabela}:${i}">editar</button> <button class="btn-link" data-del="${tabela}:${p.id}">excluir</button>` : ''}</td></tr>`).join('')
+    || `<tr><td colspan="7" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum cadastro.</td></tr>`;
+  document.querySelectorAll(`[data-ed^="${tabela}:"]`).forEach(b => b.onclick = () => abrirParceiro(tabela, listas[tabela][b.dataset.ed.split(':')[1]]));
+  document.querySelectorAll(`[data-del^="${tabela}:"]`).forEach(b => b.onclick = async () => {
+    if (!confirm('Excluir este cadastro?')) return;
+    try { await envia(`/api/mes/${tabela}/${b.dataset.del.split(':')[1]}`, null, 'DELETE'); parceiros(tabela); }
+    catch (e) { alert(e.message); }
+  });
+}
+function abrirParceiro(tabela, p) {
+  const f = $('form-parceiro');
+  f.reset(); $('parceiro-erro').textContent = '';
+  f.tabela.value = tabela; f.id.value = p ? p.id : '';
+  $('parceiro-titulo').textContent = (p ? 'Editar ' : 'Novo ') + (tabela === 'clientes' ? 'cliente' : 'fornecedor');
+  if (p) { for (const k of ['codigo', 'nome', 'contato', 'telefone', 'email', 'cidade', 'uf', 'observacao']) f[k].value = p[k] || ''; f.documento.value = fmtDoc(p.documento); f.ativo.checked = !!p.ativo; }
+  $('dlg-parceiro').showModal();
+}
+document.querySelectorAll('[data-novo]').forEach(b => b.onclick = () => abrirParceiro(b.dataset.novo, null));
+['clientes', 'fornecedores'].forEach(t => $('busca-' + t).oninput = debounced(() => parceiros(t), 300));
+$('form-parceiro').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target, dados = Object.fromEntries(new FormData(f));
+  dados.ativo = f.ativo.checked ? 1 : 0;
+  try { await envia('/api/mes/' + dados.tabela, dados); $('dlg-parceiro').close(); parceiros(dados.tabela); }
+  catch (e) { $('parceiro-erro').textContent = e.message; }
+};
+
+/* ---------- fichas técnicas ---------- */
+let fichasLista = [], mpsLista = [], moldesLista = [], maquinasLista = [], fichaAtual = null;
+async function fichas() {
+  fichasLista = await jget('/api/mes/fichas');
+  desenharFichas();
+}
+function desenharFichas() {
+  const b = ($('busca-fichas').value || '').trim().toLowerCase();
+  const lista = fichasLista.filter(f => !b || (f.produto_codigo + ' ' + f.produto_descricao).toLowerCase().includes(b));
+  $('tab-fichas').innerHTML = lista.map(f => `<tr>
+    <td><code>${esc(f.produto_codigo)}</code> ${esc(f.produto_descricao)}</td>
+    <td>${esc(f.molde_codigo || '—')}</td><td>${esc(f.maquina_codigo || '—')}</td>
+    <td class="num">${f.revisao ? f.itens : '<span class="chip chip-alerta">sem ficha</span>'}</td>
+    <td class="num">${f.revisao || ''}</td><td>${f.revisao ? quando(f.atualizado_ms) + ' · ' + esc(f.atualizado_por) : ''}</td>
+    <td style="text-align:right;"><button class="btn-link" data-ficha="${f.produto_id}">${PODE_FICHA ? (f.revisao ? 'editar' : 'criar ficha') : 'ver'}</button></td></tr>`).join('')
+    || '<tr><td colspan="7" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum produto cadastrado (Configurações → Produtos).</td></tr>';
+  document.querySelectorAll('[data-ficha]').forEach(b => b.onclick = () => abrirFicha(Number(b.dataset.ficha)));
+}
+$('busca-fichas') && ($('busca-fichas').oninput = desenharFichas);
+async function carregarAuxiliares() {
+  if (!mpsLista.length) mpsLista = await jget('/api/mes/mps');
+  if (!maquinasLista.length) maquinasLista = await jget('/api/mes/maquinas').catch(() => []);
+  if (!moldesLista.length && PODE.cadastros) moldesLista = (await jget('/api/mes/moldes').catch(() => ({moldes: []}))).moldes;
+}
+function cavidadesFicha() {
+  const m = moldesLista.find(x => x.codigo.toLowerCase() === ($('form-ficha').molde_codigo.value || '').trim().toLowerCase());
+  return (m && m.cavidades) || (fichaAtual.produto.cavidades) || 1;
+}
+function infoFicha() {
+  const p = fichaAtual.produto, f = $('form-ficha');
+  const galho = Number(f.peso_galho_g.value || 0), cav = cavidadesFicha();
+  $('ficha-info').innerHTML = p.peso_g
+    ? `Peça: <strong>${num(p.peso_g, 2)} g</strong> · ${cav} cavidade(s)${galho ? ` · galho ${num(galho, 2)} g ÷ ${cav} = ${num(galho / cav, 2)} g por peça` : ''}. Use "pelo peso" para calcular a resina.`
+    : 'Cadastre o peso da peça (Configurações → Produtos) para calcular a resina pelo peso.';
+}
+function linhaItem(item) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><select class="it-mp" ${PODE_FICHA ? '' : 'disabled'}>${mpsLista.filter(m => m.ativo || m.id === item.mp_id).map(m =>
+      `<option value="${m.id}" data-un="${esc(m.unidade)}" data-tipo="${esc(m.tipo)}"${m.id === item.mp_id ? ' selected' : ''}>${esc(m.codigo)} — ${esc(m.descricao)} (${esc(m.unidade)})</option>`).join('')}</select></td>
+    <td class="num"><input class="it-qtd" type="number" step="any" min="0" value="${item.quantidade ?? ''}" style="max-width:120px;" ${PODE_FICHA ? '' : 'disabled'}></td>
+    <td class="num"><input class="it-perda" type="number" step="0.1" min="0" max="100" value="${item.perda_pct ?? 0}" style="max-width:80px;" ${PODE_FICHA ? '' : 'disabled'}></td>
+    <td class="num it-mil"></td>
+    <td style="white-space:nowrap;">${PODE_FICHA ? '<button type="button" class="btn-link it-peso" title="(peso da peça + galho ÷ cavidades) ÷ 1000">pelo peso</button> <button type="button" class="btn-link it-del">tirar</button>' : ''}</td>`;
+  const atualizar = () => {
+    const sel = tr.querySelector('.it-mp'), un = sel.selectedOptions[0] ? sel.selectedOptions[0].dataset.un : '';
+    const q = Number(tr.querySelector('.it-qtd').value || 0), perda = Number(tr.querySelector('.it-perda').value || 0);
+    tr.querySelector('.it-mil').textContent = q ? `${num(q * 1000 * (1 + perda / 100), 3)} ${un}` : '—';
+    const tipo = sel.selectedOptions[0] ? sel.selectedOptions[0].dataset.tipo : '';
+    const bp = tr.querySelector('.it-peso'); if (bp) bp.hidden = !(un === 'KG' && tipo === 'resina');
+  };
+  tr.querySelectorAll('input, select').forEach(el => el.oninput = atualizar);
+  const bp = tr.querySelector('.it-peso');
+  if (bp) bp.onclick = () => {
+    const p = fichaAtual.produto;
+    if (!p.peso_g) { alert('Cadastre o peso da peça em Configurações → Produtos.'); return; }
+    const galho = Number($('form-ficha').peso_galho_g.value || 0);
+    tr.querySelector('.it-qtd').value = +((p.peso_g + galho / cavidadesFicha()) / 1000).toFixed(6);
+    atualizar();
+  };
+  const bd = tr.querySelector('.it-del'); if (bd) bd.onclick = () => tr.remove();
+  atualizar();
+  return tr;
+}
+async function abrirFicha(produtoId) {
+  await carregarAuxiliares();
+  const d = await jget('/api/mes/fichas/' + produtoId);
+  fichaAtual = d;
+  const f = $('form-ficha'), fi = d.ficha || {};
+  f.reset(); $('ficha-erro').textContent = '';
+  $('ficha-produto').textContent = `${d.produto.codigo} — ${d.produto.descricao}`;
+  $('lista-moldes').innerHTML = moldesLista.map(m => `<option value="${esc(m.codigo)}">${esc(m.descricao)} (${m.cavidades} cav.)</option>`).join('');
+  f.maquina_id.innerHTML = '<option value="">qualquer</option>' + maquinasLista.map(m => `<option value="${m.id}">${esc(m.nome || m.codigo)}</option>`).join('');
+  f.molde_codigo.value = fi.molde_codigo || ''; f.maquina_id.value = fi.maquina_id || '';
+  f.peso_galho_g.value = fi.peso_galho_g ?? ''; f.observacao.value = fi.observacao || '';
+  $('ficha-itens').innerHTML = '';
+  (fi.itens || []).forEach(i => $('ficha-itens').appendChild(linhaItem(i)));
+  if (!(fi.itens || []).length && PODE_FICHA && mpsLista.length) $('ficha-itens').appendChild(linhaItem({}));
+  if (!mpsLista.length) $('ficha-erro').textContent = 'Cadastre as matérias-primas em Configurações → Matérias-primas.';
+  f.querySelectorAll('input[name], select[name]').forEach(el => el.disabled = !PODE_FICHA);
+  $('ficha-add').hidden = $('ficha-salvar').hidden = !PODE_FICHA;
+  f.peso_galho_g.oninput = f.molde_codigo.oninput = infoFicha;
+  infoFicha();
+  $('dlg-ficha').showModal();
+}
+$('ficha-add') && ($('ficha-add').onclick = () => $('ficha-itens').appendChild(linhaItem({})));
+$('form-ficha').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  const itens = [...$('ficha-itens').querySelectorAll('tr')].map(tr => ({
+    mp_id: tr.querySelector('.it-mp').value, quantidade: tr.querySelector('.it-qtd').value, perda_pct: tr.querySelector('.it-perda').value}));
+  try {
+    const r = await envia('/api/mes/fichas/' + fichaAtual.produto.id, {molde_codigo: f.molde_codigo.value, maquina_id: f.maquina_id.value,
+      peso_galho_g: f.peso_galho_g.value, observacao: f.observacao.value, itens});
+    $('dlg-ficha').close(); fichas();
+  } catch (e) { $('ficha-erro').textContent = e.message; }
+};
+
+/* ---------- estoque ---------- */
+const SITUACAO = {ok: ['chip-ok', 'ok'], abaixo: ['chip-alerta', 'abaixo do mínimo'], falta: ['chip-alerta', 'falta p/ OPs'], negativo: ['chip-critico', 'negativo']};
+let saldosLista = [];
+async function saldos() {
+  saldosLista = await jget(`/api/mes/estoque/saldos?tipo=${$('filtro-tipo').value}&busca=${encodeURIComponent($('busca-estoque').value.trim())}`);
+  const lista = $('so-alertas').checked ? saldosLista.filter(s => s.situacao !== 'ok') : saldosLista;
+  $('tab-estoque').innerHTML = lista.map((s, i) => {
+    const [cls, txt] = SITUACAO[s.situacao];
+    const un = esc(s.unidade);
+    return `<tr><td><code>${esc(s.codigo)}</code></td><td>${esc(s.descricao)}${s.fornecedor ? '<br><span class="hint">' + esc(s.fornecedor) + '</span>' : ''}${s.cliente ? '<br><span class="hint">' + esc(s.cliente) + '</span>' : ''}</td>
+      <td>${s.item_tipo === 'mp' ? esc(TIPOS_MP[s.tipo] || s.tipo) : 'Acabado'}</td>
+      <td class="num"><strong>${num(s.saldo)}</strong> ${un}</td><td class="num">${s.minimo != null ? num(s.minimo) + ' ' + un : '—'}</td>
+      <td class="num">${s.item_tipo === 'mp' ? num(s.empenhado) + ' ' + un : (s.a_produzir ? num(s.a_produzir, 0) + ' ' + un : '—')}</td>
+      <td class="num">${s.disponivel != null ? num(s.disponivel) + ' ' + un : '—'}</td>
+      <td><span class="chip ${cls}">${txt}</span></td>
+      <td style="text-align:right; white-space:nowrap;">${s.item_tipo === 'mp' ? `<button class="btn-link" data-lotes="${i}">lotes</button> ` : ''}<button class="btn-link" data-hist="${i}">histórico</button>${(PODE_EST || (PODE.cadastros && MODS.estoque === 'ativo')) ? ` <button class="btn-link" data-min="${i}">mínimo</button>` : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="9" class="hint" style="padding:var(--space-4); text-align:center;">Nada por aqui.</td></tr>';
+  const alertas = saldosLista.filter(s => s.situacao !== 'ok').length;
+  $('n-alertas').textContent = alertas && !$('filtro-tipo').value && !$('busca-estoque').value ? alertas : '';
+  document.querySelectorAll('[data-lotes]').forEach(b => b.onclick = () => verLotes(lista[b.dataset.lotes]));
+  document.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => { filtroItem = lista[b.dataset.hist]; mostrar('movimentos'); });
+  document.querySelectorAll('[data-min]').forEach(b => b.onclick = async () => {
+    const s = lista[b.dataset.min];
+    const v = prompt(`Estoque mínimo de ${s.codigo} (${s.unidade}). Vazio = sem mínimo.`, s.minimo ?? '');
+    if (v === null) return;
+    try { await envia('/api/mes/estoque/minimo', {item_tipo: s.item_tipo, item_id: s.item_id, minimo: v.replace(',', '.')}); saldos(); }
+    catch (e) { alert(e.message); }
+  });
+}
+async function verLotes(s) {
+  const lista = await jget('/api/mes/estoque/lotes?mp_id=' + s.item_id);
+  $('lotes-titulo').textContent = `${s.codigo} — ${s.descricao}`;
+  $('tab-lotes').innerHTML = lista.map(l => `<tr><td><code>${esc(l.codigo)}</code></td><td>${esc(l.fornecedor)}</td><td>${dia(l.recebido_ms)}</td>
+    <td class="num">${num(l.recebido)} ${esc(s.unidade)}</td><td class="num"><strong>${num(l.saldo)}</strong> ${esc(s.unidade)}</td><td>${quando(l.ultimo_uso)}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum lote.</td></tr>';
+  $('card-lotes').hidden = false;
+  $('card-lotes').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+if ($('aba-estoque')) {
+  $('filtro-tipo').onchange = saldos; $('so-alertas').onchange = saldos;
+  $('busca-estoque').oninput = debounced(saldos, 300);
+  if ($('btn-sync')) $('btn-sync').onclick = async () => {
+    try { const r = await envia('/api/mes/estoque/sincronizar'); $('estoque-msg').textContent = `${r.movimentos} movimento(s) lançado(s).`; saldos(); }
+    catch (e) { $('estoque-msg').textContent = 'Erro: ' + e.message; }
+  };
+  $('form-op-consumo').onsubmit = async ev => {
+    ev.preventDefault();
+    const numero = ev.target.numero.value.trim();
+    $('op-consumo-msg').textContent = ''; $('op-consumo').innerHTML = '';
+    const ops = (await jget('/api/mes/ordens?busca=' + encodeURIComponent(numero))).ordens;
+    const o = ops.find(x => x.numero.toLowerCase() === numero.toLowerCase()) || ops[0];
+    if (!o) { $('op-consumo-msg').textContent = 'OP não encontrada.'; return; }
+    const d = await jget('/api/mes/estoque/op/' + o.id);
+    $('op-consumo').innerHTML = `<p class="hint">OP <strong>${esc(o.numero)}</strong> · ${num(d.ordem.quantidade, 0)} planejadas · ${num(d.ordem.qtd_produzida, 0)} produzidas · ${num(d.ordem.qtd_refugo, 0)} refugo · acabado lançado no estoque: <strong>${num(d.acabado_lancado, 0)}</strong>${d.ficha_congelada ? ' · ficha congelada na OP' : ' · ficha atual do produto (a OP ainda não produziu)'}</p>` +
+      (d.itens.length ? '<table class="moldes-table"><thead><tr><th>Matéria-prima</th><th class="num">Por peça</th><th class="num">Perda</th><th class="num">Previsto (OP inteira)</th><th class="num">Consumido até agora</th></tr></thead><tbody>' +
+      d.itens.map(i => `<tr><td><code>${esc(i.mp_codigo)}</code> ${esc(i.mp_descricao)}</td><td class="num">${num(i.por_peca, 6)} ${esc(i.unidade)}</td><td class="num">${num(i.perda_pct, 1)}%</td>
+        <td class="num">${num(i.previsto)} ${esc(i.unidade)}</td><td class="num"><strong>${num(i.consumido)}</strong> ${esc(i.unidade)}</td></tr>`).join('') + '</tbody></table>'
+      : '<p class="hint">O produto não tem ficha técnica: a OP só dá entrada no acabado.</p>');
+  };
+}
+
+/* ---------- lançamentos ---------- */
+const MODO_MOV = {entrada: ['Entrada no estoque', 'Recebimento de matéria-prima (com o lote do fornecedor) ou entrada avulsa de acabado.'],
+                  saida: ['Saída do estoque', 'Expedição de acabado, devolução ou perda de matéria-prima.'],
+                  inventario: ['Inventário', 'Informe o que foi CONTADO: o sistema lança o ajuste da diferença. Com o lote, ajusta só o lote.']};
+async function abrirMov(modo) {
+  const f = $('form-mov');
+  f.reset(); $('mov-erro').textContent = ''; f.modo.value = modo;
+  $('mov-titulo').textContent = MODO_MOV[modo][0]; $('mov-dica').textContent = MODO_MOV[modo][1];
+  $('mov-qtd-rotulo').firstChild.textContent = modo === 'inventario' ? 'Quantidade contada' : 'Quantidade';
+  f.querySelectorAll('.nao-inv').forEach(el => el.hidden = modo === 'inventario');
+  if (!saldosLista.length || $('filtro-tipo').value || $('busca-estoque').value) saldosLista = await jget('/api/mes/estoque/saldos');
+  if (modo === 'entrada' && !listas.fornecedores.length) listas.fornecedores = await jget('/api/mes/fornecedores').catch(() => []);
+  $('lista-fornecedores').innerHTML = listas.fornecedores.map(p => `<option value="${esc(p.nome)}">${esc(p.codigo)}</option>`).join('');
+  trocarTipoMov();
+  $('dlg-mov').showModal();
+}
+async function trocarTipoMov() {
+  const f = $('form-mov'), tipo = f.item_tipo.value, modo = f.modo.value;
+  f.item_id.innerHTML = saldosLista.filter(s => s.item_tipo === tipo).map(s => `<option value="${s.item_id}">${esc(s.codigo)} — ${esc(s.descricao)}</option>`).join('');
+  f.querySelectorAll('.so-mp').forEach(el => el.hidden = tipo !== 'mp');
+  f.querySelectorAll('.so-entrada-mp').forEach(el => el.hidden = !(tipo === 'mp' && modo === 'entrada'));
+  f.lote_codigo.placeholder = modo === 'entrada' ? 'nº do lote (novo ou existente)' : 'opcional';
+  await trocarItemMov();
+}
+async function trocarItemMov() {
+  const f = $('form-mov'), s = saldosLista.find(x => x.item_tipo === f.item_tipo.value && String(x.item_id) === f.item_id.value);
+  $('mov-saldo').textContent = s ? `Saldo atual: ${num(s.saldo)} ${s.unidade}` : '';
+  $('lista-lotes').innerHTML = '';
+  if (s && s.item_tipo === 'mp') {
+    const ls = await jget('/api/mes/estoque/lotes?mp_id=' + s.item_id);
+    $('lista-lotes').innerHTML = ls.map(l => `<option value="${esc(l.codigo)}">saldo ${num(l.saldo)} ${esc(s.unidade)}</option>`).join('');
+  }
+}
+if ($('form-mov')) {
+  $('form-mov').item_tipo.onchange = trocarTipoMov;
+  $('form-mov').item_id.onchange = trocarItemMov;
+  document.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => abrirMov(b.dataset.mov));
+  $('form-mov').onsubmit = async ev => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(ev.target));
+    if (d.item_tipo !== 'mp') { delete d.lote_codigo; delete d.fornecedor; }
+    try {
+      if (d.modo === 'inventario') {
+        const r = await envia('/api/mes/estoque/inventario', {...d, contado: d.quantidade});
+        $('estoque-msg').textContent = r.movimento_id ? `Ajuste lançado: ${num(r.ajuste)} (era ${num(r.saldo_anterior)}).` : 'O saldo já batia com o contado.';
+      } else {
+        await envia('/api/mes/estoque/movimentos', {...d, tipo: d.modo});
+        $('estoque-msg').textContent = 'Lançado.';
+      }
+      $('dlg-mov').close(); saldos();
+    } catch (e) { $('mov-erro').textContent = e.message; }
+  };
+}
+
+/* ---------- movimentações ---------- */
+let filtroItem = null;
+async function movimentos() {
+  const f = $('form-filtro-mov'), p = new URLSearchParams();
+  for (const k of ['inicio', 'fim', 'tipo']) if (f[k].value) p.set(k, f[k].value);
+  if (filtroItem) { p.set('item_tipo', filtroItem.item_tipo); p.set('item_id', filtroItem.item_id); }
+  $('filtro-item').hidden = !filtroItem;
+  if (filtroItem) {
+    $('filtro-item').innerHTML = `${esc(filtroItem.codigo)} <button type="button" class="btn-link" id="limpa-item" title="Mostrar todos os itens">×</button>`;
+    $('limpa-item').onclick = () => { filtroItem = null; movimentos(); };
+  }
+  const lista = await jget('/api/mes/estoque/movimentos?' + p);
+  $('tab-movimentos').innerHTML = lista.map(m => `<tr${m.estornado_por ? ' style="opacity:.55"' : ''}>
+    <td class="num">${quando(m.ts_ms)}</td><td>${esc(m.tipo_nome)}${m.origem === 'auto' ? ' <span class="chip">auto</span>' : m.origem === 'api' ? ' <span class="chip">ERP</span>' : ''}</td>
+    <td><code>${esc(m.item_codigo)}</code> ${esc(m.item_descricao)}</td><td>${esc(m.lote_codigo || '')}</td>
+    <td class="num" style="color:${m.quantidade < 0 ? 'var(--danger, #dc2626)' : 'inherit'};"><strong>${m.quantidade > 0 ? '+' : ''}${num(m.quantidade)}</strong> ${esc(m.unidade)}</td>
+    <td>${esc(m.documento)}</td><td>${esc(m.usuario)}</td><td>${esc(m.observacao)}${m.estornado_por ? ' <span class="chip">estornado</span>' : ''}</td>
+    <td style="text-align:right;">${PODE_EST && ['entrada', 'saida', 'ajuste'].includes(m.tipo) && !m.estornado_por ? `<button class="btn-link" data-estorno="${m.id}">estornar</button>` : ''}</td></tr>`).join('')
+    || '<tr><td colspan="9" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma movimentação no filtro.</td></tr>';
+  document.querySelectorAll('[data-estorno]').forEach(b => b.onclick = async () => {
+    if (!confirm('Estornar este lançamento? Será lançado o movimento contrário.')) return;
+    try { await envia(`/api/mes/estoque/movimentos/${b.dataset.estorno}/estornar`); movimentos(); }
+    catch (e) { alert(e.message); }
+  });
+}
+if ($('form-filtro-mov')) $('form-filtro-mov').onsubmit = ev => { ev.preventDefault(); movimentos(); };
+
+mostrar((location.hash || '#clientes').slice(1));
+if ($('aba-estoque') && location.hash !== '#estoque') jget('/api/mes/estoque/alertas').then(a => $('n-alertas').textContent = a.length || '').catch(() => {});
+</script>
+{% endblock %}
