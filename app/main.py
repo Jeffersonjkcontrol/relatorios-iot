@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -95,22 +95,45 @@ def _client(platform_id: str) -> PlatformClient:
 _VERSAO_ESTATICOS = int(max(f.stat().st_mtime for f in (BASE_DIR / "static").iterdir() if f.is_file()))
 
 
-def _modulo_moldes() -> bool:
-    from app.admin.settings import modulo_moldes
-    return modulo_moldes()
+def _modulos_resumo() -> dict:
+    from app.modulos import registro
+    return registro.resumo()
+
+
+def _exigir_modulo(modulo_id: str, escrita: bool = False):
+    from app.modulos import registro
+    return registro.exigir(modulo_id, escrita)
+
+
+def _aviso_licenca(mods: dict) -> str:
+    """Faixa no topo, só para o gestor: licença vencendo, em carência ou em transição."""
+    lic = mods["licenca"]
+    if lic.situacao in ("carencia", "vencida"):
+        return lic.mensagem
+    if lic.situacao == "valida" and lic.dias is not None and lic.dias <= 15:
+        return f"A licença vence em {lic.dias} dia(s). Fale com a JKControl para renovar."
+    trans = [m for m in mods["modulos"] if m["motivo"] == "transicao"]
+    if trans:
+        ate = trans[0]["ate"]
+        return (f"Módulo {trans[0]['nome']} liberado provisoriamente até {ate[8:10]}/{ate[5:7]}/{ate[:4]}. "
+                f"Instale a licença em Admin → Licença.")
+    return ""
 
 
 def tctx(request: Request, **extra) -> dict:
     """Contexto-base para todas as templates: inclui current_user e platforms."""
     from app.auth import permissoes as _perm
     usuario = current_user(request)
+    mods = _modulos_resumo()
     base = {
         "request": request,
         "current_user": usuario,
         "pode": _perm.do_usuario(usuario),           # {permissão: bool} para o menu e as telas
         "abas_config": _perm.abas_config(usuario),
         "papeis": _perm.PAPEIS,
-        "modulo_moldes": _modulo_moldes(),
+        "modulos": mods,
+        "modulos_menu": mods["menu"],                 # [(rótulo, endereço, id)] dos módulos liberados
+        "licenca_aviso": _aviso_licenca(mods) if usuario and usuario.role == "gestor" else "",
         "platforms": PLATFORMS,
         "year": datetime.now().year,
         "v": _VERSAO_ESTATICOS,     # muda a cada atualização: o navegador não reusa CSS/JS antigos
@@ -638,19 +661,61 @@ async def api_platform_display(platform: str):
 
 @app.get("/moldes", response_class=HTMLResponse)
 async def page_moldes(request: Request):
-    if not _modulo_moldes():
+    from app.modulos import registro
+    if not registro.liberado("moldes"):
         return RedirectResponse(url="/mes", status_code=303)
     return templates.TemplateResponse("moldes.html", tctx(request, current_page="moldes"))
 
 
 @app.post("/config/modulos")
-async def salvar_modulos(moldes: str = Form("0"), user: User = Depends(require_gestor)):
-    from app.admin.settings import set_modulo_moldes
-    set_modulo_moldes(moldes == "1")
-    return RedirectResponse(url="/config#geral", status_code=303)
+async def salvar_modulos(modulo: str = Form(...), visivel: str = Form("0"), voltar: str = Form("/config#geral"),
+                         user: User = Depends(require_gestor)):
+    """Mostrar/esconder no menu um módulo liberado. Não liga o que a licença não libera."""
+    from app.modulos import registro
+    try:
+        registro.ocultar(modulo, visivel != "1")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    destino = voltar if voltar in ("/config#geral", "/admin/licenca") else "/config#geral"
+    return RedirectResponse(url=destino, status_code=303)
 
 
-@app.get("/api/moldes")
+@app.get("/admin/licenca", response_class=HTMLResponse)
+async def page_licenca(request: Request, user: User = Depends(require_gestor)):
+    from app.modulos import licenca
+    from app.mes import cadastros as mes_cad
+    ctx = tctx(request, current_page="admin", msg=request.query_params.get("msg"),
+               error=request.query_params.get("error"))
+    lic = ctx["modulos"]["licenca"]
+    ativas = len(mes_cad.listar_maquinas(so_ativas=True))
+    ctx.update(mods=ctx["modulos"], instalacao=licenca.instalacao_id(), maquinas_ativas=ativas,
+               excesso=bool(lic.maquinas and lic.libera and ativas > lic.maquinas))
+    return templates.TemplateResponse("admin_licenca.html", ctx)
+
+
+@app.post("/admin/licenca")
+async def instalar_licenca(texto: str = Form(""), arquivo: UploadFile | None = File(None),
+                           user: User = Depends(require_gestor)):
+    from urllib.parse import quote
+    from app.modulos import licenca
+    if arquivo is not None and arquivo.filename:
+        conteudo = (await arquivo.read(64 * 1024)).decode("utf-8", errors="ignore")
+        texto = conteudo or texto
+    try:
+        est = licenca.instalar(texto)
+    except licenca.LicencaInvalida as e:
+        return RedirectResponse(url="/admin/licenca?error=" + quote(str(e)), status_code=303)
+    return RedirectResponse(url="/admin/licenca?msg=" + quote("Licença instalada. " + est.mensagem), status_code=303)
+
+
+@app.post("/admin/licenca/remover")
+async def remover_licenca(user: User = Depends(require_gestor)):
+    from app.modulos import licenca
+    licenca.remover()
+    return RedirectResponse(url="/admin/licenca?msg=Licença+removida.+Nenhum+dado+foi+apagado.", status_code=303)
+
+
+@app.get("/api/moldes", dependencies=[Depends(_exigir_modulo("moldes"))])
 async def api_moldes(platform: str, variable: str = "ciclo", days: int = 7):
     try:
         return await aggregate_moldes(platform, variable, days)

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Licença{% endblock %}
+
+{% block content %}
+{% set lic = mods.licenca %}
+<div class="page-header">
+  <h1>Licença e módulos</h1>
+  <p>O núcleo MES (coleta, OPs, OEE, paradas, TV, rastreabilidade, usuários e auditoria) está sempre liberado. Os módulos abaixo dependem da licença. Desligar um módulo nunca apaga dados.</p>
+</div>
+
+{% if msg %}<div class="card" style="background: var(--success-soft); color: var(--success-text); border-color: var(--success);">{{ msg }}</div>{% endif %}
+{% if error %}<div class="card warnings">{{ error }}</div>{% endif %}
+
+<div class="card admin-section">
+  <div class="admin-section-head" style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+    <h2>Esta instalação</h2>
+    <span class="chip {{ {'valida': 'chip-ok', 'carencia': 'chip-alerta', 'vencida': 'chip-critico', 'invalida': 'chip-critico'}.get(lic.situacao, '') }}">
+      {{ {'valida': 'Licença válida', 'carencia': 'Em carência', 'vencida': 'Vencida', 'invalida': 'Inválida', 'sem_licenca': 'Sem licença'}[lic.situacao] }}
+    </span>
+  </div>
+  <div class="stats-grid">
+    <div class="stat"><span class="lbl">Código da instalação</span><span class="val"><code id="inst-id">{{ instalacao }}</code>
+      <button type="button" class="btn-secondary" style="padding:2px 8px; margin-left:6px;" onclick="navigator.clipboard.writeText('{{ instalacao }}'); this.textContent='Copiado';">Copiar</button></span></div>
+    {% if lic.cliente %}<div class="stat"><span class="lbl">Cliente</span><span class="val">{{ lic.cliente }}</span></div>{% endif %}
+    {% if lic.libera or lic.situacao == 'vencida' %}
+    <div class="stat"><span class="lbl">Validade</span><span class="val">{% if lic.validade %}{{ lic.validade[8:10] }}/{{ lic.validade[5:7] }}/{{ lic.validade[:4] }}{% else %}sem vencimento{% endif %}</span></div>
+    <div class="stat"><span class="lbl">Máquinas</span><span class="val">{{ maquinas_ativas }} de {{ lic.maquinas if lic.maquinas else 'ilimitadas' }}</span></div>
+    {% endif %}
+  </div>
+  <p class="hint" style="margin-top:8px;">{% if lic.situacao != 'valida' %}{{ lic.mensagem }}{% endif %}{% if lic.situacao in ('sem_licenca', 'invalida') %} Para liberar módulos, envie o código acima para a JKControl.{% endif %}</p>
+  {% if excesso %}<div class="warnings">Há {{ maquinas_ativas }} máquinas ativas e a licença cobre {{ lic.maquinas }}. A coleta continua normalmente; fale com a JKControl para ajustar a licença.</div>{% endif %}
+</div>
+
+<div class="card admin-section">
+  <div class="admin-section-head"><h2>Instalar licença</h2></div>
+  <form method="post" action="/admin/licenca" enctype="multipart/form-data" style="display:grid; gap:var(--space-3);">
+    <label>Arquivo .lic
+      <input type="file" name="arquivo" accept=".lic,.txt">
+    </label>
+    <label>ou cole o texto da licença
+      <textarea name="texto" rows="3" placeholder="JKLIC1...."></textarea>
+    </label>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap;">
+      <button type="submit" class="btn-primary">Instalar licença</button>
+    </div>
+  </form>
+  {% if lic.situacao != 'sem_licenca' %}
+  <form method="post" action="/admin/licenca/remover" style="margin-top:var(--space-3);"
+        onsubmit="return confirm('Remover a licença? Os módulos somem do menu, mas nenhum dado é apagado.');">
+    <button type="submit" class="btn-secondary">Remover licença</button>
+  </form>
+  {% endif %}
+</div>
+
+{% for gid, gnome in mods.grupos.items() %}
+<div class="card admin-section">
+  <div class="admin-section-head"><h2>{{ gnome }}</h2></div>
+  <div class="table-wrap"><table class="moldes-table"><thead><tr>
+    <th>Módulo</th><th>O que faz</th><th>Situação</th><th>No menu</th>
+  </tr></thead><tbody>
+  {% for m in mods.modulos if m.grupo == gid %}
+    <tr>
+      <td><strong>{{ m.nome }}</strong>{% if m.depende %}<br><span class="hint">requer {{ m.depende|join(', ') }}</span>{% endif %}</td>
+      <td>{{ m.descricao }}</td>
+      <td>
+        {% if not m.disponivel %}<span class="chip">em breve</span>
+        {% elif m.estado == 'ativo' and m.motivo == 'transicao' %}<span class="chip chip-alerta">liberado até {{ m.ate[8:10] }}/{{ m.ate[5:7] }}/{{ m.ate[:4] }}</span>
+        {% elif m.estado == 'ativo' %}<span class="chip chip-ok">liberado{% if m.modo == 'integrado' %} · integrado ao ERP{% endif %}</span>
+        {% elif m.estado == 'leitura' %}<span class="chip chip-critico">só consulta</span>
+        {% elif m.motivo == 'dependencia' %}<span class="chip">falta módulo requerido</span>
+        {% else %}<span class="chip">não contratado</span>{% endif %}
+      </td>
+      <td>
+        {% if m.estado != 'desligado' and m.menu %}
+        <form method="post" action="/config/modulos">
+          <input type="hidden" name="modulo" value="{{ m.id }}">
+          <input type="hidden" name="voltar" value="/admin/licenca">
+          <label style="flex-direction:row; align-items:center; gap:6px; font-weight:500;">
+            <input type="checkbox" name="visivel" value="1" {% if not m.oculto %}checked{% endif %} style="height:auto;" onchange="this.form.submit()"> mostrar
+          </label>
+        </form>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody></table></div>
+</div>
+{% endfor %}
+{% endblock %}

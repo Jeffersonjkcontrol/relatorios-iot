@@ -1,0 +1,63 @@
+"""Catálogo de módulos do produto.
+
+O núcleo MES (coleta, OPs, OEE, paradas, TV, rastreabilidade básica, usuários e
+auditoria) é sempre ligado e NÃO aparece aqui. Aqui ficam só os módulos que a
+licença libera.
+
+Escopo é só o setor fabril: nada de financeiro, fiscal/NF-e, contabilidade ou RH.
+
+`disponivel=False` = módulo do plano ainda não construído. Aparece na página de
+licença como "em breve" e nunca é liberado, mesmo que uma licença o cite.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+PROPRIO = "proprio"        # a fábrica não tem ERP: o app é o dono dos dados
+INTEGRADO = "integrado"    # o ERP do cliente é o dono; o app recebe e devolve
+
+
+@dataclass(frozen=True)
+class Modulo:
+    id: str
+    nome: str
+    descricao: str
+    grupo: str                          # "mes" | "fabril"
+    depende: tuple[str, ...] = ()
+    modos: tuple[str, ...] = (PROPRIO,)
+    disponivel: bool = False
+    menu: tuple[tuple[str, str], ...] = ()   # (rótulo, endereço) no menu do topo
+
+
+GRUPOS = {"mes": "MES avançado", "fabril": "Gestão fabril (para fábricas sem ERP)"}
+
+CATALOGO: tuple[Modulo, ...] = (
+    # ---- MES avançado
+    Modulo("moldes", "Moldes", "Análise por molde: ciclo real x esperado, produção e paradas por molde.",
+           "mes", disponivel=True, menu=(("Moldes", "/moldes"),)),
+    Modulo("qualidade", "Qualidade", "Plano de inspeção, amostragem na OP, CEP, não-conformidades e bloqueio de lote.",
+           "mes"),
+    Modulo("manutencao", "Manutenção", "Preventiva de moldes e máquinas, ordens de serviço, MTBF e MTTR.", "mes"),
+    Modulo("pcp", "PCP / Programação", "Previsão de término, sequência de OPs por máquina, Gantt e trocas de molde.",
+           "mes"),
+    Modulo("mao_obra", "Produção por operador", "Produção, refugo e habilitação por operador e máquina.", "mes"),
+    Modulo("processo", "Processo e receitas", "Parâmetros-padrão por produto e molde, alerta fora da faixa.", "mes"),
+    Modulo("energia", "Energia", "kWh por máquina, por peça e por OP (requer medidor).", "mes"),
+    # ---- Gestão fabril
+    Modulo("cadastros_mestres", "Cadastros mestres", "Produtos, clientes, fornecedores e unidades.",
+           "fabril", modos=(PROPRIO, INTEGRADO)),
+    Modulo("ficha_tecnica", "Ficha técnica", "Lista de materiais e roteiro (molde, máquina, ciclo, cavidades).",
+           "fabril", depende=("cadastros_mestres",), modos=(PROPRIO, INTEGRADO)),
+    Modulo("estoque", "Estoque", "Matéria-prima, em processo e acabado; baixa automática pela produção; inventário.",
+           "fabril", depende=("ficha_tecnica",), modos=(PROPRIO, INTEGRADO)),
+    Modulo("pedidos", "Pedidos de venda", "Pedido do cliente gera OP; prazo prometido e carteira.",
+           "fabril", depende=("cadastros_mestres",), modos=(PROPRIO, INTEGRADO)),
+    Modulo("mrp_compras", "MRP e compras", "Necessidade de matéria-prima, sugestão e pedido de compra, recebimento.",
+           "fabril", depende=("estoque", "pedidos"), modos=(PROPRIO, INTEGRADO)),
+    Modulo("custos", "Custos de produção", "Custo-padrão x real por OP (matéria-prima, hora-máquina, refugo).",
+           "fabril", depende=("ficha_tecnica",)),
+    Modulo("expedicao", "Expedição", "Separação, romaneio e etiqueta de volume; dados para o emissor de nota externo.",
+           "fabril", depende=("estoque", "pedidos"), modos=(PROPRIO, INTEGRADO)),
+)
+
+POR_ID: dict[str, Modulo] = {m.id: m for m in CATALOGO}

@@ -114,15 +114,13 @@ def test_regras_valem_no_servidor(cliente, banco):
     assert "Criou ordem de produção" in recusas and "Alterou as permissões dos papéis" in recusas
 
 
-def test_pagina_moldes_liga_e_desliga(cliente, banco):
+def test_moldes_sem_licenca_nao_liga_pela_configuracao(cliente, banco):
+    """Antes era um liga/desliga livre; agora depende da licença (ver test_modulos)."""
     como(cliente, "gest")
-    assert 'href="/moldes"' not in cliente.get("/mes").text                      # desligada por padrão
+    assert 'href="/moldes"' not in cliente.get("/mes").text                      # sem licença
     assert cliente.get("/moldes", follow_redirects=False).headers["location"] == "/mes"
-    cliente.post("/config/modulos", data={"moldes": "1"}, follow_redirects=False)
-    assert 'href="/moldes"' in cliente.get("/mes").text
-    assert cliente.get("/moldes", follow_redirects=False).status_code == 200
+    cliente.post("/config/modulos", data={"modulo": "moldes", "visivel": "1"}, follow_redirects=False)
+    assert 'href="/moldes"' not in cliente.get("/mes").text                      # mostrar ≠ liberar
+    assert cliente.get("/moldes", follow_redirects=False).status_code == 303
     como(cliente, "supe")
-    assert cliente.post("/config/modulos", data={"moldes": "0"}).status_code == 403   # só gestor
-    como(cliente, "gest")
-    cliente.post("/config/modulos", data={}, follow_redirects=False)                 # caixa desmarcada
-    assert 'href="/moldes"' not in cliente.get("/mes").text
+    assert cliente.post("/config/modulos", data={"modulo": "moldes", "visivel": "0"}).status_code == 403

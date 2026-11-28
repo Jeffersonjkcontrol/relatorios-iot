@@ -10,6 +10,7 @@ pydantic-settings==2.6.1
 tzdata==2024.2
 bcrypt>=4.2.0
 itsdangerous>=2.2.0
+cryptography>=42.0.0   # assinatura Ed25519 das licenças
 
 # IA (todos opcionais - so instale os providers que voce vai usar)
 anthropic>=0.39.0

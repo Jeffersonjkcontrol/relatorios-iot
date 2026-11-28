@@ -50,3 +50,7 @@ desktop.ini
 # Arquivos temporarios
 *.tmp
 *.log
+
+# Licenças emitidas e chaves (a privada fica em ~/.jkcontrol, nunca aqui)
+*.lic
+*.pem

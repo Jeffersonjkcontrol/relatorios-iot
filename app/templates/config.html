@@ -21,12 +21,19 @@
 <section class="aba" id="aba-geral">
 <div class="card">
   <h2 class="card-titulo">Módulos</h2>
-  <form method="post" action="/config/modulos" style="display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap;">
+  {% set liberados = modulos.modulos|selectattr('estado', 'ne', 'desligado')|list %}
+  {% for m in liberados if m.menu %}
+  <form method="post" action="/config/modulos" style="display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap; margin-bottom:var(--space-2);">
+    <input type="hidden" name="modulo" value="{{ m.id }}">
     <label style="flex-direction:row; align-items:center; gap:8px; font-weight:500;">
-      <input type="checkbox" name="moldes" value="1" {% if modulo_moldes %}checked{% endif %} style="height:auto;" onchange="this.form.submit()">
-      Página Moldes</label>
-    <span class="hint">Análise por molde. Só use se o firmware das máquinas envia o molde junto com o ciclo (ex.: "Tampa|#89-0001|#30seg"); sem isso a página fica vazia.</span>
+      <input type="checkbox" name="visivel" value="1" {% if not m.oculto %}checked{% endif %} style="height:auto;" onchange="this.form.submit()">
+      Mostrar {{ m.nome }} no menu</label>
+    <span class="hint">{{ m.descricao }}{% if m.id == 'moldes' %} Requer que o firmware envie o molde junto com o ciclo (ex.: "Tampa|#89-0001|#30seg").{% endif %}</span>
   </form>
+  {% else %}
+  <p class="hint">Nenhum módulo adicional liberado nesta instalação — só o núcleo MES.</p>
+  {% endfor %}
+  <p class="hint" style="margin-top:var(--space-2);"><a href="/admin/licenca">Licença e módulos disponíveis →</a></p>
 </div>
 
 <div class="card">

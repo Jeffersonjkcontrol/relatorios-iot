@@ -32,6 +32,7 @@ CAMPOS = (
     "ciclo_padrao_s", "cavidades", "username", "role", "active", "days", "plataforma", "escopo", "url",
     "eventos", "uid", "observacao", "substituir", "platform", "device", "variable", "formato", "start", "end",
     "classe", "categoria", "liberar", "status", "cliente", "pedido", "provider", "model",
+    "modulo", "visivel",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -49,7 +50,9 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/admin/restart", "Reiniciou o sistema"),
     ("POST", r"/admin/backup", "Executou backup"),
     ("POST", r"/admin/ia", "Editou o conhecimento da IA"),
-    ("POST", r"/config/modulos", "Ligou/desligou a página Moldes"),
+    ("POST", r"/config/modulos", "Mostrou/escondeu um módulo no menu"),
+    ("POST", r"/admin/licenca/remover", "Removeu a licença"),
+    ("POST", r"/admin/licenca", "Instalou licença"),
     ("POST", r"/cadastros", "Cadastrou código RFID"),
     ("POST", r"/cadastros/(?P<id>\d+)/delete", "Excluiu código RFID"),
     ("POST", r"/relatorio", "Gerou relatório de variável"),
