@@ -598,7 +598,7 @@ async def page_admin_logs(request: Request, lines: int = 200, user: User = Depen
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
     from fastapi.responses import FileResponse
-    return FileResponse(BASE_DIR / "static" / "favicon.svg", media_type="image/svg+xml",
+    return FileResponse(BASE_DIR / "static" / "favicon.png", media_type="image/png",
                         headers={"Cache-Control": "public, max-age=86400"})
 
 
