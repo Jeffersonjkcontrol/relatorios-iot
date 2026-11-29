@@ -12,6 +12,8 @@ from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 )
 
+from app.reports import marca
+
 LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
 MAX_EVENTOS_PDF = 200
 
@@ -183,5 +185,5 @@ def build_pdf_paradas(data: dict, platform_label: str) -> bytes:
         story.append(Spacer(1, 4 * mm))
         story.append(Paragraph("Nenhuma parada registrada no período.", styles["Normal"]))
 
-    doc.build(story)
+    doc.build(story, onFirstPage=marca.no_topo, onLaterPages=marca.no_topo)
     return buf.getvalue()

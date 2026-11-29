@@ -592,6 +592,8 @@ def romaneio_pdf(romaneio_id: int) -> bytes | None:
     from reportlab.lib.units import mm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+    from app.reports import marca
+
     r = obter(romaneio_id)
     if not r:
         return None
@@ -640,7 +642,7 @@ def romaneio_pdf(romaneio_id: int) -> bytes | None:
         corpo += [Spacer(1, 3 * mm), Paragraph(f"<b>Observação:</b> {r['observacao']}", p)]
     corpo += [Spacer(1, 4 * mm), Paragraph("Documento de controle de carga. Não é nota fiscal.", p),
               Spacer(1, 8 * mm), assina]
-    doc.build(corpo)
+    doc.build(corpo, onFirstPage=marca.no_topo, onLaterPages=marca.no_topo)
     return buf.getvalue()
 
 
@@ -652,6 +654,8 @@ def etiquetas_pdf(romaneio_id: int, url_lote: str = "") -> bytes | None:
     from reportlab.graphics.shapes import Drawing
     from reportlab.lib.units import mm
     from reportlab.pdfgen import canvas
+
+    from app.reports import marca
 
     r = obter(romaneio_id)
     if not r:
@@ -697,6 +701,7 @@ def etiquetas_pdf(romaneio_id: int, url_lote: str = "") -> bytes | None:
         campo(alt - 56 * mm, "Lote" + ("s" if len(lotes) > 1 else ""), ", ".join(lotes) or "—", 8, largura=56)
         pdf.setFont("Helvetica", 7)
         pdf.drawString(5 * mm, 4 * mm, f"Romaneio {r['numero']}" + (f"  ·  Nota: {r['documento']}" if r["documento"] else ""))
+        marca.em_etiqueta(pdf, larg, y=3 * mm, altura=7.5 * mm)
         pdf.showPage()
     pdf.save()
     return buf.getvalue()

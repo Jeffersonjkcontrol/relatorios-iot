@@ -14,6 +14,7 @@ from reportlab.platypus import (
 )
 
 from app.clients.ubidots import ValuePoint
+from app.reports import marca
 from app.transforms import Transform, apply_value, format_br, format_value
 
 LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
@@ -145,5 +146,5 @@ def build_pdf(
         ]))
         story.append(tbl)
 
-    doc.build(story)
+    doc.build(story, onFirstPage=marca.no_topo, onLaterPages=marca.no_topo)
     return buf.getvalue()

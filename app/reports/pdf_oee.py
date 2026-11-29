@@ -13,6 +13,7 @@ from reportlab.platypus import (
 )
 
 from app.oee import OEEResult
+from app.reports import marca
 from app.transforms import format_br
 
 LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
@@ -212,5 +213,5 @@ def build_pdf_oee(
         for w in r.warnings:
             story.append(Paragraph(f"&bull; {w}", ParagraphStyle("W", parent=styles["Normal"], fontSize=9, textColor=colors.HexColor("#92400e"))))
 
-    doc.build(story)
+    doc.build(story, onFirstPage=marca.no_topo, onLaterPages=marca.no_topo)
     return buf.getvalue()

@@ -120,6 +120,8 @@ def etiqueta_pdf(codigo: str, url: str) -> bytes | None:
     from reportlab.lib.units import mm
     from reportlab.pdfgen import canvas
 
+    from app.reports import marca
+
     g = genealogia(codigo)
     if not g:
         return None
@@ -157,6 +159,7 @@ def etiqueta_pdf(codigo: str, url: str) -> bytes | None:
     pdf.setFillGray(0)
     pdf.setFont("Courier-Bold", 10)
     pdf.drawString(5 * mm, 4.5 * mm, lt["codigo"])
+    marca.em_etiqueta(pdf, larg, y=14 * mm, altura=8 * mm)
     pdf.showPage()
     pdf.save()
     return buf.getvalue()
