@@ -119,6 +119,7 @@ class Coletor:
             from app.mes import retencao
             self._ultimo_expurgo_dia = hoje
             await asyncio.to_thread(retencao.expurgar)
+            await asyncio.to_thread(retencao.expurgar_processo)
         dias = config.get_int("auto_concluir_dias", 0)
         if dias > 0 and config.mes_ativo():
             n = await asyncio.to_thread(ordens.encerrar_inativas, dias)

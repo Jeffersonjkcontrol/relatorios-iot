@@ -37,7 +37,8 @@ CAMPOS = (
     "lote_codigo", "contado", "minimo", "estoque_minimo", "fornecedor", "molde_codigo", "molde_id", "moldes", "peso_galho_g", "uf",
     "cidade", "data_entrega", "data_pedido", "ordem_ids", "data_prevista", "preco_unitario", "prazo_compra_dias",
     "lote_compra", "custo_hora_padrao", "placa", "motorista", "transportadora", "sim", "automatico",
-    "funcionario_codigo", "maquinas", "valida_ate",
+    "funcionario_codigo", "maquinas", "valida_ate", "itens", "parametro_id", "valor", "origem",
+    "variavel", "unidade", "nominal",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -105,6 +106,12 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/api/mes/romaneios/(?P<id>\d+)/reabrir", "Reabriu romaneio"),
     ("DELETE", r"/api/mes/romaneios/(?P<id>\d+)", "Excluiu romaneio"),
     ("POST", r"/api/mes/romaneios", "Salvou romaneio"),
+    ("POST", r"/api/mes/processo/parametros", "Salvou parâmetro de processo"),
+    ("DELETE", r"/api/mes/processo/parametros/(?P<id>\d+)", "Excluiu parâmetro de processo"),
+    ("POST", r"/api/mes/processo/receitas", "Salvou receita de processo"),
+    ("DELETE", r"/api/mes/processo/receitas/(?P<id>\d+)", "Excluiu receita de processo"),
+    ("POST", r"/api/mes/processo/leituras", "Lançou leitura de processo"),
+    ("DELETE", r"/api/mes/processo/leituras/(?P<id>\d+)", "Excluiu leitura de processo"),
     ("POST", r"/api/mes/operadores/habilitacoes", "Salvou habilitação de operador"),
     ("DELETE", r"/api/mes/operadores/habilitacoes/(?P<id>\d+)", "Excluiu habilitação de operador"),
     ("POST", r"/api/mes/clientes", "Salvou cliente"),

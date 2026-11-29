@@ -430,6 +430,41 @@ ponto, jornada nem folha — o tempo é tempo de máquina.
 
 Permissão *Produção por operador* (o supervisor tem por padrão; o operador não).
 
+## 6h2. Processo e receitas (módulo Processo e receitas)
+
+Aba **Processo** da Fábrica. Guarda a faixa-padrão de cada parâmetro de processo
+por produto e/ou molde e avisa quando a máquina sai dela. Nunca bloqueia a produção.
+
+- **Parâmetros** (cadastro no fim da aba). Cada um tem uma origem:
+  - *Tempo de ciclo*: o `ciclo` que a Nitron já publica. A cada 10 min vira uma
+    leitura = mediana dos ciclos da janela (mínimo 3 ciclos). Já vem cadastrado.
+  - *Variável da máquina*: outra variável que o dispositivo publique na plataforma
+    (ex.: `temp_bico`). Cadastrada aqui, o coletor passa a buscá-la sozinho. Hoje o
+    firmware Nitron só publica o ciclo; temperaturas e pressões dependem de o
+    firmware (ou um supervisório, pela API) passar a enviar.
+  - *Lançamento manual*: o preparador/operador lança o valor (botão **Lançar
+    leitura**, permissão *Apontar*).
+- **Receita** = nominal, mínimo e máximo de cada parâmetro para um produto, um
+  molde ou os dois. Vale a mais específica: produto + molde, depois só o molde,
+  depois só o produto. O molde da máquina vem do contexto do ciclo; sem ele, o da OP
+  (na OP de conjunto, o molde da peça daquela máquina). Toda alteração dos itens
+  abre uma **revisão** (quem, quando, motivo e as faixas da época).
+- **Leitura**: grava junto a OP, o molde, a receita/revisão e a faixa vigente
+  naquele instante — mudar a receita depois não reescreve o histórico.
+- **Agora nas máquinas**: em cada máquina com OP ou ciclando, a receita e o último
+  valor de cada parâmetro (verde dentro, vermelho fora, cinza sem leitura). Leitura
+  automática vale por 30 min; manual, até 12 h ou até a OP trocar. Clique abre o
+  gráfico com a faixa.
+- **Alerta**: fora da faixa aparece na aba e na Visão geral, e dispara o webhook
+  `processo.fora_da_faixa` (uma vez por saída; `processo.normalizado` quando volta).
+- **Desvios no período**, resumo por máquina e parâmetro (% fora, mín./média/máx.)
+  e CSV das leituras.
+- Leituras automáticas são guardadas por 365 dias (Configurações → Coleta MES;
+  0 = sempre); as manuais ficam sempre.
+
+Ver é para todos; parâmetros e receitas exigem a permissão *Processo e receitas*
+(o supervisor tem por padrão).
+
 ## 6i. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
@@ -525,6 +560,10 @@ Documentação interativa em `/docs` (com login).
 | POST | `/api/v1/romaneios/{numero}/documento` | `{documento}` — o emissor devolve o nº da nota emitida |
 | GET | `/api/v1/rastrear/{codigo}` | de um lote (MP ou produção) ou OP até os clientes que receberam |
 | GET | `/api/v1/operadores?periodo=hoje\|ontem\|7d\|30d&maquina_id=` | produção por operador: tempo no posto, peças, refugo, desempenho, por máquina e por dia (módulo Produção por operador) |
+| GET / POST | `/api/v1/processo/receitas` | receitas de processo; POST `{produto_codigo?, molde_codigo?, motivo?, itens: [{parametro, nominal?, minimo?, maximo?}]}` cria ou substitui pela chave produto + molde (módulo Processo e receitas) |
+| GET | `/api/v1/processo/situacao` | agora: receita e último valor de cada parâmetro por máquina, e os que estão fora da faixa |
+| POST | `/api/v1/processo/leituras` | `{maquina, parametro, valor, ts_ms?, observacao?}` — leituras vindas de um supervisório; fora da faixa dispara o webhook |
+| GET | `/api/v1/processo/leituras?periodo=` | resumo por máquina e parâmetro e os desvios do período |
 
 As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas aceitam
 um objeto ou uma lista e devolvem o resultado item a item.
@@ -542,7 +581,7 @@ Datas: `AAAA-MM-DD` ou `AAAA-MM-DDTHH:MM` (horário da fábrica).
 O MES faz `POST` no endereço cadastrado quando ocorre um evento: `ordem.criada`,
 `ordem.liberada`, `ordem.iniciada`, `ordem.pausada`, `ordem.concluida`,
 `ordem.cancelada`, `ordem.meta_atingida`, `refugo.apontado`, `inspecao.registrada`,
-`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `romaneio.expedido`, `parada.iniciada`, `parada.encerrada`.
+`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `romaneio.expedido`, `processo.fora_da_faixa`, `processo.normalizado`, `parada.iniciada`, `parada.encerrada`.
 
 - Corpo: `{"evento": "...", "ts_ms": ..., "dados": {...}}`.
 - Cabeçalhos: `X-MES-Evento` e `X-MES-Assinatura: sha256=<HMAC-SHA256 do corpo com o segredo>`.
@@ -569,6 +608,7 @@ app/mes/
   apontamentos.py      refugo, matéria-prima, motivo manual
   previsao.py          previsão de término da OP, situação da preventiva
   qualidade.py         plano de inspeção e inspeções (módulo Qualidade)
+  processo.py          parâmetros, receitas (revisões), leituras e faixa (módulo Processo e receitas)
   retencao.py          expurgo dos ciclos brutos antigos
   parceiros.py         clientes e fornecedores (Cadastros mestres)
   ficha.py             ficha técnica e roteiro

@@ -1,0 +1,383 @@
+{# Aba Processo da Fábrica (módulo Processo e receitas). Importado por mes.html:
+   secao(escrita) vai no conteúdo; script(escrita) vai DENTRO do script da página, logo depois de ABAS. #}
+
+{% macro secao(escrita) %}
+<section class="aba hidden" id="aba-processo">
+  <div class="card warnings" id="proc-alertas" hidden style="margin-top:0;"></div>
+  <div class="stats-grid" id="proc-kpis"></div>
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+      <h2 class="card-titulo" style="margin:0; flex:1;">Agora nas máquinas</h2>
+      {% if escrita %}<button type="button" class="btn-primary" id="proc-btn-lancar" hidden>Lançar leitura</button>{% endif %}
+    </div>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th>OP · produto · molde</th><th>Receita</th><th>Parâmetros (valor e faixa)</th>
+    </tr></thead><tbody id="proc-agora"></tbody></table></div>
+    <p class="hint">Clique num parâmetro para ver o gráfico das últimas horas. Valor automático vale por 30 min; lançado à mão, até 12 h ou até a OP trocar.
+      Fora da faixa vira alerta e webhook, mas nunca bloqueia a produção.</p>
+  </div>
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+      <h2 class="card-titulo" style="margin:0; flex:1;">Desvios no período</h2>
+      <a class="btn-secondary" id="proc-csv" href="#" style="text-decoration:none;">Baixar leituras (CSV)</a>
+    </div>
+    <div class="table-wrap" style="max-height:360px; overflow:auto;"><table class="moldes-table"><thead><tr>
+      <th>Quando</th><th>Máquina</th><th>Parâmetro</th><th class="num">Valor</th><th>Faixa</th><th>OP</th><th>Origem</th>
+    </tr></thead><tbody id="proc-desvios"></tbody></table></div>
+    <h3 class="sub" style="margin-top:var(--space-4);">Por máquina e parâmetro</h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th>Parâmetro</th><th class="num">Leituras</th><th class="num">Fora</th><th class="num">% fora</th>
+      <th class="num">Mín.</th><th class="num">Média</th><th class="num">Máx.</th>
+    </tr></thead><tbody id="proc-resumo"></tbody></table></div>
+  </div>
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+      <h2 class="card-titulo" style="margin:0; flex:1;">Receitas</h2>
+      <input id="proc-busca" placeholder="Buscar produto ou molde" style="max-width:240px;">
+      {% if escrita %}<button type="button" class="btn-primary" id="proc-nova" hidden>Nova receita</button>{% endif %}
+    </div>
+    <p class="hint">A faixa de cada parâmetro por produto e/ou molde. Vale a mais específica: produto + molde, depois só o molde, depois só o produto.
+      Toda alteração abre uma revisão nova; cada leitura guarda a faixa e a revisão daquele momento.</p>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Produto</th><th>Molde</th><th>Parâmetros</th><th class="num">Rev.</th><th>Alterada</th><th></th>
+    </tr></thead><tbody id="proc-receitas"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Parâmetros de processo</h2>
+    <p class="hint">O tempo de ciclo já vem da máquina. Outras variáveis que o dispositivo publique (ex.: <code>temp_bico</code>) passam a ser coletadas
+      quando cadastradas como “variável da máquina”. O que não vem da máquina é lançado à mão pelo preparador ou operador.</p>
+    {% if escrita %}
+    <form id="form-param" hidden style="display:grid; gap:var(--space-3); margin-bottom:var(--space-4);">
+      <input type="hidden" name="param_id">
+      <div class="grid">
+        <label>Código<input name="codigo" required maxlength="40" placeholder="ex.: temp_bico"></label>
+        <label>Nome<input name="nome" required maxlength="80" placeholder="ex.: Temperatura do bico"></label>
+        <label>Unidade<input name="unidade" maxlength="12" placeholder="°C, bar, s, mm/s"></label>
+        <label>Origem<select name="origem">
+          <option value="manual">Lançamento manual</option><option value="variavel">Variável da máquina (coletada)</option>
+        </select></label>
+        <label>Variável na plataforma<input name="variavel" maxlength="80" placeholder="label da variável"></label>
+        <label>Casas decimais<input name="casas" type="number" min="0" max="4" value="1"></label>
+        <label style="flex-direction:row; align-items:center; gap:6px;"><input type="checkbox" name="ativo" checked style="height:auto;"> Ativo</label>
+      </div>
+      <p class="error" id="param-erro"></p>
+      <div style="display:flex; gap:var(--space-2);"><button type="submit" class="btn-primary">Salvar parâmetro</button>
+        <button type="button" class="btn-secondary" id="param-limpar">Limpar</button></div>
+    </form>
+    {% endif %}
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Código</th><th>Nome</th><th>Unidade</th><th>Origem</th><th class="num">Receitas</th><th></th>
+    </tr></thead><tbody id="proc-params"></tbody></table></div>
+  </div>
+</section>
+
+<dialog id="dlg-receita" class="dlg" style="max-width:880px;">
+  <form id="form-receita" method="dialog" style="display:grid; gap:var(--space-3);">
+    <h2 class="card-titulo" id="rec-titulo">Receita</h2>
+    <input type="hidden" name="rec_id">
+    <div class="grid">
+      <label>Produto <span class="hint">(opcional se tiver molde)</span><select name="produto_id"></select></label>
+      <label>Molde <span class="hint">(opcional se tiver produto)</span><select name="molde_id"></select></label>
+      <label>Observação<input name="observacao" maxlength="500" placeholder="ex.: material PP H503, secagem 2 h"></label>
+      <label>Motivo da alteração<input name="motivo" maxlength="300" placeholder="vai para a revisão"></label>
+    </div>
+    <div><table class="moldes-table" style="table-layout:fixed; width:100%;"><thead><tr>
+      <th style="width:40%;">Parâmetro</th><th class="num">Nominal</th><th class="num">Mínimo</th><th class="num">Máximo</th><th style="width:48px;"></th>
+    </tr></thead><tbody id="rec-itens"></tbody></table></div>
+    <div><button type="button" class="btn-secondary" id="rec-add">+ parâmetro</button></div>
+    <div id="rec-revisoes"></div>
+    <p class="error" id="rec-erro"></p>
+    <div class="actions">
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="submit" class="btn-primary" id="rec-salvar">Salvar receita</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-leitura" class="dlg" style="max-width:520px;">
+  <form id="form-leitura" method="dialog" style="display:grid; gap:var(--space-3);">
+    <h2 class="card-titulo">Lançar leitura de processo</h2>
+    <label>Máquina<select name="maquina_id" required></select></label>
+    <label>Parâmetro<select name="parametro_id" required></select></label>
+    <label>Valor <span class="hint" id="lei-faixa"></span><input name="valor" required inputmode="decimal" autocomplete="off"></label>
+    <label>Observação<input name="observacao" maxlength="300" placeholder="opcional"></label>
+    <p class="error" id="lei-erro"></p>
+    <div class="actions">
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="submit" class="btn-primary">Lançar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-proc-graf" class="dlg" style="max-width:920px; width:92vw;">
+  <div>
+    <h2 class="card-titulo" id="pg-titulo"></h2>
+    <div style="display:flex; gap:var(--space-2); align-items:center; margin-bottom:var(--space-2);">
+      <span class="hint">Janela:</span>
+      <select id="pg-horas" style="max-width:140px;"><option value="4">4 horas</option><option value="12" selected>12 horas</option>
+        <option value="24">24 horas</option><option value="72">3 dias</option><option value="168">7 dias</option></select>
+      <span class="hint" id="pg-info"></span>
+    </div>
+    <div id="pg-svg" style="width:100%;"></div>
+    <div class="actions"><button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+  </div>
+</dialog>
+{% endmacro %}
+
+{% macro script(escrita) %}
+/* ---------------- processo e receitas (módulo Processo e receitas) ---------------- */
+const PROC_ESCRITA = {{ 'true' if escrita else 'false' }};
+const PROC_EDITA = PROC_ESCRITA && !!PODE.processo, PROC_LANCA = PROC_ESCRITA && !!PODE.apontar;
+let PROC = {situacao: null, params: [], receitas: [], opcoes: null, graf: null};
+// mínimo = casas do parâmetro; até 2 casas para não arredondar 53,5 para 54 perto do limite
+const pfmt = (v, casas) => v == null ? '—' : Number(v).toLocaleString('pt-BR', {minimumFractionDigits: casas ?? 1, maximumFractionDigits: Math.max(casas ?? 1, 2)});
+const pfaixa = (x, casas) => x.minimo == null ? `até ${pfmt(x.maximo, casas)}` : x.maximo == null ? `a partir de ${pfmt(x.minimo, casas)}` : `${pfmt(x.minimo, casas)} – ${pfmt(x.maximo, casas)}`;
+const ORIGEM_PROC = {ciclo: 'tempo de ciclo', variavel: 'variável da máquina', manual: 'manual'};
+const pnum = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
+
+async function processoAba() {
+  const [s, r, ps, rs] = await Promise.all([jget('/api/mes/processo/situacao'), jget('/api/mes/processo/relatorio?' + q()),
+                                            jget('/api/mes/processo/parametros'), jget('/api/mes/processo/receitas')]);
+  PROC.situacao = s; PROC.params = ps; PROC.receitas = rs;
+  const g = r.geral;
+  $('mes-sub').textContent = r.periodo.rotulo + ' · processo e receitas';
+  $('proc-csv').href = '/api/mes/processo/leituras.csv?' + q();
+  $('proc-kpis').innerHTML = stat('Fora da faixa agora', s.alertas.length) + stat('Leituras no período', num(g.leituras)) +
+    stat('Fora da faixa no período', num(g.fora) + (g.pct_fora == null ? '' : ` <span class="hint">(${String(g.pct_fora).replace('.', ',')}%)</span>`)) +
+    stat('Máquinas com desvio', g.maquinas_com_desvio) + stat('Receitas', rs.filter(x => x.ativo).length);
+  procAlertas(s, 'proc-alertas', false);
+
+  const chip = (m, x) => {
+    const cls = x.situacao === 'fora' ? 'chip-critico' : x.situacao === 'ok' ? 'chip-ok' : '';
+    const val = x.valor == null ? 'sem leitura' : pfmt(x.valor, x.casas) + (x.unidade ? ' ' + esc(x.unidade) : '');
+    const tip = `${x.nome}: faixa ${pfaixa(x, x.casas)}${x.nominal != null ? ', nominal ' + pfmt(x.nominal, x.casas) : ''}` +
+      (x.ts_ms ? ` · ${hora(x.ts_ms)}${x.usuario ? ' por ' + x.usuario : ''}` : '') + ` (${ORIGEM_PROC[x.origem]})`;
+    return `<span role="button" tabindex="0" class="chip ${cls}" title="${esc(tip)}" data-graf="${m.maquina_id}:${x.parametro_id}" style="cursor:pointer; margin:2px; display:inline-block;">
+      ${esc(x.nome)}: <strong>${val}</strong> <span style="opacity:.75;">(${pfaixa(x, x.casas)})</span></span>`;
+  };
+  $('proc-agora').innerHTML = s.maquinas.length ? s.maquinas.map(m => `<tr>
+      <td><strong>${esc(m.maquina)}</strong></td>
+      <td>${m.ordem ? 'OP ' + esc(m.ordem) : '<span class="hint">sem OP</span>'}${m.produto ? ' · ' + esc(m.produto.codigo) : ''}${m.molde ? ' · <span class="hint">molde</span> ' + esc(m.molde.codigo) : ''}</td>
+      <td>${m.receita ? `rev. ${m.receita.revisao} <span class="hint">(${m.receita.por})</span>` : '<span class="chip">sem receita</span>'}</td>
+      <td>${m.parametros.map(x => chip(m, x)).join('') || '<span class="hint">—</span>'}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="hint">Nenhuma máquina com OP ou ciclando agora.</td></tr>';
+  $('proc-agora').querySelectorAll('[data-graf]').forEach(b => b.onclick = () => { const [mq, pr] = b.dataset.graf.split(':'); abrirGrafico(+mq, +pr); });
+
+  const origem = d => d.origem === 'manual' ? 'manual' + (d.usuario ? ' · ' + esc(d.usuario) : '') : 'automática';
+  $('proc-desvios').innerHTML = r.desvios.length ? r.desvios.map(d => `<tr><td>${hora(d.ts_ms)}</td><td>${esc(d.maquina)}</td>
+      <td>${esc(d.parametro)}</td><td class="num"><span class="chip chip-critico">${pfmt(d.valor, d.casas)} ${esc(d.unidade)}</span></td>
+      <td>${pfaixa(d, d.casas)}${d.revisao ? ' <span class="hint">rev. ' + d.revisao + '</span>' : ''}</td><td>${esc(d.ordem || '—')}</td>
+      <td>${origem(d)}${d.observacao ? ' <span class="hint">' + esc(d.observacao) + '</span>' : ''}</td></tr>`).join('')
+    : '<tr><td colspan="7" class="hint">Nenhuma leitura fora da faixa no período.</td></tr>';
+  $('proc-resumo').innerHTML = r.resumo.length ? r.resumo.map(x => `<tr><td>${esc(x.maquina)}</td><td>${esc(x.parametro)}${x.unidade ? ' <span class="hint">' + esc(x.unidade) + '</span>' : ''}</td>
+      <td class="num">${num(x.leituras)}</td><td class="num">${x.fora ? '<strong>' + num(x.fora) + '</strong>' : '0'}</td>
+      <td class="num">${x.pct_fora == null ? '<span class="hint">sem receita</span>' : String(x.pct_fora).replace('.', ',') + '%'}</td>
+      <td class="num">${pfmt(x.minimo, x.casas)}</td><td class="num">${pfmt(x.media, x.casas)}</td><td class="num">${pfmt(x.maximo, x.casas)}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="hint">Nenhuma leitura no período.</td></tr>';
+
+  desenharReceitas();
+  $('proc-params').innerHTML = ps.map(p => `<tr${p.ativo ? '' : ' style="opacity:.55;"'}><td><code>${esc(p.codigo)}</code></td><td>${esc(p.nome)}${p.ativo ? '' : ' <span class="chip">inativo</span>'}</td>
+      <td>${esc(p.unidade)}</td><td>${ORIGEM_PROC[p.origem]}${p.variavel ? ' <code>' + esc(p.variavel) + '</code>' : ''}</td><td class="num">${p.receitas}</td>
+      <td style="white-space:nowrap;">${PROC_EDITA ? `<button type="button" class="btn-secondary" style="padding:2px 10px;" data-pedit="${p.id}">editar</button>
+        ${p.origem !== 'ciclo' ? `<button type="button" class="btn-secondary" style="padding:2px 10px;" data-pdel="${p.id}">excluir</button>` : ''}` : ''}</td></tr>`).join('');
+  $('proc-params').querySelectorAll('[data-pedit]').forEach(b => b.onclick = () => editarParametro(PROC.params.find(p => p.id === +b.dataset.pedit)));
+  $('proc-params').querySelectorAll('[data-pdel]').forEach(b => b.onclick = async () => {
+    if (!confirm('Excluir este parâmetro?')) return;
+    const resp = await fetch('/api/mes/processo/parametros/' + b.dataset.pdel, {method: 'DELETE'});
+    if (!resp.ok) { alert((await resp.json().catch(() => ({}))).detail || 'Falha ao excluir.'); return; }
+    processoAba();
+  });
+  if (PROC_EDITA) { $('form-param').hidden = false; $('proc-nova').hidden = false; }
+  if (PROC_LANCA && $('proc-btn-lancar')) $('proc-btn-lancar').hidden = !ps.some(p => p.ativo && p.origem === 'manual');
+}
+
+function procAlertas(s, id, comLink) {
+  const el = $(id);
+  if (!el) return;
+  el.hidden = !s.alertas.length;
+  if (s.alertas.length) el.innerHTML = `<strong>Processo fora da faixa:</strong> ${s.alertas.slice(0, 8).map(a =>
+    `${esc(a.maquina)} — ${esc(a.nome)} ${pfmt(a.valor, a.casas)}${a.unidade ? ' ' + esc(a.unidade) : ''} (faixa ${pfaixa(a, a.casas)})`).join('; ')}${s.alertas.length > 8 ? ` e mais ${s.alertas.length - 8}` : ''}.` +
+    (comLink ? ' <a href="#processo" onclick="mostrar(\'processo\'); return false;">Ver processo</a>' : '');
+}
+async function alertasProcesso() {
+  const s = await jget('/api/mes/processo/situacao').catch(() => null);
+  if (s) procAlertas(s, 'alerta-processo', true);
+}
+
+function desenharReceitas() {
+  const termo = ($('proc-busca').value || '').trim().toLowerCase();
+  const lista = PROC.receitas.filter(r => !termo || [r.produto_codigo, r.produto_descricao, r.molde_codigo, r.molde_descricao]
+    .some(v => (v || '').toLowerCase().includes(termo)));
+  $('proc-receitas').innerHTML = lista.length ? lista.map(r => `<tr${r.ativo ? '' : ' style="opacity:.55;"'}>
+      <td>${r.produto_codigo ? esc(r.produto_codigo) + ' <span class="hint">' + esc(r.produto_descricao) + '</span>' : '<em>qualquer</em>'}</td>
+      <td>${r.molde_codigo ? esc(r.molde_codigo) + ' <span class="hint">' + esc(r.molde_descricao) + '</span>' : '<em>qualquer</em>'}</td>
+      <td>${r.itens.map(i => `${esc(i.nome)} <span class="hint">${pfaixa(i, i.casas)}${i.unidade ? ' ' + esc(i.unidade) : ''}</span>`).join('<br>')}</td>
+      <td class="num">${r.revisao}</td><td>${hora(r.atualizado_ms)}${r.atualizado_por ? ' <span class="hint">' + esc(r.atualizado_por) + '</span>' : ''}</td>
+      <td style="white-space:nowrap;"><button type="button" class="btn-secondary" style="padding:2px 10px;" data-rec="${r.id}">${PROC_EDITA ? 'editar' : 'ver'}</button>
+        ${PROC_EDITA ? `<button type="button" class="btn-secondary" style="padding:2px 10px;" data-rdel="${r.id}">excluir</button>` : ''}</td></tr>`).join('')
+    : `<tr><td colspan="6" class="hint">${PROC.receitas.length ? 'Nenhuma receita com esse termo.' : 'Nenhuma receita cadastrada ainda.'}</td></tr>`;
+  $('proc-receitas').querySelectorAll('[data-rec]').forEach(b => b.onclick = () => abrirReceita(+b.dataset.rec));
+  $('proc-receitas').querySelectorAll('[data-rdel]').forEach(b => b.onclick = async () => {
+    if (!confirm('Excluir esta receita? As leituras já gravadas continuam com a faixa da época.')) return;
+    const resp = await fetch('/api/mes/processo/receitas/' + b.dataset.rdel, {method: 'DELETE'});
+    if (!resp.ok) { alert((await resp.json().catch(() => ({}))).detail || 'Falha ao excluir.'); return; }
+    processoAba();
+  });
+}
+$('proc-busca').oninput = desenharReceitas;
+
+/* ---- receita ---- */
+function linhaReceita(it) {
+  const tr = document.createElement('tr');
+  const opts = PROC.params.filter(p => p.ativo || p.id === it?.parametro_id)
+    .map(p => `<option value="${p.id}"${p.id === it?.parametro_id ? ' selected' : ''}>${esc(p.nome)}${p.unidade ? ' (' + esc(p.unidade) + ')' : ''}</option>`).join('');
+  const v = x => x == null ? '' : String(x).replace('.', ',');
+  tr.innerHTML = `<td><select name="parametro_id" style="width:100%; min-width:0; box-sizing:border-box;"><option value="">Escolha…</option>${opts}</select></td>
+    <td><input name="nominal" inputmode="decimal" value="${v(it?.nominal)}" style="text-align:right; width:100%; min-width:0; box-sizing:border-box;"></td>
+    <td><input name="minimo" inputmode="decimal" value="${v(it?.minimo)}" style="text-align:right; width:100%; min-width:0; box-sizing:border-box;"></td>
+    <td><input name="maximo" inputmode="decimal" value="${v(it?.maximo)}" style="text-align:right; width:100%; min-width:0; box-sizing:border-box;"></td>
+    <td><button type="button" class="btn-secondary" style="padding:2px 8px;" title="tirar">×</button></td>`;
+  tr.querySelector('button').onclick = () => tr.remove();
+  if (!PROC_EDITA) tr.querySelectorAll('input, select, button').forEach(e => e.disabled = true);
+  $('rec-itens').appendChild(tr);
+}
+async function abrirReceita(id) {
+  if (PROC_EDITA && !PROC.opcoes) PROC.opcoes = await jget('/api/mes/processo/opcoes');
+  const f = $('form-receita'), r = id ? await jget('/api/mes/processo/receitas/' + id) : null;
+  const op = PROC.opcoes || {produtos: r && r.produto_id ? [{id: r.produto_id, codigo: r.produto_codigo, descricao: r.produto_descricao}] : [],
+                             moldes: r && r.molde_id ? [{id: r.molde_id, codigo: r.molde_codigo, descricao: r.molde_descricao}] : []};
+  f.produto_id.innerHTML = '<option value="">— qualquer produto —</option>' + op.produtos.map(p => `<option value="${p.id}">${esc(p.codigo)} — ${esc(p.descricao)}</option>`).join('');
+  f.molde_id.innerHTML = '<option value="">— qualquer molde —</option>' + op.moldes.map(m => `<option value="${m.id}">${esc(m.codigo)} — ${esc(m.descricao)}</option>`).join('');
+  f.rec_id.value = r ? r.id : ''; f.produto_id.value = r?.produto_id || ''; f.molde_id.value = r?.molde_id || '';
+  f.observacao.value = r?.observacao || ''; f.motivo.value = '';
+  $('rec-titulo').textContent = r ? `Receita · revisão ${r.revisao}` : 'Nova receita';
+  $('rec-itens').innerHTML = '';
+  (r ? r.itens : [{parametro_id: PROC.params.find(p => p.origem === 'ciclo' && p.ativo)?.id}]).forEach(linhaReceita);
+  $('rec-revisoes').innerHTML = r && r.revisoes.length ? `<details><summary class="hint">Revisões (${r.revisoes.length})</summary>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr><th class="num">Rev.</th><th>Quando</th><th>Quem</th><th>Motivo</th><th>Faixas</th></tr></thead><tbody>
+    ${r.revisoes.map(v => `<tr><td class="num">${v.revisao}</td><td>${hora(v.ts_ms)}</td><td>${esc(v.usuario)}</td><td>${esc(v.motivo)}</td>
+      <td>${v.itens.map(i => `${esc(i.parametro)} ${pfaixa(i, 0)}`).join('; ')}</td></tr>`).join('')}</tbody></table></div></details>` : '';
+  $('rec-erro').textContent = '';
+  [...f.elements].forEach(e => { if (e.name && e.name !== 'rec_id') e.disabled = !PROC_EDITA; });
+  $('rec-add').hidden = $('rec-salvar').hidden = !PROC_EDITA;
+  $('dlg-receita').showModal();
+}
+$('rec-add').onclick = () => linhaReceita(null);
+$('form-receita').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  const itens = [...$('rec-itens').querySelectorAll('tr')].map(tr => ({
+    parametro_id: tr.querySelector('[name=parametro_id]').value, nominal: pnum(tr.querySelector('[name=nominal]').value),
+    minimo: pnum(tr.querySelector('[name=minimo]').value), maximo: pnum(tr.querySelector('[name=maximo]').value)}))
+    .filter(i => i.parametro_id);
+  try {
+    await post('/api/mes/processo/receitas', {id: f.rec_id.value ? +f.rec_id.value : null, produto_id: f.produto_id.value || null,
+      molde_id: f.molde_id.value || null, observacao: f.observacao.value, motivo: f.motivo.value, itens});
+    $('dlg-receita').close();
+    processoAba();
+  } catch (e) { $('rec-erro').textContent = e.message; }
+};
+if ($('proc-nova')) $('proc-nova').onclick = () => abrirReceita(null);
+
+/* ---- parâmetros ---- */
+function editarParametro(p) {
+  const f = $('form-param');
+  f.param_id.value = p ? p.id : ''; f.codigo.value = p?.codigo || ''; f.nome.value = p?.nome || ''; f.unidade.value = p?.unidade || '';
+  f.origem.value = p && p.origem !== 'ciclo' ? p.origem : 'manual'; f.variavel.value = p?.variavel || '';
+  f.casas.value = p ? p.casas : 1; f.ativo.checked = p ? !!p.ativo : true;
+  f.codigo.disabled = f.origem.disabled = !!p && p.origem === 'ciclo';
+  f.variavel.disabled = f.origem.value !== 'variavel' || f.origem.disabled;
+  $('param-erro').textContent = '';
+  if (p) f.scrollIntoView({behavior: 'smooth', block: 'center'});
+}
+if ($('form-param')) {
+  const f = $('form-param');
+  f.origem.onchange = () => { f.variavel.disabled = f.origem.value !== 'variavel'; };
+  $('param-limpar').onclick = () => editarParametro(null);
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      await post('/api/mes/processo/parametros', {id: f.param_id.value ? +f.param_id.value : null, codigo: f.codigo.value, nome: f.nome.value,
+        unidade: f.unidade.value, origem: f.origem.value, variavel: f.variavel.value, casas: f.casas.value, ativo: f.ativo.checked});
+      editarParametro(null);
+      processoAba();
+    } catch (e) { $('param-erro').textContent = e.message; }
+  };
+  editarParametro(null);
+}
+
+/* ---- leitura manual ---- */
+function abrirLeitura(maquinaId, parametroId) {
+  const f = $('form-leitura'), s = PROC.situacao;
+  const manuais = PROC.params.filter(p => p.ativo && p.origem === 'manual');
+  f.maquina_id.innerHTML = s.maquinas.map(m => `<option value="${m.maquina_id}">${esc(m.maquina)}${m.ordem ? ' · OP ' + esc(m.ordem) : ''}</option>`).join('')
+    || '<option value="">Nenhuma máquina com OP agora</option>';
+  f.parametro_id.innerHTML = manuais.map(p => `<option value="${p.id}">${esc(p.nome)}${p.unidade ? ' (' + esc(p.unidade) + ')' : ''}</option>`).join('');
+  if (maquinaId) f.maquina_id.value = maquinaId;
+  if (parametroId) f.parametro_id.value = parametroId;
+  const faixa = () => {
+    const m = s.maquinas.find(x => x.maquina_id === +f.maquina_id.value);
+    const it = m && m.parametros.find(x => x.parametro_id === +f.parametro_id.value);
+    $('lei-faixa').textContent = it ? `(faixa ${pfaixa(it, it.casas)}${it.nominal != null ? ', nominal ' + pfmt(it.nominal, it.casas) : ''})` : '(sem faixa na receita desta máquina)';
+  };
+  f.maquina_id.onchange = f.parametro_id.onchange = faixa; faixa();
+  f.valor.value = ''; f.observacao.value = ''; $('lei-erro').textContent = '';
+  $('dlg-leitura').showModal();
+  f.valor.focus();
+}
+if ($('proc-btn-lancar')) $('proc-btn-lancar').onclick = () => abrirLeitura();
+$('form-leitura').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    const r = await post('/api/mes/processo/leituras', {maquina_id: +f.maquina_id.value, parametro_id: +f.parametro_id.value,
+      valor: f.valor.value, observacao: f.observacao.value});
+    $('dlg-leitura').close();
+    if (r.fora) alert(`Atenção: ${r.parametro} ${String(r.valor).replace('.', ',')} está FORA da faixa (${pfaixa(r, 0)}). A leitura foi gravada.`);
+    processoAba();
+  } catch (e) { $('lei-erro').textContent = e.message; }
+};
+
+/* ---- gráfico ---- */
+async function abrirGrafico(maquinaId, parametroId) {
+  PROC.graf = {maquinaId, parametroId};
+  const m = PROC.situacao.maquinas.find(x => x.maquina_id === maquinaId);
+  const it = m && m.parametros.find(x => x.parametro_id === parametroId);
+  $('pg-titulo').textContent = `${m ? m.maquina : ''} · ${it ? it.nome : ''}`;
+  if (!$('dlg-proc-graf').open) $('dlg-proc-graf').showModal();
+  const h = await jget(`/api/mes/processo/historico?maquina_id=${maquinaId}&parametro_id=${parametroId}&horas=${$('pg-horas').value}`);
+  const pts = h.pontos, casas = h.parametro.casas, un = h.parametro.unidade;
+  const fora = pts.filter(p => p.fora === 1).length;
+  $('pg-info').textContent = pts.length ? `${pts.length} leitura(s), ${fora} fora da faixa` : '';
+  if (!pts.length) { $('pg-svg').innerHTML = '<p class="hint">Sem leituras nesta janela.</p>'; return; }
+  const W = 860, H = 300, L = 56, R = 12, T = 12, B = 30;
+  const vals = pts.flatMap(p => [p.valor, p.minimo, p.maximo]).filter(v => v != null);
+  if (it) vals.push(...[it.minimo, it.maximo].filter(v => v != null));
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const t0 = pts[0].ts_ms, t1 = Math.max(pts[pts.length - 1].ts_ms, t0 + 60000);
+  const x = ts => L + (ts - t0) / (t1 - t0) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  // faixa vigente em cada leitura (degraus): área entre mínimo e máximo
+  const banda = [];
+  pts.forEach((p, i) => { if (p.minimo != null || p.maximo != null) {
+    const xa = x(p.ts_ms), xb = i + 1 < pts.length ? x(pts[i + 1].ts_ms) : x(t1);
+    const ya = y(p.maximo ?? hi), yb = y(p.minimo ?? lo);
+    banda.push(`<rect x="${xa}" y="${ya}" width="${Math.max(1, xb - xa)}" height="${Math.max(0, yb - ya)}" fill="var(--success, #2e7d32)" opacity="0.12"/>`);
+  }});
+  const linha = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.ts_ms).toFixed(1)},${y(p.valor).toFixed(1)}`).join('');
+  const marcas = pts.map(p => `<circle cx="${x(p.ts_ms)}" cy="${y(p.valor)}" r="${p.fora === 1 ? 3.5 : 2}" fill="${p.fora === 1 ? 'var(--danger, #c62828)' : 'var(--accent, #1565c0)'}">
+    <title>${hora(p.ts_ms)} · ${pfmt(p.valor, casas)} ${un}${p.ordem ? ' · OP ' + p.ordem : ''}${p.origem === 'manual' ? ' · manual ' + (p.usuario || '') : ''}</title></circle>`).join('');
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => lo + (hi - lo) * f);
+  const eixoY = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border, #ddd)" stroke-width="0.6"/>
+    <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity="0.7">${pfmt(v, casas)}</text>`).join('');
+  const eixoX = [0, 0.5, 1].map(f => { const ts = t0 + (t1 - t0) * f;
+    return `<text x="${x(ts)}" y="${H - 8}" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}" font-size="11" fill="currentColor" opacity="0.7">${hora(ts)}</text>`; }).join('');
+  const nominal = it && it.nominal != null ? `<line x1="${L}" x2="${W - R}" y1="${y(it.nominal)}" y2="${y(it.nominal)}" stroke="var(--success, #2e7d32)" stroke-dasharray="4 4" stroke-width="1"/>` : '';
+  $('pg-svg').innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;" role="img" aria-label="Leituras de ${esc(h.parametro.nome)}">
+    ${eixoY}${banda.join('')}${nominal}<path d="${linha}" fill="none" stroke="var(--accent, #1565c0)" stroke-width="1.6"/>${marcas}${eixoX}</svg>
+    <p class="hint">Faixa verde = faixa da receita vigente em cada leitura${it && it.nominal != null ? '; tracejado = nominal atual' : ''}. Pontos vermelhos = fora da faixa.${un ? ' Unidade: ' + esc(un) + '.' : ''}</p>`;
+}
+$('pg-horas').onchange = () => PROC.graf && abrirGrafico(PROC.graf.maquinaId, PROC.graf.parametroId);
+ABAS.processo = processoAba;
+{% endmacro %}

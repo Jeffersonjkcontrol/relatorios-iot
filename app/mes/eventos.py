@@ -28,6 +28,8 @@ EVENTOS: dict[str, str] = {
     "compra.salva": "Pedido de compra criado ou alterado",
     "compra.recebida": "Recebimento de matéria-prima de um pedido de compra",
     "romaneio.expedido": "Carga saiu: romaneio com cliente, itens, volumes, peso e lotes (para emitir a nota)",
+    "processo.fora_da_faixa": "Parâmetro de processo saiu da faixa da receita (módulo Processo e receitas)",
+    "processo.normalizado": "Parâmetro de processo voltou para a faixa da receita",
     "parada.iniciada": "Máquina parou",
     "parada.encerrada": "Máquina voltou a produzir",
 }

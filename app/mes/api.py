@@ -10,8 +10,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
 from app.mes import cadastros, compras, custos, estoque, expedicao, ficha, integracao, mrp, operadores, ordens, \
-    parceiros, pedidos, \
-    producao, rastreabilidade, tempo
+    parceiros, pedidos, processo, producao, rastreabilidade, tempo
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor
 from app.mes.db import agora_ms
@@ -370,3 +369,45 @@ def producao_por_operador(periodo: str = "hoje", inicio: str = "", fim: str = ""
         raise HTTPException(status_code=400, detail=str(e))
     rel = operadores.relatorio(p["ini_ms"], p["fim_ms"], maquina_id)
     return {"periodo": p, "geral": rel["geral"], "operadores": rel["operadores"]}
+
+
+# ------------------------------------------------------------ processo e receitas
+@router.get("/processo/receitas", summary="Receitas de processo: faixa de cada parâmetro por produto e/ou molde")
+def listar_receitas(info: dict = Depends(chave)):
+    _exigir("processo")
+    return processo.listar_receitas()
+
+
+@router.post("/processo/receitas", summary="Cria ou atualiza receitas pela chave produto + molde (substitui os itens)")
+def enviar_receitas(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Cada item: {produto_codigo?, molde_codigo?, observacao?, motivo?, itens: [{parametro (código),
+    nominal?, minimo?, maximo?}]}. Ao menos produto ou molde; ao menos mínimo ou máximo por parâmetro."""
+    _exigir("processo", escrita=True)
+    return _lote_de_itens(corpo, lambda it: {"id": processo.salvar_receita(
+        {k: v for k, v in it.items() if k != "id"}, f"api:{info['nome']}")}, "receitas de processo", info)
+
+
+@router.get("/processo/situacao", summary="Agora: receita vigente e último valor de cada parâmetro por máquina")
+def situacao_processo(info: dict = Depends(chave)):
+    _exigir("processo")
+    return processo.situacao()
+
+
+@router.post("/processo/leituras", summary="Envia leituras de processo (ex.: de um supervisório)")
+def enviar_leituras(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Cada item: {maquina (código), parametro (código), valor, ts_ms?, observacao?}. Sem ts_ms = agora.
+    A faixa vigente é gravada junto; fora da faixa gera o evento processo.fora_da_faixa."""
+    _exigir("processo", escrita=True)
+    return _lote_de_itens(corpo, lambda it: processo.registrar_manual(it, f"api:{info['nome']}"),
+                          "leituras de processo", info)
+
+
+@router.get("/processo/leituras", summary="Leituras de processo no período, por máquina e parâmetro (com os desvios)")
+def relatorio_processo(periodo: str = "hoje", inicio: str = "", fim: str = "", maquina_id: int | None = None,
+                       info: dict = Depends(chave)):
+    _exigir("processo")
+    try:
+        p = producao.resolver_periodo(periodo, inicio, fim)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"periodo": p, **processo.relatorio(p["ini_ms"], p["fim_ms"], maquina_id)}

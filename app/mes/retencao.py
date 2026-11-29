@@ -20,6 +20,15 @@ DIA_MS = 86_400_000
 BLOCO = 20_000
 
 
+def expurgar_processo(agora: int | None = None) -> int:
+    """Leituras automáticas do módulo Processo e receitas (as manuais ficam)."""
+    from app.mes import processo
+    n = processo.expurgar(config.get_int("retencao_processo_dias", 365), agora)
+    if n:
+        log.info("Retenção: %d leitura(s) de processo automática(s) apagada(s)", n)
+    return n
+
+
 def corte_ms(agora: int | None = None) -> int | None:
     dias = config.get_int("retencao_ciclos_dias", 400)
     if dias <= 0:

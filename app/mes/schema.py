@@ -706,4 +706,83 @@ CREATE INDEX ix_ordem_moldes_molde ON ordem_moldes (molde_id);
 CREATE INDEX ix_ordem_moldes_maquina ON ordem_moldes (maquina_id);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12]
+# V13 — Processo e receitas: parâmetros de processo (ciclo, temperaturas,
+# pressões...), a faixa-padrão de cada um por produto e/ou molde (receita, com
+# revisões) e as leituras — automáticas (variável da máquina na plataforma IoT,
+# ou o tempo de ciclo) ou lançadas à mão — com a faixa vigente gravada junto.
+V13 = """
+CREATE TABLE processo_parametros (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nome TEXT NOT NULL,
+    unidade TEXT NOT NULL DEFAULT '',
+    origem TEXT NOT NULL DEFAULT 'manual' CHECK (origem IN ('ciclo', 'variavel', 'manual')),
+    variavel TEXT NOT NULL DEFAULT '',          -- label na plataforma IoT (origem 'variavel')
+    casas INTEGER NOT NULL DEFAULT 1,           -- casas decimais na tela
+    ativo INTEGER NOT NULL DEFAULT 1,
+    seq INTEGER NOT NULL DEFAULT 0,
+    criado_ms INTEGER NOT NULL
+);
+INSERT INTO processo_parametros (codigo, nome, unidade, origem, casas, seq, criado_ms)
+VALUES ('ciclo', 'Tempo de ciclo', 's', 'ciclo', 1, 0, 0);
+
+-- produto_id e/ou molde_id (ao menos um). Vale a mais específica:
+-- produto + molde > só o molde > só o produto.
+CREATE TABLE receitas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    produto_id INTEGER REFERENCES produtos(id) ON DELETE CASCADE,
+    molde_id INTEGER REFERENCES moldes(id) ON DELETE CASCADE,
+    revisao INTEGER NOT NULL DEFAULT 1,
+    observacao TEXT NOT NULL DEFAULT '',
+    ativo INTEGER NOT NULL DEFAULT 1,
+    atualizado_por TEXT NOT NULL DEFAULT '',
+    atualizado_ms INTEGER NOT NULL,
+    CHECK (produto_id IS NOT NULL OR molde_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX ux_receitas_chave ON receitas (COALESCE(produto_id, 0), COALESCE(molde_id, 0));
+
+CREATE TABLE receita_itens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    receita_id INTEGER NOT NULL REFERENCES receitas(id) ON DELETE CASCADE,
+    parametro_id INTEGER NOT NULL REFERENCES processo_parametros(id) ON DELETE CASCADE,
+    nominal REAL,
+    minimo REAL,
+    maximo REAL,
+    UNIQUE (receita_id, parametro_id)
+);
+
+-- Cada gravação da receita guarda o retrato dos itens (quem mudou o quê e quando)
+CREATE TABLE receita_revisoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    receita_id INTEGER NOT NULL REFERENCES receitas(id) ON DELETE CASCADE,
+    revisao INTEGER NOT NULL,
+    itens TEXT NOT NULL,                        -- JSON [{parametro, nominal, minimo, maximo}]
+    motivo TEXT NOT NULL DEFAULT '',
+    usuario TEXT NOT NULL DEFAULT '',
+    ts_ms INTEGER NOT NULL
+);
+CREATE INDEX ix_receita_revisoes ON receita_revisoes (receita_id, revisao);
+
+CREATE TABLE processo_leituras (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    maquina_id INTEGER NOT NULL REFERENCES maquinas(id) ON DELETE CASCADE,
+    parametro_id INTEGER NOT NULL REFERENCES processo_parametros(id) ON DELETE CASCADE,
+    ts_ms INTEGER NOT NULL,
+    valor REAL NOT NULL,
+    origem TEXT NOT NULL DEFAULT 'auto' CHECK (origem IN ('auto', 'manual')),
+    ordem_id INTEGER REFERENCES ordens(id) ON DELETE SET NULL,
+    molde_id INTEGER,
+    receita_id INTEGER REFERENCES receitas(id) ON DELETE SET NULL,
+    revisao INTEGER,
+    minimo REAL,                                -- faixa vigente no instante da leitura
+    maximo REAL,
+    fora INTEGER,                               -- 1 = fora da faixa, 0 = dentro, NULL = sem receita
+    usuario TEXT NOT NULL DEFAULT '',
+    observacao TEXT NOT NULL DEFAULT '',
+    UNIQUE (maquina_id, parametro_id, ts_ms)
+);
+CREATE INDEX ix_processo_leituras_ts ON processo_leituras (ts_ms);
+CREATE INDEX ix_processo_leituras_ordem ON processo_leituras (ordem_id);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13]

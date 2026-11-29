@@ -6,6 +6,9 @@
 {% set m_op = (modulos.modulos|selectattr('id', 'equalto', 'mao_obra')|first).estado %}
 {% set ver_op = m_op != 'desligado' and pode.operadores %}
 {% import '_mes_operadores.html' as operadores_ui %}
+{% set m_proc = (modulos.modulos|selectattr('id', 'equalto', 'processo')|first).estado %}
+{% set ver_proc = m_proc != 'desligado' %}
+{% import '_mes_processo.html' as processo_ui %}
 <div class="mes-wide"></div>
 <div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
   <div style="flex:1; min-width:260px;">
@@ -33,6 +36,7 @@
   <button class="tab" data-aba="ordens">Ordens</button>
   <button class="tab" data-aba="rastreabilidade">Rastreabilidade</button>
   {% if ver_op %}<button class="tab" data-aba="operadores">Operadores</button>{% endif %}
+  {% if ver_proc %}<button class="tab" data-aba="processo">Processo</button>{% endif %}
   <button class="tab" data-aba="saude">Saúde da contagem</button>
   <a class="tab" href="/mes/tv" target="_blank" style="margin-left:auto; text-decoration:none; display:inline-flex; align-items:center;">Abrir tela de TV ↗</a>
 </div>
@@ -42,6 +46,7 @@
   <div class="card warnings" id="alerta-inspecao" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-estoque" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-operador" hidden style="margin-top:0;"></div>
+  <div class="card warnings" id="alerta-processo" hidden style="margin-top:0;"></div>
   <div class="stats-grid" id="kpis"></div>
   <div class="card" style="padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
     <span class="hint">Mostrar:</span>
@@ -228,6 +233,7 @@
 </dialog>
 
 {% if ver_op %}{{ operadores_ui.secao(m_op == 'ativo') }}{% endif %}
+{% if ver_proc %}{{ processo_ui.secao(m_proc == 'ativo') }}{% endif %}
 
 <dialog id="dlg-mp" class="dlg">
   <form method="dialog" id="form-mp">
@@ -258,6 +264,9 @@
 {% set m_op = (modulos.modulos|selectattr('id', 'equalto', 'mao_obra')|first).estado %}
 {% set ver_op = m_op != 'desligado' and pode.operadores %}
 {% import '_mes_operadores.html' as operadores_ui %}
+{% set m_proc = (modulos.modulos|selectattr('id', 'equalto', 'processo')|first).estado %}
+{% set ver_proc = m_proc != 'desligado' %}
+{% import '_mes_processo.html' as processo_ui %}
 <script>
 const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 'false' }};
 const PODE = {{ pode | tojson }};
@@ -315,6 +324,7 @@ async function geral() {
   alertasInspecao();
   alertasEstoque();
   if (typeof alertasOperador === 'function') alertasOperador();
+  if (typeof alertasProcesso === 'function') alertasProcesso();
 }
 async function alertasEstoque() {
   if (!ESTOQUE_VISIVEL) return;
@@ -770,6 +780,7 @@ $('r-busca').onkeydown = ev => { if (ev.key === 'Enter') lotes(); };
 /* ---------------- ciclo de atualização ---------------- */
 const ABAS = {geral, producao, paradas, oee, ordens: ordensAba, rastreabilidade: lotes, saude};
 {% if ver_op %}{{ operadores_ui.script(m_op == 'ativo') }}{% endif %}
+{% if ver_proc %}{{ processo_ui.script(m_proc == 'ativo') }}{% endif %}
 async function carregar() {
   try { await ABAS[aba](); } catch (e) { $('mes-aviso').innerHTML = `<div class="card warnings">${esc(e.message)}</div>`; }
 }

@@ -46,7 +46,9 @@ CATALOGO: tuple[Modulo, ...] = (
     Modulo("mao_obra", "Produção por operador", "Quem esteve em cada máquina (cartão RFID), com peças, refugo, "
            "paradas e desempenho por operador, máquina e dia; habilitação do operador por máquina com alerta. "
            "Só produção: não é ponto nem folha.", "mes", disponivel=True, perms=("operadores",)),
-    Modulo("processo", "Processo e receitas", "Parâmetros-padrão por produto e molde, alerta fora da faixa.", "mes"),
+    Modulo("processo", "Processo e receitas", "Receita por produto e/ou molde com a faixa de cada parâmetro "
+           "(ciclo, temperaturas, pressões...), com revisões; leitura automática pela máquina ou lançada à mão, "
+           "alerta e webhook quando sai da faixa.", "mes", disponivel=True),
     Modulo("energia", "Energia", "kWh por máquina, por peça e por OP (requer medidor).", "mes"),
     # ---- Gestão fabril
     Modulo("cadastros_mestres", "Cadastros mestres", "Clientes e fornecedores, ligados a produtos, "

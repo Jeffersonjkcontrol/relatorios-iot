@@ -35,7 +35,7 @@ from bisect import bisect_right
 from dataclasses import asdict, dataclass, field
 
 from app.cadastros import _normalize_codigo, codigos_da_classe
-from app.mes import cadastros, config, conjunto, eventos, molde_ctx, ordens, tempo
+from app.mes import cadastros, config, conjunto, eventos, molde_ctx, ordens, processo, tempo
 from app.mes.db import agora_ms
 from app.mes.lotes import Atribuidor
 from app.transforms import get_transform
@@ -80,13 +80,17 @@ class Opcoes:
     auto_iniciar_op: bool = True
     auto_concluir_na_troca: bool = True
     codigos_liberacao: frozenset = frozenset()   # cartões de máquina que NÃO são motivo de parada
+    processo: bool = False                       # módulo Processo e receitas: grava as leituras de processo
 
     @classmethod
     def da_config(cls, cfg: dict[str, str] | None = None) -> "Opcoes":
         cfg = cfg or config.todas()
+        extras = processo.papeis_de_coleta()            # {'proc:<id>': label}; vazio sem o módulo
+        from app.modulos import registro
         return cls(
             plataforma=cfg["plataforma"],
-            variaveis=config.variaveis(cfg),
+            variaveis={**config.variaveis(cfg), **extras},
+            processo=registro.liberado("processo", escrita=True),
             ctx_op=cfg.get("ctx_op", "").strip(),
             ctx_molde=cfg.get("ctx_molde", "").strip(),
             alerta_padrao_ms=max(0, int(float(cfg.get("alerta_parada_s") or 0))) * 1000,
@@ -612,8 +616,12 @@ def processar_maquina(c: sqlite3.Connection, maquina: dict, series: dict[str, li
     resumo = Resumo(maquinas=1)
     mid = maquina["id"]
     ser = {papel: _ordenados(series.get(papel)) for papel in PAPEIS}
+    proc = {papel: _ordenados(pontos) for papel, pontos in series.items()
+            if papel.startswith(processo.PREFIXO_PAPEL) and pontos} if opcoes.processo else {}
     todos = [p.ts_ms for lista in ser.values() for p in lista]
     if not todos:
+        if proc:
+            processo.ingerir(c, maquina, proc, agora)
         return resumo
     mais_antigo = min(todos)
     moldes_antes = c.execute("SELECT COUNT(*) FROM moldes").fetchone()[0]
@@ -635,6 +643,8 @@ def processar_maquina(c: sqlite3.Connection, maquina: dict, series: dict[str, li
                     batidas, turnos)
     _ingerir_contador(c, maquina, ser["contador"], opcoes, atrib, ops, molde_atual, resumo, batidas)
     _ingerir_paradas(c, maquina, ser["parada"], opcoes, atrib, alerta, resumo, agora)
+    if opcoes.processo:
+        processo.ingerir(c, maquina, proc, agora, ciclos_de=ser["ciclo"][0].ts_ms if ser["ciclo"] else None)
     if ser["parada"] or ser["motivo"] or ser["funcionario"]:
         associar_apontamentos(c, mid, mais_antigo, agora, opcoes.codigos_liberacao)
 
