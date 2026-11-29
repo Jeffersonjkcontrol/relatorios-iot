@@ -18,7 +18,7 @@ Grave em pendrive com **balenaEtcher** ou **Rufus**.
 
 ### Instalacao
 Durante o setup:
-- **Hostname:** `relatorios-iot` (ou `iot-fabrica`)
+- **Hostname:** `nexus-industrial` (vira o endereco http://nexus-industrial.local)
 - **Username/password:** anote (sera o login SSH)
 - **Storage:** usar o disco inteiro (LVM ok)
 - **SSH:** marque "Install OpenSSH server"
@@ -94,9 +94,16 @@ sudo systemctl restart relatorios-iot
 
 Pelo navegador de qualquer PC na LAN:
 ```
-http://192.168.1.50:8000
+http://nexus-industrial.local:8000
+http://192.168.1.50:8000        (pelo IP que voce configurou)
 ```
-(troque pelo IP que voce configurou)
+
+Se o mini PC foi instalado com outro hostname, de o nome padrao com:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/renomear_endereco.sh | sudo SEM_APELIDO=1 bash
+```
+Numa fabrica que ja usa o sistema, rode sem `SEM_APELIDO=1`: o nome antigo continua
+respondendo (favoritos, TVs e QR code de etiquetas ja impressas).
 
 ## Operacao do dia a dia
 

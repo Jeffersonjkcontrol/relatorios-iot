@@ -570,7 +570,7 @@ página do app (navegador)  ->  AgenteRFID.exe (127.0.0.1:47321)  ->  ACR122U (U
 - Precisa do driver do ACR122U instalado (o mesmo do programa antigo).
 - Deixe a janela do agente aberta enquanto grava. Se o navegador perguntar se a
   página pode acessar a rede local, permita.
-- O agente só aceita pedidos de páginas da rede local (`relatorios.local`, IPs
+- O agente só aceita pedidos de páginas da rede local (`nexus-industrial.local`, IPs
   192.168/10/172.16-31, localhost). Um site da internet não consegue usá-lo.
 
 ### O que dá para gravar
@@ -662,7 +662,7 @@ As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas a
 um objeto ou uma lista e devolvem o resultado item a item.
 
 ```bash
-curl -X POST http://relatorios.local/api/v1/ordens -H "X-API-Key: mes_..." \
+curl -X POST http://nexus-industrial.local/api/v1/ordens -H "X-API-Key: mes_..." \
   -H "Content-Type: application/json" \
   -d '{"numero":"112729","produto_codigo":"TP-01","produto_descricao":"Tampa 20L","quantidade":5000,"liberar":true}'
 ```

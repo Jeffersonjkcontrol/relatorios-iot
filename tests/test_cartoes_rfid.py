@@ -120,7 +120,7 @@ def test_agente_acusa_falha_e_gravacao_nao_confirmada():
 
 
 @pytest.mark.parametrize("origem, ok", [
-    ("http://relatorios.local", True), ("http://192.168.0.251", True), ("http://10.1.2.3:8000", True),
+    ("http://relatorios.local", True), ("http://nexus-industrial.local", True), ("http://192.168.0.251", True), ("http://10.1.2.3:8000", True),
     ("http://172.20.0.5", True), ("http://localhost:8011", True), ("http://127.0.0.1:8000", True),
     ("https://exemplo.com", False), ("http://8.8.8.8", False), ("http://relatorios.local.evil.com", False),
     (None, False), ("", False),

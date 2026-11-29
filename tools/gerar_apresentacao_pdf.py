@@ -227,7 +227,7 @@ def build(dest: Path):
     st.append(Paragraph(
         "Sistema de monitoramento e análise de produção<br/>para máquinas injetoras", S["sub"]))
     st.append(Spacer(1, 16 * mm))
-    st.append(url_box("http://relatorios.local",
+    st.append(url_box("http://nexus-industrial.local",
                       "Acesse de qualquer computador, celular ou tablet da rede da fábrica"))
     st.append(Spacer(1, 14 * mm))
 
@@ -433,7 +433,7 @@ def build(dest: Path):
 
     st.append(Paragraph("Líder / Supervisor", S["h3"]))
     st.append(bullets([
-        "Abre <b>relatorios.local</b> no navegador (salva nos favoritos)",
+        "Abre <b>nexus-industrial.local</b> no navegador (salva nos favoritos)",
         "<b>Ao Vivo</b> para acompanhar o turno em tempo real",
         "<b>Paradas</b> no fim do turno: confere os motivos e cobra apontamentos faltantes",
         "Baixa o PDF do turno se precisar reportar",
@@ -482,7 +482,7 @@ def build(dest: Path):
     st.append(Spacer(1, 6 * mm))
     st.append(Paragraph("Comece hoje", S["h2"]))
     st.append(bullets([
-        "Acesse <b>http://relatorios.local</b> de qualquer dispositivo da rede da fábrica",
+        "Acesse <b>http://nexus-industrial.local</b> de qualquer dispositivo da rede da fábrica",
         "Entre com o login fornecido pelo gestor",
         "Explore o <b>Ao Vivo</b> primeiro — é a porta de entrada natural",
         "Na primeira semana, foque em <b>apontar os motivos de parada</b> — "

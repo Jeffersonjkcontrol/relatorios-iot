@@ -12,7 +12,7 @@ Rotas (JSON):
     POST /ler      {"blocos": [1, 2, 4, 5]}           -> {"blocos": {"1": "...", ...}, "uid": "..."}
     POST /gravar   {"blocos": {"1": "fun_rfid", ...}}  -> {"ok": true, "uid": "...", "conferido": true}
 
-Só aceita pedidos de páginas da rede local (http://relatorios.local, IPs
+Só aceita pedidos de páginas da rede local (http://nexus-industrial.local, IPs
 192.168.x.x / 10.x / 172.16-31.x, localhost): um site da internet aberto no
 mesmo navegador não consegue gravar cartões.
 """

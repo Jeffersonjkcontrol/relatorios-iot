@@ -36,7 +36,7 @@
 {% block scripts %}
 <script>
   const { jget, currentPlatform } = window.app;
-  // endereço da TV no mesmo servidor em que a página foi aberta (relatorios.local, IP ou NetBird)
+  // endereço da TV no mesmo servidor em que a página foi aberta (nexus-industrial.local, IP ou NetBird)
   const tvUrl = location.origin + '/mes/tv';
   document.getElementById('tv-url').textContent = tvUrl;
   document.getElementById('tv-abrir').href = tvUrl;

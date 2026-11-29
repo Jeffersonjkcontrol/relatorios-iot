@@ -21,7 +21,7 @@ Hoje, para saber o que aconteceu na produção, alguém precisa:
 Um sistema que **já está conectado às suas injetoras** e transforma os dados que elas geram em respostas prontas — acessível de qualquer computador, celular ou tablet da fábrica, pelo navegador, sem instalar nada:
 
 ```
-🌐  http://relatorios.local
+🌐  http://nexus-industrial.local
 ```
 
 Cada pessoa tem seu login. Operadores consultam; gestores administram.
@@ -121,7 +121,7 @@ Se quiser, pode acessar o sistema pelo celular e acompanhar sua máquina — mas
 
 ### 👨‍💼 Líder / Supervisor
 
-1. Abre `http://relatorios.local` no navegador (salva nos favoritos)
+1. Abre `http://nexus-industrial.local` no navegador (salva nos favoritos)
 2. **Ao Vivo** para acompanhar o turno em tempo real
 3. **Paradas** no fim do turno: confere os motivos e cobra apontamentos faltantes
 4. Baixa o PDF do turno se precisar reportar
@@ -173,7 +173,7 @@ O sistema tem suporte ativo e evolui continuamente — melhorias chegam por atua
 
 ## Comece hoje
 
-1. Acesse **http://relatorios.local** de qualquer dispositivo da rede da fábrica
+1. Acesse **http://nexus-industrial.local** de qualquer dispositivo da rede da fábrica
 2. Entre com o login fornecido pelo gestor
 3. Explore o **Ao Vivo** primeiro — é a porta de entrada natural
 4. Na primeira semana, foque em **apontar os motivos de parada** — é o combustível das análises

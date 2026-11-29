@@ -244,7 +244,11 @@ ok "INSTALACAO CONCLUIDA"
 echo "================================================================"
 echo
 echo "  Aplicacao: http://$(hostname -I | awk '{print $1}'):$PORT"
+echo "  Na rede:   http://$(hostname).local:$PORT"
 echo "  Local:     http://localhost:$PORT"
+echo
+echo "  Endereco padrao na fabrica (http://nexus-industrial.local):"
+echo "    curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/renomear_endereco.sh | sudo SEM_APELIDO=1 bash"
 if [[ -n "$TS_AUTH" ]]; then
   TS_IP_FINAL=$(tailscale ip -4 2>/dev/null | head -1)
   echo "  Tailscale: http://$TS_IP_FINAL:$PORT  (acessivel de qualquer lugar)"

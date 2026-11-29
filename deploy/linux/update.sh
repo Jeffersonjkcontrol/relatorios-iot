@@ -17,7 +17,7 @@ APP_NAME="relatorios-iot"
 IMAGE="${IMAGE:-ghcr.io/jeffersonjkcontrol/relatorios-iot:latest}"
 # Porta do host: PORT=... explícito > a que já está no docker-compose.yml atual > 8000.
 # (Este script reescreve o compose; sem isso, um mini PC publicado na porta 80
-#  — http://relatorios.local sem porta — voltava para 8000 e saía do ar.)
+#  — http://nexus-industrial.local sem porta — voltava para 8000 e saía do ar.)
 PORTA_ATUAL=""
 if [[ -f "$APP_DIR/docker-compose.yml" ]]; then
     PORTA_ATUAL=$(grep -oE '"?[0-9]+:8000"?' "$APP_DIR/docker-compose.yml" | head -1 | tr -d '"' | cut -d: -f1 || true)
@@ -95,6 +95,7 @@ echo
 IP=$(hostname -I | awk '{print $1}')
 ok "Atualização concluída!"
 echo "  Acesse: http://$IP:$PORT"
+if [[ "$PORT" == "80" ]]; then echo "  Na rede: http://$(hostname).local"; else echo "  Na rede: http://$(hostname).local:$PORT"; fi
 if command -v tailscale &>/dev/null; then
     TS_IP=$(tailscale ip -4 2>/dev/null | head -1 || true)
     [[ -n "$TS_IP" ]] && echo "  Tailscale: http://$TS_IP:$PORT"

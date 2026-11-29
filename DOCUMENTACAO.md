@@ -15,7 +15,7 @@ Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat
 3. [Instalação no mini PC Linux](#3-instalação-no-mini-pc-linux)
 4. [Configuração dos tokens (.env)](#4-configuração-dos-tokens-env)
 5. [Páginas do app](#5-páginas-do-app)
-6. [Acesso na LAN (mDNS / hostname amigável)](#6-acesso-na-lan-mdns--hostname-amigável)
+6. [Acesso na LAN (mDNS / nome amigável)](#6-acesso-na-lan-mdns--nome-amigável)
 7. [Acesso remoto via NetBird](#7-acesso-remoto-via-netbird)
 8. [Painel Admin](#8-painel-admin)
 9. [IA — provedores e uso](#9-ia--provedores-e-uso)
@@ -165,24 +165,23 @@ LAN_CIDR=10.0.0.0/8 curl ... | sudo bash
 
 > O NetBird é instalado em passo separado (seção 7) — o instalador não o cobre.
 
-### Renomear hostname para nome amigável (recomendado)
+### Dar o nome padrão `nexus-industrial` (recomendado)
 
-Em vez do hostname feio (ex.: `jkcontrol-mini-pc`), use algo curto que o cliente reconheça:
+Em vez do hostname feio (ex.: `jkcontrol-mini-pc`), o mini PC passa a se chamar
+`nexus-industrial` — o endereço que o cliente digita:
 
 ```bash
-sudo hostnamectl set-hostname relatorios
-sudo sed -i 's/jkcontrol-mini-pc/relatorios/g' /etc/hosts
-sudo systemctl restart avahi-daemon
-sudo systemctl restart relatorios-iot
+curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/renomear_endereco.sh | sudo SEM_APELIDO=1 bash
 ```
 
-Depois disso o cliente acessa via **mDNS** (zero config): `http://relatorios.local`.
+Depois disso o cliente acessa via **mDNS** (zero config): `http://nexus-industrial.local`.
+Detalhes e troca de nome numa fábrica que já usa o sistema: seção 6.
 
 ### Acesso final
 
 | De onde | URL |
 |---|---|
-| **LAN da fábrica** (qualquer device) | `http://relatorios.local` ⭐ |
+| **LAN da fábrica** (qualquer device) | `http://nexus-industrial.local` ⭐ |
 | LAN pelo IP (fallback) | `http://192.168.0.251` |
 | **Via NetBird** (você, de qualquer lugar) ⭐ | `http://relatorios.netbird.cloud` |
 | Local no próprio mini PC | `http://localhost` |
@@ -416,24 +415,34 @@ Veja [seção 7](#7-painel-admin).
 
 ---
 
-## 6. Acesso na LAN (mDNS / hostname amigável)
+## 6. Acesso na LAN (mDNS / nome amigável)
 
-Dentro da fábrica, o cliente **não precisa decorar IP**. O Ubuntu vem com `avahi-daemon` que anuncia o hostname na rede local. Qualquer dispositivo conectado acessa pelo nome.
+Dentro da fábrica, o cliente **não precisa decorar IP**. O `avahi-daemon` anuncia o nome do mini PC na rede local e qualquer dispositivo conectado acessa pelo nome. O nome padrão é **`nexus-industrial`**.
 
 ### Setup
 
-Renomear hostname pra algo curto:
+O script `deploy/linux/renomear_endereco.sh` troca o nome do mini PC, ajusta o `/etc/hosts`, reinicia o avahi e confere o nome na rede:
+
 ```bash
-sudo hostnamectl set-hostname relatorios
-sudo sed -i 's/<hostname-antigo>/relatorios/g' /etc/hosts
-sudo systemctl restart avahi-daemon
+# instalação nova (não precisa manter o nome antigo)
+curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/renomear_endereco.sh | sudo SEM_APELIDO=1 bash
+
+# fábrica que já usa o sistema com outro nome (ex.: relatorios.local)
+curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/renomear_endereco.sh | sudo bash
+
+# outro nome
+curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/renomear_endereco.sh | sudo NOME=nexus-cliente bash
 ```
+
+Sem `SEM_APELIDO=1`, o nome antigo **continua respondendo** como apelido (serviço `nexus-apelido-mdns`, que anuncia o nome antigo no IP atual do mini PC). Assim favoritos, TVs e o **QR code das etiquetas de lote já impressas** — que guardam o endereço do dia em que foram impressas — continuam abrindo. Etiquetas novas já saem com o nome novo. O script não mexe no app, nos dados, na porta nem no NetBird, e pode rodar de novo.
+
+Para tirar o apelido depois: rode de novo com `SEM_APELIDO=1`.
 
 ### Acesso
 
 De qualquer device da LAN:
 ```
-http://relatorios.local
+http://nexus-industrial.local
 ```
 
 **Compatibilidade:**
@@ -547,7 +556,7 @@ Nos seus dispositivos pessoais use **login por navegador** (mesma conta) — Set
 
 | De onde | URL |
 |---|---|
-| **Na fábrica** (LAN) | `http://relatorios.local` |
+| **Na fábrica** (LAN) | `http://nexus-industrial.local` |
 | **De fora** (com NetBird ligado) ⭐ | `http://relatorios.netbird.cloud` |
 | De fora, pelo IP | `http://100.67.8.127` |
 | SSH remoto | `ssh jkcontrol@relatorios.netbird.cloud` |
@@ -901,16 +910,16 @@ sudo docker compose logs --tail 200
 # Se persistir, abra issue no GitHub
 ```
 
-### `relatorios.local` não abre no navegador
+### `nexus-industrial.local` não abre no navegador
 
 **No PC do cliente, testar resolução:**
 
 ```bash
 # Windows (cmd):
-ping relatorios.local
+ping nexus-industrial.local
 
 # Linux/Mac:
-ping relatorios.local
+ping nexus-industrial.local
 ```
 
 Se o ping não resolve:
@@ -926,7 +935,13 @@ Se o ping não resolve:
 
 3. **Android antigo?** mDNS não funciona em Chrome Android <113. Solução: instalar app "Fing" da Play Store, ou usar IP direto.
 
-4. **Fallback:** o IP `192.168.0.251` sempre funciona enquanto não trocar de IP.
+4. **Nome antigo não abre mais** (ex.: `relatorios.local` depois da troca)? No mini PC:
+   ```bash
+   sudo systemctl status nexus-apelido-mdns
+   sudo systemctl restart nexus-apelido-mdns
+   ```
+
+5. **Fallback:** o IP `192.168.0.251` sempre funciona enquanto não trocar de IP.
 
 ### NetBird offline no painel
 
@@ -1019,9 +1034,10 @@ sudo ufw allow in on wt0                            # liberar firewall pra VPN
 
 ```bash
 hostname                                            # ver hostname atual
-sudo hostnamectl set-hostname relatorios            # mudar hostname
-sudo systemctl restart avahi-daemon                 # anunciar nome novo na LAN
-ping relatorios.local                               # testar resolução mDNS de outro device
+curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/renomear_endereco.sh | sudo bash   # trocar para nexus-industrial (mantém o antigo)
+sudo systemctl restart avahi-daemon                 # anunciar o nome de novo na LAN
+avahi-resolve -4 -n nexus-industrial.local          # conferir no próprio mini PC
+ping nexus-industrial.local                         # testar resolução mDNS de outro device
 ```
 
 ### Docker compose direto
@@ -1039,11 +1055,11 @@ sudo docker compose logs --tail 200                 # logs
 
 | O quê | URL |
 |---|---|
-| **App via mDNS (cliente, na LAN)** ⭐ | `http://relatorios.local` |
+| **App via mDNS (cliente, na LAN)** ⭐ | `http://nexus-industrial.local` |
 | App pela LAN (IP) | `http://192.168.0.251` |
 | **App via NetBird (você, de fora)** ⭐ | `http://relatorios.netbird.cloud` |
 | App via NetBird (IP) | `http://100.67.8.127` |
-| SSH local | `ssh jkcontrol@relatorios.local` |
+| SSH local | `ssh jkcontrol@nexus-industrial.local` |
 | SSH via NetBird | `ssh jkcontrol@relatorios.netbird.cloud` |
 | GitHub repo | https://github.com/Jeffersonjkcontrol/relatorios-iot |
 | Dashboard NetBird | https://app.netbird.io |
@@ -1085,15 +1101,12 @@ Passo a passo reproduzível pra cada nova instalação. Tempo total: ~30-45 minu
 [6] Roda o instalador
     curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/install.sh | sudo bash
 
-[7] Renomeia o hostname
-    sudo hostnamectl set-hostname relatorios
-    sudo sed -i 's/<hostname-antigo>/relatorios/g' /etc/hosts
-    sudo systemctl restart avahi-daemon
-    sudo systemctl restart relatorios-iot
+[7] Dá o nome padrão (nexus-industrial)
+    curl -fsSL https://raw.githubusercontent.com/Jeffersonjkcontrol/relatorios-iot/main/deploy/linux/renomear_endereco.sh | sudo SEM_APELIDO=1 bash
     exit  # sai e reconecta com nome novo
 
 [8] Configura tokens
-    ssh jkcontrol@relatorios.local
+    ssh jkcontrol@nexus-industrial.local
     sudo nano /opt/relatorios-iot/.env
     # cola UBIDOTS_TOKEN, JKCONTROL_TOKEN, GOOGLE_API_KEY (ou outras)
     sudo systemctl restart relatorios-iot
@@ -1101,12 +1114,12 @@ Passo a passo reproduzível pra cada nova instalação. Tempo total: ~30-45 minu
 [9] Instala NetBird (acesso remoto)
     curl -fsSL https://pkgs.netbird.io/install.sh | sh
     # se o download do .deb expirar, baixe do GitHub release (ver seção 7)
-    sudo netbird up --setup-key <SUA-SETUP-KEY>
+    sudo netbird up --setup-key <SUA-SETUP-KEY> --hostname nexus-<cliente>
     sudo ufw allow in on wt0        # sem isso o UFW bloqueia a VPN
-    sudo netbird status -d          # anota o FQDN: relatorios.netbird.cloud
+    sudo netbird status -d          # anota o FQDN: nexus-<cliente>.netbird.cloud
 
 [10] Primeiro login no app
-     Abre http://relatorios.local
+     Abre http://nexus-industrial.local
      admin / admin → troca senha forte
 
 [11] Cria usuário gestor real
@@ -1122,11 +1135,11 @@ Passo a passo reproduzível pra cada nova instalação. Tempo total: ~30-45 minu
 Imprime/envia ao cliente um cartão:
 
 ```
-RELATÓRIOS IoT — <Nome do Cliente>
+NEXUS INDUSTRIAL — <Nome do Cliente>
 ─────────────────────────────────────
 
 🌐 Acesso (qualquer dispositivo da rede da fábrica):
-    http://relatorios.local
+    http://nexus-industrial.local
 
 🔑 Login fornecido em separado.
 
@@ -1137,15 +1150,15 @@ RELATÓRIOS IoT — <Nome do Cliente>
 
 E pra você fica:
 ```
-Acesso remoto: http://relatorios.netbird.cloud
-SSH:           ssh jkcontrol@relatorios.netbird.cloud
+Acesso remoto: http://nexus-<cliente>.netbird.cloud
+SSH:           ssh jkcontrol@nexus-<cliente>.netbird.cloud
 ```
 
-> Com vários clientes, o FQDN do NetBird vem do hostname da máquina. Se todos se chamarem `relatorios`, os nomes colidem — use hostnames distintos por cliente (ex.: `relatorios-cliente1`) e o FQDN vira `relatorios-cliente1.netbird.cloud`.
+> O nome na rede da fábrica pode ser `nexus-industrial` em todos os clientes (cada fábrica é uma rede separada). Já o nome no NetBird é um só para todas as suas máquinas: sem `--hostname`, ele vem do nome do mini PC e os clientes colidem. Por isso o `netbird up` do passo [9] leva `--hostname nexus-<cliente>`. A Nitron continua com o nome que já tinha no NetBird (`relatorios.netbird.cloud`).
 
 ### Checklist de validação (antes de sair)
 
-- [ ] App responde em `http://relatorios.local` (mDNS)
+- [ ] App responde em `http://nexus-industrial.local` (mDNS)
 - [ ] Login funciona (admin trocou senha)
 - [ ] Página `/relatorios` lista dispositivos (token Ubidots OK)
 - [ ] Página `/live` mostra cards atualizando
@@ -1182,10 +1195,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.8.0 — Novembro/2026
+**Versão da documentação:** 1.9.0 — Novembro/2026
 
 ### Changelog
 
+- **1.9.0** — Endereço na fábrica passa a ser **`http://nexus-industrial.local`**: script `deploy/linux/renomear_endereco.sh` troca o nome do mini PC e mantém o nome antigo (`relatorios.local`) como apelido, para favoritos, TVs e QR codes de etiquetas já impressas. NetBird de clientes novos com `--hostname nexus-<cliente>`
 - **1.8.0** — Módulo **MES** (ordens de produção, OEE, paradas com legenda de cartões, rastreabilidade por lote, integração com ERP). Documentado em [docs/MES.md](docs/MES.md)
 - **1.7.0** — Migração Tailscale → **NetBird** (seção 7 reescrita): instalação com Setup Key, workaround do CDN lento via GitHub release, regra de firewall `wt0`, *lazy connections*, roteamento de sub-rede, revogação de chave. URLs atualizadas para porta 80 (`http://relatorios.local`) e IP fixo `192.168.0.251`
 - **1.6.0** — Hostname amigável `relatorios.local` (mDNS), playbook de entrega, troubleshooting expandido, compartilhamento Tailscale, Tailscale Funnel/Cloudflare Tunnel
