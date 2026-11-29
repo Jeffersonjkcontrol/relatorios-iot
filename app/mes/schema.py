@@ -785,4 +785,65 @@ CREATE INDEX ix_processo_leituras_ts ON processo_leituras (ts_ms);
 CREATE INDEX ix_processo_leituras_ordem ON processo_leituras (ordem_id);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13]
+# V14 — Controle estatístico: características medidas da peça (peso, cotas) com a
+# especificação, e cada medição como um SUBGRUPO (as n peças medidas juntas, na
+# ordem das peças), ligado à inspeção, OP, máquina, molde e lote. Os limites de
+# controle saem do período ou ficam fixados por máquina (limites_controle).
+V14 = """
+CREATE TABLE caracteristicas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    produto_id INTEGER NOT NULL REFERENCES produtos(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    unidade TEXT NOT NULL DEFAULT '',
+    nominal REAL,
+    lie REAL,                                   -- limite inferior de especificação
+    lse REAL,                                   -- limite superior de especificação
+    casas INTEGER NOT NULL DEFAULT 2,
+    subgrupo INTEGER NOT NULL DEFAULT 5 CHECK (subgrupo BETWEEN 1 AND 10),
+    ativo INTEGER NOT NULL DEFAULT 1,
+    seq INTEGER NOT NULL DEFAULT 0,
+    criado_ms INTEGER NOT NULL,
+    UNIQUE (produto_id, nome)
+);
+
+-- Limites de controle fixados (média e sigma de referência). Cada máquina é um
+-- processo: a referência vale para a máquina dela; sem máquina, vale para as
+-- máquinas que não têm referência própria.
+CREATE TABLE limites_controle (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    caracteristica_id INTEGER NOT NULL REFERENCES caracteristicas(id) ON DELETE CASCADE,
+    maquina_id INTEGER REFERENCES maquinas(id) ON DELETE CASCADE,
+    media REAL NOT NULL,
+    sigma REAL NOT NULL CHECK (sigma > 0),
+    subgrupos INTEGER,
+    excluidos INTEGER NOT NULL DEFAULT 0,
+    ts_ms INTEGER NOT NULL,
+    usuario TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX ux_limites_controle ON limites_controle (caracteristica_id, IFNULL(maquina_id, 0));
+
+CREATE TABLE medicoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    caracteristica_id INTEGER NOT NULL REFERENCES caracteristicas(id) ON DELETE CASCADE,
+    inspecao_id INTEGER REFERENCES inspecoes(id) ON DELETE CASCADE,
+    ordem_id INTEGER REFERENCES ordens(id) ON DELETE SET NULL,
+    maquina_id INTEGER REFERENCES maquinas(id),
+    molde_id INTEGER,
+    lote_id INTEGER REFERENCES lotes(id) ON DELETE SET NULL,
+    ts_ms INTEGER NOT NULL,
+    n INTEGER NOT NULL CHECK (n > 0),
+    valores TEXT NOT NULL,                      -- JSON [v1, v2, ...] na ordem das peças
+    media REAL NOT NULL,
+    amplitude REAL NOT NULL,
+    minimo REAL NOT NULL,
+    maximo REAL NOT NULL,
+    fora_espec INTEGER NOT NULL DEFAULT 0,      -- quantos valores fora da especificação
+    usuario TEXT NOT NULL DEFAULT '',
+    observacao TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX ix_medicoes_car ON medicoes (caracteristica_id, ts_ms);
+CREATE INDEX ix_medicoes_lote ON medicoes (lote_id);
+CREATE INDEX ix_medicoes_inspecao ON medicoes (inspecao_id);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14]

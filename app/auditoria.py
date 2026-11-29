@@ -38,7 +38,8 @@ CAMPOS = (
     "cidade", "data_entrega", "data_pedido", "ordem_ids", "data_prevista", "preco_unitario", "prazo_compra_dias",
     "lote_compra", "custo_hora_padrao", "placa", "motorista", "transportadora", "sim", "automatico",
     "funcionario_codigo", "maquinas", "valida_ate", "itens", "parametro_id", "valor", "origem",
-    "variavel", "unidade", "nominal",
+    "variavel", "unidade", "nominal", "lie", "lse", "subgrupo", "casas", "caracteristica_id", "caracteristica",
+    "valores", "medicoes", "media", "sigma", "periodo",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -112,6 +113,12 @@ ACOES: list[tuple[str, str, str]] = [
     ("DELETE", r"/api/mes/processo/receitas/(?P<id>\d+)", "Excluiu receita de processo"),
     ("POST", r"/api/mes/processo/leituras", "Lançou leitura de processo"),
     ("DELETE", r"/api/mes/processo/leituras/(?P<id>\d+)", "Excluiu leitura de processo"),
+    ("POST", r"/api/mes/estatistica/caracteristicas/(?P<id>\d+)/fixar", "Fixou os limites de controle"),
+    ("POST", r"/api/mes/estatistica/caracteristicas/(?P<id>\d+)/liberar", "Voltou os limites de controle ao período"),
+    ("POST", r"/api/mes/estatistica/caracteristicas", "Salvou característica medida"),
+    ("DELETE", r"/api/mes/estatistica/caracteristicas/(?P<id>\d+)", "Excluiu característica medida"),
+    ("POST", r"/api/mes/estatistica/medicoes", "Lançou medição"),
+    ("DELETE", r"/api/mes/estatistica/medicoes/(?P<id>\d+)", "Excluiu medição"),
     ("POST", r"/api/mes/operadores/habilitacoes", "Salvou habilitação de operador"),
     ("DELETE", r"/api/mes/operadores/habilitacoes/(?P<id>\d+)", "Excluiu habilitação de operador"),
     ("POST", r"/api/mes/clientes", "Salvou cliente"),

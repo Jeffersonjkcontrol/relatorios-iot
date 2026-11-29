@@ -37,7 +37,7 @@ CATALOGO: tuple[Modulo, ...] = (
     Modulo("moldes", "Moldes", "Análise por molde: ciclo real x esperado, produção e paradas por molde.",
            "mes", disponivel=True, menu=(("Moldes", "/moldes"),)),
     Modulo("qualidade", "Qualidade", "Plano de inspeção por produto, inspeção por amostragem na OP e alerta de "
-           "inspeção atrasada. Em breve: CEP, não-conformidades e bloqueio de lote.", "mes", disponivel=True),
+           "inspeção atrasada. Em breve: não-conformidades e bloqueio de lote.", "mes", disponivel=True),
     Modulo("manutencao", "Manutenção", "Preventiva de moldes por batidas: alerta no painel e registro da "
            "manutenção feita. Em breve: máquinas, ordens de serviço, MTBF e MTTR.", "mes", disponivel=True),
     Modulo("pcp", "PCP / Programação", "Sequência de OPs por máquina (arrastar e soltar), Gantt que respeita "
@@ -49,6 +49,10 @@ CATALOGO: tuple[Modulo, ...] = (
     Modulo("processo", "Processo e receitas", "Receita por produto e/ou molde com a faixa de cada parâmetro "
            "(ciclo, temperaturas, pressões...), com revisões; leitura automática pela máquina ou lançada à mão, "
            "alerta e webhook quando sai da faixa.", "mes", disponivel=True),
+    Modulo("estatistica", "Controle estatístico", "Características medidas da peça (peso, cotas) com a "
+           "especificação; medidas lançadas na inspeção da OP; cartas de média e amplitude ou de valores "
+           "individuais, sinais de fora de controle com alerta e webhook, e capacidade (Cp, Cpk, Pp, Ppk).",
+           "mes", depende=("qualidade",), disponivel=True),
     Modulo("energia", "Energia", "kWh por máquina, por peça e por OP (requer medidor).", "mes"),
     # ---- Gestão fabril
     Modulo("cadastros_mestres", "Cadastros mestres", "Clientes e fornecedores, ligados a produtos, "

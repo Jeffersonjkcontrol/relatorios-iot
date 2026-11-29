@@ -1,0 +1,529 @@
+{# Aba Controle estatístico da Fábrica (módulo Controle estatístico). Importado por mes.html:
+   secao(escrita, com_processo) vai no conteúdo; script(escrita) vai DENTRO do script da página, logo depois de ABAS.
+   Também fornece estGradeInspecao/estMedidasInspecao para a grade de medidas na inspeção da OP. #}
+
+{% macro secao(escrita, com_processo) %}
+<section class="aba hidden" id="aba-estatistica">
+  <div class="card warnings" id="est-alertas" hidden style="margin-top:0;"></div>
+  <div class="stats-grid" id="est-kpis"></div>
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+      <h2 class="card-titulo" style="margin:0; flex:1;">Medidas no período</h2>
+      <select id="est-maq" style="max-width:220px;"><option value="">Todas as máquinas</option></select>
+      {% if escrita %}<button type="button" class="btn-primary" id="est-btn-lancar" hidden>Lançar medição</button>{% endif %}
+      <a class="btn-secondary" id="est-csv" href="#" style="text-decoration:none;">Baixar medições (CSV)</a>
+    </div>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Produto · característica</th><th>Máquina</th><th>Especificação</th><th class="num">Subgrupos</th><th class="num">Média</th>
+      <th class="num">Cpk</th><th class="num">Ppk</th><th class="num">% fora</th><th>Último ponto</th><th></th>
+    </tr></thead><tbody id="est-resumo"></tbody></table></div>
+    <p class="warnings" id="est-sem" hidden style="margin-top:var(--space-3);"></p>
+    <p class="hint">Uma linha por característica e máquina. Cpk usa a variação dentro do subgrupo; Ppk, a variação total do período.
+      De 1,33 para cima o processo é capaz; entre 1,00 e 1,33 está no limite; abaixo de 1,00 não cabe na especificação.
+      Com menos de 25 subgrupos o índice é preliminar (*). Sinal no último ponto vira alerta e webhook, mas nunca bloqueia a produção.</p>
+  </div>
+  {% if com_processo %}
+  <div class="card">
+    <h2 class="card-titulo">Carta de parâmetro de processo</h2>
+    <p class="hint">Valores individuais das leituras do período (módulo Processo e receitas), com a faixa da receita como especificação.
+      Mostra deriva e instabilidade antes de o parâmetro sair da faixa.</p>
+    <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:end;">
+      <label>Máquina<select id="est-pmaq" style="min-width:180px;"></select></label>
+      <label>Parâmetro<select id="est-ppar" style="min-width:200px;"></select></label>
+      <button type="button" class="btn-secondary" id="est-pver">Ver carta</button>
+    </div>
+  </div>
+  {% endif %}
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+      <h2 class="card-titulo" style="margin:0; flex:1;">Características por produto</h2>
+      <input id="est-busca" placeholder="Buscar produto ou característica" style="max-width:260px;">
+      {% if escrita %}<button type="button" class="btn-primary" id="est-nova" hidden>Nova característica</button>{% endif %}
+    </div>
+    <p class="hint">O que se mede na peça (peso, diâmetro, altura...), com a especificação do desenho e quantas peças medir a cada vez.
+      As medidas entram pela inspeção da OP (aba Ordens → inspeção) ou por “Lançar medição”.</p>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Produto</th><th>Característica</th><th>Especificação</th><th class="num">Peças por vez</th><th>Limites de controle</th>
+      <th class="num">Medições</th><th></th>
+    </tr></thead><tbody id="est-cars"></tbody></table></div>
+  </div>
+</section>
+
+<dialog id="dlg-est-car" class="dlg" style="max-width:660px;">
+  <form id="form-est-car" method="dialog" style="display:grid; gap:var(--space-3);">
+    <h2 class="card-titulo" id="ecar-titulo">Característica</h2>
+    <input type="hidden" name="car_id">
+    <div class="grid">
+      <label>Produto<select name="produto_id" required></select></label>
+      <label>Nome<input name="nome" required maxlength="60" placeholder="ex.: Peso, Diâmetro externo"></label>
+      <label>Unidade<input name="unidade" maxlength="12" placeholder="g, mm"></label>
+      <label>Nominal<input name="nominal" inputmode="decimal" autocomplete="off"></label>
+      <label>Limite inferior (LIE)<input name="lie" inputmode="decimal" autocomplete="off"></label>
+      <label>Limite superior (LSE)<input name="lse" inputmode="decimal" autocomplete="off"></label>
+      <label>Peças por vez (subgrupo)<input name="subgrupo" type="number" min="1" max="10" value="5"></label>
+      <label>Casas decimais<input name="casas" type="number" min="0" max="4" value="2"></label>
+      <label>Ordem na tela<input name="seq" type="number" min="0" max="999" value="0"></label>
+      <label style="flex-direction:row; align-items:center; gap:6px;"><input type="checkbox" name="ativo" checked style="height:auto;"> Ativa</label>
+    </div>
+    <p class="hint">Uma peça por vez = carta de valores individuais. De 2 a 10 peças = carta de média e amplitude.
+      Ao menos um limite da especificação é obrigatório (característica de um lado só, como “peso mínimo”, leva só o LIE).</p>
+    <p class="error" id="ecar-erro"></p>
+    <div class="actions">
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="submit" class="btn-primary">Salvar característica</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-est-med" class="dlg" style="max-width:580px;">
+  <form id="form-est-med" method="dialog" style="display:grid; gap:var(--space-3);">
+    <h2 class="card-titulo">Lançar medição</h2>
+    <label>Característica<select id="emed-car" required></select></label>
+    <label>Máquina<select id="emed-maq" required></select></label>
+    <p class="hint" id="emed-info"></p>
+    <div id="emed-valores" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:var(--space-2);"></div>
+    <label>Observação<input id="emed-obs" maxlength="300" placeholder="opcional"></label>
+    <p class="error" id="emed-erro"></p>
+    <div class="actions">
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="submit" class="btn-primary">Lançar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-est-carta" class="dlg" style="max-width:1000px; width:94vw;">
+  <div>
+    <h2 class="card-titulo" id="ec-titulo"></h2>
+    <div style="display:flex; gap:var(--space-2); align-items:center; flex-wrap:wrap; margin-bottom:var(--space-2);">
+      <select id="ec-maq" style="max-width:220px;"></select>
+      <span class="hint" id="ec-info"></span>
+    </div>
+    <div class="warnings" id="ec-aviso" hidden style="margin:0 0 var(--space-2);"></div>
+    <div class="stats-grid" id="ec-cap"></div>
+    <h3 class="sub" id="ec-x-tit" style="margin-top:var(--space-3);"></h3><div id="ec-x"></div>
+    <h3 class="sub" id="ec-r-tit" style="margin-top:var(--space-3);"></h3><div id="ec-r"></div>
+    <div class="grid" style="align-items:start; margin-top:var(--space-3);">
+      <div><h3 class="sub" id="ec-hist-tit">Distribuição das peças</h3><div id="ec-hist"></div></div>
+      <div><h3 class="sub">Limites de controle</h3><div id="ec-lim"></div></div>
+    </div>
+    <h3 class="sub" style="margin-top:var(--space-3);">Pontos com sinal</h3><div id="ec-sinais"></div>
+    <details style="margin-top:var(--space-3);"><summary class="hint">Todos os pontos do período</summary><div id="ec-todos"></div></details>
+    <div class="actions"><button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+  </div>
+</dialog>
+{% endmacro %}
+
+{% macro script(escrita) %}
+/* ---------------- controle estatístico (módulo Controle estatístico) ---------------- */
+const EST_ESCRITA = {{ 'true' if escrita else 'false' }};
+const EST_EDITA = EST_ESCRITA && !!PODE.estatistica, EST_LANCA = EST_ESCRITA && !!PODE.inspecionar;
+let EST = {cars: [], opcoes: null, carta: null, alvo: null, ops: [], insp: []};
+const efmt = (v, casas, extra) => v == null ? '—' : Number(v).toLocaleString('pt-BR',
+  {minimumFractionDigits: (casas ?? 2) + (extra || 0), maximumFractionDigits: (casas ?? 2) + (extra || 0)});
+const eidx = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const enum_ = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
+const eforaEspec = (v, k) => v != null && ((k.lie != null && v < k.lie) || (k.lse != null && v > k.lse));
+function eespec(k, curto) {
+  const u = k.unidade ? ' ' + esc(k.unidade) : '';
+  const f = k.lie == null ? `até ${efmt(k.lse, k.casas)}` : k.lse == null ? `mín. ${efmt(k.lie, k.casas)}` : `${efmt(k.lie, k.casas)} – ${efmt(k.lse, k.casas)}`;
+  return f + u + (!curto && k.nominal != null ? ` <span class="hint">nominal ${efmt(k.nominal, k.casas)}</span>` : '');
+}
+const EREGRA = {R1: 'além do limite', R2: '7 do mesmo lado', R3: '6 em tendência', R4: '2 de 3 além de 2σ', E: 'fora da especificação'};
+const EREGRA_LONGO = {R1: 'Ponto além do limite de controle', R2: '7 pontos seguidos do mesmo lado da média',
+  R3: '6 pontos seguidos subindo ou descendo', R4: '2 de 3 pontos além de 2 sigma, do mesmo lado', E: 'Peça fora da especificação'};
+const ECLASSE = {capaz: ['chip-ok', 'capaz'], no_limite: ['chip-alerta', 'no limite'], incapaz: ['chip-critico', 'não capaz']};
+const echip = regras => regras.map(r => `<span class="chip ${r === 'E' || r === 'R1' ? 'chip-critico' : 'chip-alerta'}" title="${esc(EREGRA_LONGO[r])}">${EREGRA[r]}</span>`).join(' ');
+const ecap = (v, classe, prelim) => v == null ? '—' : `<span class="chip ${(ECLASSE[classe] || [''])[0]}" title="${(ECLASSE[classe] || ['', ''])[1]}${prelim ? ' · preliminar: menos de 25 subgrupos' : ''}">${eidx(v)}${prelim ? '*' : ''}</span>`;
+async function edel(url) {
+  const r = await fetch(url, {method: 'DELETE'});
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Falha ao excluir.');
+}
+
+async function estOpcoes() {
+  if (!EST.opcoes) {
+    EST.opcoes = await jget('/api/mes/estatistica/opcoes');
+    $('est-maq').innerHTML = '<option value="">Todas as máquinas</option>' + EST.opcoes.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
+    if ($('est-pmaq')) {
+      $('est-pmaq').innerHTML = EST.opcoes.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
+      $('est-ppar').innerHTML = EST.opcoes.parametros.map(p => `<option value="${p.id}">${esc(p.nome)}${p.unidade ? ' (' + esc(p.unidade) + ')' : ''}</option>`).join('')
+        || '<option value="">Nenhum parâmetro cadastrado</option>';
+    }
+  }
+  return EST.opcoes;
+}
+
+async function estatisticaAba() {
+  await estOpcoes();
+  const mq = $('est-maq').value, fm = mq ? '&maquina_id=' + mq : '';
+  const [r, cars, al] = await Promise.all([jget('/api/mes/estatistica/resumo?' + q() + fm),
+    jget('/api/mes/estatistica/caracteristicas'), jget('/api/mes/estatistica/alertas')]);
+  EST.cars = cars;
+  const g = r.geral;
+  $('mes-sub').textContent = r.periodo.rotulo + ' · controle estatístico';
+  $('est-csv').href = '/api/mes/estatistica/medicoes.csv?' + q() + fm;
+  $('est-kpis').innerHTML = stat('Com sinal agora', al.length) + stat('Subgrupos no período', num(g.subgrupos)) +
+    stat('Características medidas', g.fluxos) + stat('Menor Cpk', g.cpk_min == null ? '—' : eidx(g.cpk_min)) +
+    stat('Não capazes', g.incapazes) + stat('Características cadastradas', cars.filter(k => k.ativo).length);
+  estAlertas(al, 'est-alertas', false);
+  $('est-resumo').innerHTML = r.linhas.length ? r.linhas.map(x => `<tr>
+      <td><strong>${esc(x.produto_codigo)}</strong> · ${esc(x.caracteristica)}</td><td>${esc(x.maquina || '—')}</td>
+      <td>${eespec(x, true)}</td><td class="num">${num(x.subgrupos)}</td><td class="num">${efmt(x.media, x.casas, 1)}</td>
+      <td class="num">${ecap(x.cpk, x.classe, x.preliminar)}</td><td class="num">${eidx(x.ppk)}</td>
+      <td class="num">${x.pct_fora == null ? '—' : String(x.pct_fora).replace('.', ',') + '%'}</td>
+      <td>${x.ultimo_sinal.length ? echip(x.ultimo_sinal) : '<span class="chip chip-ok">sob controle</span>'} <span class="hint">${hora(x.ultimo_ms)}${x.com_sinal ? ` · ${x.com_sinal} com sinal no período` : ''}</span></td>
+      <td><button type="button" class="btn-secondary" style="padding:2px 10px;" data-carta="${x.caracteristica_id}:${x.maquina_id || ''}">carta</button></td></tr>`).join('')
+    : '<tr><td colspan="10" class="hint">Nenhuma medição no período.</td></tr>';
+  $('est-resumo').querySelectorAll('[data-carta]').forEach(b => b.onclick = () => { const [c, m] = b.dataset.carta.split(':'); abrirCartaEst(+c, m); });
+  const sem = {};
+  r.sem_medicao_na_op.forEach(s => (sem[s.ordem] = sem[s.ordem] || []).push(s.nome));
+  const semTxt = Object.entries(sem).map(([op, ks]) => `OP ${esc(op)} (${ks.map(esc).join(', ')})`);
+  $('est-sem').hidden = !semTxt.length;
+  $('est-sem').innerHTML = semTxt.length ? `<strong>OPs em produção ainda sem medida:</strong> ${semTxt.slice(0, 10).join('; ')}${semTxt.length > 10 ? ` e mais ${semTxt.length - 10}` : ''}.` : '';
+  desenharCarsEst();
+  if (EST_EDITA) $('est-nova').hidden = false;
+  if (EST_LANCA && $('est-btn-lancar')) $('est-btn-lancar').hidden = !cars.some(k => k.ativo);
+}
+$('est-maq').onchange = () => estatisticaAba();
+
+function estAlertas(lista, id, comLink) {
+  const el = $(id);
+  if (!el) return;
+  el.hidden = !lista.length;
+  if (lista.length) el.innerHTML = `<strong>Fora de controle:</strong> ${lista.slice(0, 8).map(a =>
+    `${esc(a.maquina || '')} — ${esc(a.produto_codigo)} ${esc(a.caracteristica)} ${efmt(a.media, a.casas, 1)}${a.unidade ? ' ' + esc(a.unidade) : ''} (${a.regras.map(r => EREGRA[r]).join(', ')})`).join('; ')}${lista.length > 8 ? ` e mais ${lista.length - 8}` : ''}.` +
+    (comLink ? ' <a href="#estatistica" onclick="mostrar(\'estatistica\'); return false;">Ver controle estatístico</a>' : '');
+}
+async function alertasEstatistica() {
+  const lista = await jget('/api/mes/estatistica/alertas').catch(() => null);
+  if (lista) estAlertas(lista, 'alerta-estatistica', true);
+}
+
+function desenharCarsEst() {
+  const termo = ($('est-busca').value || '').trim().toLowerCase();
+  const lista = EST.cars.filter(k => !termo || [k.produto_codigo, k.produto_descricao, k.nome].some(v => (v || '').toLowerCase().includes(termo)));
+  const btn = (attr, id, txt) => `<button type="button" class="btn-secondary" style="padding:2px 10px;" ${attr}="${id}">${txt}</button>`;
+  $('est-cars').innerHTML = lista.length ? lista.map(k => `<tr${k.ativo ? '' : ' style="opacity:.55;"'}>
+      <td>${esc(k.produto_codigo)} <span class="hint">${esc(k.produto_descricao)}</span></td>
+      <td><strong>${esc(k.nome)}</strong>${k.ativo ? '' : ' <span class="chip">inativa</span>'}</td><td>${eespec(k)}</td>
+      <td class="num">${k.subgrupo}</td>
+      <td>${k.limites.length ? k.limites.map(l => `<span title="fixados em ${hora(l.ts_ms)}${l.usuario ? ' por ' + esc(l.usuario) : ''}">${esc(l.maquina || 'todas as máquinas')}</span> <span class="hint">média ${efmt(l.media, k.casas, 1)}, σ ${efmt(l.sigma, k.casas, 2)}</span>`).join('<br>') : '<span class="hint">calculados do período</span>'}</td>
+      <td class="num">${num(k.medicoes)}${k.ultima_ms ? ' <span class="hint">' + hora(k.ultima_ms) + '</span>' : ''}</td>
+      <td style="white-space:nowrap;">${k.medicoes ? btn('data-ecarta', k.id, 'carta') : ''}
+        ${EST_LANCA && k.ativo ? btn('data-elanca', k.id, 'lançar') : ''}
+        ${EST_EDITA ? btn('data-eedit', k.id, 'editar') + (k.medicoes ? '' : ' ' + btn('data-edel', k.id, 'excluir')) : ''}</td></tr>`).join('')
+    : `<tr><td colspan="7" class="hint">${EST.cars.length ? 'Nenhuma característica com esse termo.' : 'Nenhuma característica cadastrada ainda.' + (EST_EDITA ? ' Comece por “Nova característica”.' : '')}</td></tr>`;
+  $('est-cars').querySelectorAll('[data-ecarta]').forEach(b => b.onclick = () => abrirCartaEst(+b.dataset.ecarta, ''));
+  $('est-cars').querySelectorAll('[data-elanca]').forEach(b => b.onclick = () => abrirMedicaoEst(+b.dataset.elanca));
+  $('est-cars').querySelectorAll('[data-eedit]').forEach(b => b.onclick = () => abrirCarEst(EST.cars.find(k => k.id === +b.dataset.eedit)));
+  $('est-cars').querySelectorAll('[data-edel]').forEach(b => b.onclick = async () => {
+    if (!confirm('Excluir esta característica?')) return;
+    try { await edel('/api/mes/estatistica/caracteristicas/' + b.dataset.edel); estatisticaAba(); } catch (e) { alert(e.message); }
+  });
+}
+$('est-busca').oninput = desenharCarsEst;
+
+/* ---- característica ---- */
+async function abrirCarEst(k) {
+  const op = await estOpcoes(), f = $('form-est-car');
+  f.produto_id.innerHTML = '<option value="">Escolha…</option>' + op.produtos.map(p => `<option value="${p.id}">${esc(p.codigo)} — ${esc(p.descricao)}</option>`).join('');
+  if (k && !op.produtos.some(p => p.id === k.produto_id))
+    f.produto_id.insertAdjacentHTML('beforeend', `<option value="${k.produto_id}">${esc(k.produto_codigo)} — ${esc(k.produto_descricao)}</option>`);
+  const v = x => x == null ? '' : String(x).replace('.', ',');
+  f.car_id.value = k ? k.id : ''; f.produto_id.value = k ? k.produto_id : ''; f.nome.value = k?.nome || ''; f.unidade.value = k?.unidade || '';
+  f.nominal.value = v(k?.nominal); f.lie.value = v(k?.lie); f.lse.value = v(k?.lse);
+  f.subgrupo.value = k ? k.subgrupo : 5; f.casas.value = k ? k.casas : 2; f.seq.value = k ? k.seq : 0; f.ativo.checked = k ? !!k.ativo : true;
+  $('ecar-titulo').textContent = k ? `${k.produto_codigo} · ${k.nome}` : 'Nova característica';
+  $('ecar-erro').textContent = '';
+  $('dlg-est-car').showModal();
+}
+if ($('est-nova')) $('est-nova').onclick = () => abrirCarEst(null);
+$('form-est-car').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    await post('/api/mes/estatistica/caracteristicas', {id: f.car_id.value ? +f.car_id.value : null, produto_id: f.produto_id.value,
+      nome: f.nome.value, unidade: f.unidade.value, nominal: f.nominal.value, lie: f.lie.value, lse: f.lse.value,
+      subgrupo: f.subgrupo.value, casas: f.casas.value, seq: f.seq.value, ativo: f.ativo.checked});
+    $('dlg-est-car').close();
+    estatisticaAba();
+  } catch (e) { $('ecar-erro').textContent = e.message; }
+};
+
+/* ---- medição avulsa ---- */
+async function abrirMedicaoEst(cid) {
+  await estOpcoes();
+  EST.ops = (await jget('/api/mes/ordens?status=em_producao').catch(() => ({ordens: []}))).ordens;
+  const ativos = EST.cars.filter(k => k.ativo);
+  $('emed-car').innerHTML = ativos.map(k => `<option value="${k.id}">${esc(k.produto_codigo)} · ${esc(k.nome)}${k.unidade ? ' (' + esc(k.unidade) + ')' : ''}</option>`).join('');
+  if (cid) $('emed-car').value = cid;
+  estCamposMedicao();
+  $('emed-obs').value = ''; $('emed-erro').textContent = '';
+  $('dlg-est-med').showModal();
+  const primeiro = $('emed-valores').querySelector('input');
+  if (primeiro) primeiro.focus();
+}
+function estCamposMedicao() {
+  const k = EST.cars.find(x => x.id === +$('emed-car').value);
+  if (!k) return;
+  const naMaq = m => EST.ops.find(o => (o.exec_maquinas || '').split(', ').includes(m.nome));
+  const ms = EST.opcoes.maquinas.map(m => ({m, o: naMaq(m)}));
+  const deste = ms.filter(x => x.o && x.o.produto_id === k.produto_id), livres = ms.filter(x => !x.o), outras = ms.filter(x => x.o && x.o.produto_id !== k.produto_id);
+  const atual = $('emed-maq').value;
+  $('emed-maq').innerHTML = [...deste.map(x => `<option value="${x.m.id}">${esc(x.m.nome)} · OP ${esc(x.o.numero)}</option>`),
+    ...livres.map(x => `<option value="${x.m.id}">${esc(x.m.nome)} (sem OP)</option>`),
+    ...outras.map(x => `<option value="${x.m.id}" disabled>${esc(x.m.nome)} (produzindo ${esc(x.o.produto_codigo || 'outro produto')})</option>`)].join('');
+  if (atual && [...$('emed-maq').options].some(o => o.value === atual && !o.disabled)) $('emed-maq').value = atual;
+  $('emed-info').innerHTML = `Especificação ${eespec(k)} · ${k.subgrupo} peça(s) por vez. A OP e o lote saem da máquina; deixe em branco a peça que não foi medida.`;
+  const vals = [...$('emed-valores').querySelectorAll('input')].map(i => i.value);
+  $('emed-valores').innerHTML = Array.from({length: k.subgrupo}, (_, i) => `<label>Peça ${i + 1}<input data-peca="${i}" inputmode="decimal" autocomplete="off" value="${esc(vals[i] || '')}" style="text-align:right;"></label>`).join('');
+  $('emed-valores').querySelectorAll('input').forEach(inp => inp.oninput = () => {
+    inp.style.borderColor = eforaEspec(enum_(inp.value), k) ? 'var(--danger)' : '';
+  });
+}
+$('emed-car').onchange = estCamposMedicao;
+if ($('est-btn-lancar')) $('est-btn-lancar').onclick = () => abrirMedicaoEst(null);
+$('form-est-med').onsubmit = async ev => {
+  ev.preventDefault();
+  const valores = [...$('emed-valores').querySelectorAll('input')].map(i => i.value);
+  try {
+    const r = await post('/api/mes/estatistica/medicoes', {caracteristica_id: +$('emed-car').value, maquina_id: +$('emed-maq').value,
+      valores, observacao: $('emed-obs').value});
+    $('dlg-est-med').close();
+    if (r.sinais.length) alert(`Atenção: ${r.caracteristica} — ${r.sinais.join('; ')}. A medição foi gravada.`);
+    estatisticaAba();
+  } catch (e) { $('emed-erro').textContent = e.message; }
+};
+
+/* ---- carta de controle ---- */
+async function abrirCartaEst(cid, maquinaId) {
+  await estOpcoes();
+  EST.alvo = {tipo: 'car', cid, maquinaId: maquinaId || ''};
+  const sel = $('ec-maq');
+  sel.hidden = false;
+  sel.innerHTML = '<option value="">Todas as máquinas</option>' + EST.opcoes.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
+  sel.value = maquinaId || '';
+  await carregarCartaEst();
+}
+async function abrirCartaProcEst() {
+  if (!$('est-ppar').value) return;
+  EST.alvo = {tipo: 'proc', maquinaId: $('est-pmaq').value, pid: $('est-ppar').value};
+  $('ec-maq').hidden = true;
+  await carregarCartaEst();
+}
+if ($('est-pver')) $('est-pver').onclick = abrirCartaProcEst;
+async function carregarCartaEst() {
+  const a = EST.alvo;
+  const url = a.tipo === 'car' ? `/api/mes/estatistica/carta?caracteristica_id=${a.cid}&${q()}${a.maquinaId ? '&maquina_id=' + a.maquinaId : ''}`
+    : `/api/mes/estatistica/carta-processo?maquina_id=${a.maquinaId}&parametro_id=${a.pid}&${q()}`;
+  if (!$('dlg-est-carta').open) $('dlg-est-carta').showModal();
+  try { EST.carta = await jget(url); } catch (e) { $('ec-info').textContent = e.message; return; }
+  desenharCartaEst(EST.carta);
+}
+$('ec-maq').onchange = () => { EST.alvo.maquinaId = $('ec-maq').value; carregarCartaEst(); };
+
+function estSvg(pts, campo, lim, centro, cs, espec, centroCampo, modo) {
+  const W = 920, H = 210, L = 12, R = 92, T = 10, B = 22;
+  const vals = [];
+  pts.forEach(p => { [p[campo], p[lim[0]], p[lim[1]], centroCampo ? p[centroCampo] : null].forEach(v => { if (v != null) vals.push(v); }); });
+  if (centro != null) vals.push(centro);
+  if (espec) [espec.lie, espec.lse].forEach(v => { if (v != null) vals.push(v); });
+  if (!vals.length) return '<p class="hint">Sem dados para esta carta.</p>';
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 1e-12) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const n = pts.length, passo = (W - L - R) / Math.max(1, n);
+  const x = i => L + passo * (i + 0.5), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const degraus = chave => pts.map((p, i) => p[chave] == null ? '' : `M${(x(i) - passo / 2).toFixed(1)},${y(p[chave]).toFixed(1)}H${(x(i) + passo / 2).toFixed(1)}`).join('');
+  const rotulos = [];          // rótulos à direita; afastados depois para não encavalar
+  const rotulo = (v, txt, cor) => { if (v != null) rotulos.push({y: y(v), txt: `${txt} ${efmt(v, cs, 1)}`, cor}); return ''; };
+  const ultimo = chave => { for (let i = n - 1; i >= 0; i--) if (pts[i][chave] != null) return pts[i][chave]; return null; };
+  let linhas = `<path d="${degraus(lim[0])}${degraus(lim[1])}" stroke="var(--danger)" stroke-width="1.2" fill="none"/>`;
+  linhas += centroCampo ? `<path d="${degraus(centroCampo)}" stroke="var(--success)" stroke-width="1.2" fill="none"/>`
+    : centro != null ? `<line x1="${L}" x2="${W - R}" y1="${y(centro)}" y2="${y(centro)}" stroke="var(--success)" stroke-width="1.2"/>` : '';
+  let rot = rotulo(ultimo(lim[0]), 'LSC', 'var(--danger)') + rotulo(ultimo(lim[1]), 'LIC', 'var(--danger)') +
+    rotulo(centroCampo ? ultimo(centroCampo) : centro, centroCampo ? 'R̄' : 'LC', 'var(--success)');
+  if (espec) {
+    [['lie', 'LIE'], ['lse', 'LSE']].forEach(([k, t]) => { if (espec[k] != null) {
+      linhas += `<line x1="${L}" x2="${W - R}" y1="${y(espec[k])}" y2="${y(espec[k])}" stroke="var(--warning)" stroke-dasharray="5 4" stroke-width="1.2"/>`;
+      rot += rotulo(espec[k], t, 'var(--warning-text)'); } });
+  }
+  let caminho = '', aberto = false;
+  pts.forEach((p, i) => { const v = p[campo]; if (v == null) { aberto = false; return; }
+    caminho += `${aberto ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; aberto = true; });
+  const marcas = pts.map((p, i) => {
+    const v = p[campo]; if (v == null) return '';
+    const alem = p[lim[0]] != null && (v > p[lim[0]] + 1e-9 || (p[lim[1]] > 0 && v < p[lim[1]] - 1e-9) || (campo === 'media' && v < p[lim[1]] - 1e-9));
+    const outros = campo === 'media' && p.regras.some(r => r === 'R2' || r === 'R3' || r === 'R4');
+    const cor = alem ? 'var(--danger)' : outros ? 'var(--warning)' : 'var(--accent)';
+    const anel = campo === 'media' && p.regras.includes('E') ? `<circle cx="${x(i)}" cy="${y(v)}" r="6" fill="none" stroke="var(--danger)" stroke-width="1.4"/>` : '';
+    const tip = `${hora(p.ts_ms)} · ${efmt(v, cs, 1)}${modo === 'xr' && campo === 'media' ? ` (n = ${p.n})` : ''}${p.maquina ? ' · ' + p.maquina : ''}${p.ordem ? ' · OP ' + p.ordem : ''}${p.lote ? ' · lote ' + p.lote : ''}` +
+      (p.regras.length ? ' · ' + p.regras.map(r => EREGRA_LONGO[r]).join('; ') : '');
+    return `${anel}<circle cx="${x(i)}" cy="${y(v)}" r="${alem || outros ? 3.8 : 2.6}" fill="${cor}"><title>${esc(tip)}</title></circle>`;
+  }).join('');
+  rotulos.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < rotulos.length; i++) if (rotulos[i].y - rotulos[i - 1].y < 12) rotulos[i].y = rotulos[i - 1].y + 12;
+  rot += rotulos.map(r => `<text x="${W - R + 6}" y="${(r.y + 4).toFixed(1)}" font-size="11" fill="${r.cor}">${esc(r.txt)}</text>`).join('');
+  const eixoX = n ? `<text x="${L}" y="${H - 6}" font-size="11" fill="currentColor" opacity="0.7">${hora(pts[0].ts_ms)}</text>
+    <text x="${W - R}" y="${H - 6}" font-size="11" text-anchor="end" fill="currentColor" opacity="0.7">${hora(pts[n - 1].ts_ms)}</text>` : '';
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;" role="img" aria-label="Carta de controle">
+    <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="none" stroke="var(--border)"/>${linhas}
+    <path d="${caminho}" fill="none" stroke="var(--accent)" stroke-width="1.3" opacity="0.8"/>${marcas}${rot}${eixoX}</svg>`;
+}
+
+function estHist(d, cs) {
+  const h = d.histograma, k = d.caracteristica, cap = d.capacidade;
+  if (!h) return '<p class="hint">Sem valores.</p>';
+  const W = 460, H = 200, L = 8, R = 8, T = 16, B = 22, nb = h.contagens.length;
+  const pico = cap && cap.sigma_total > 0 ? cap.valores * h.largura / (cap.sigma_total * Math.sqrt(2 * Math.PI)) : 0;
+  const lo = h.de, hi = h.de + h.largura * nb, maxC = Math.max(...h.contagens, pico * 1.05, 1);
+  const x = v => L + (v - lo) / (hi - lo) * (W - L - R), y = c => H - B - c / maxC * (H - T - B);
+  const barras = h.contagens.map((c, i) => { const xa = x(lo + i * h.largura), xb = x(lo + (i + 1) * h.largura);
+    return `<rect x="${xa + 0.5}" y="${y(c)}" width="${Math.max(0, xb - xa - 1)}" height="${H - B - y(c)}" fill="var(--accent)" opacity="0.55"><title>${efmt(lo + i * h.largura, cs)} a ${efmt(lo + (i + 1) * h.largura, cs)}: ${c}</title></rect>`; }).join('');
+  let curva = '';
+  if (cap && cap.sigma_total > 0) {
+    const N = cap.valores, s = cap.sigma_total, mu = cap.media, pts = [];
+    for (let i = 0; i <= 60; i++) { const v = lo + (hi - lo) * i / 60;
+      const c = N * h.largura * Math.exp(-0.5 * ((v - mu) / s) ** 2) / (s * Math.sqrt(2 * Math.PI)); pts.push(`${i ? 'L' : 'M'}${x(v).toFixed(1)},${y(c).toFixed(1)}`); }
+    curva = `<path d="${pts.join('')}" fill="none" stroke="var(--text-muted)" stroke-width="1.2" opacity="0.7"/>`;
+  }
+  const marca = (v, t, cor) => v == null ? '' : `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H - B}" stroke="${cor}" stroke-dasharray="5 4" stroke-width="1.4"/>
+    <text x="${x(v)}" y="${T - 4}" font-size="11" text-anchor="${x(v) < 40 ? 'start' : x(v) > W - 40 ? 'end' : 'middle'}" fill="${cor}">${t}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;" role="img" aria-label="Histograma">
+    ${barras}${curva}${marca(k.lie, 'LIE', 'var(--danger)')}${marca(k.lse, 'LSE', 'var(--danger)')}${marca(k.nominal, 'nominal', 'var(--success)')}
+    <text x="${L}" y="${H - 6}" font-size="11" fill="currentColor" opacity="0.7">${efmt(lo, cs)}</text>
+    <text x="${W - R}" y="${H - 6}" font-size="11" text-anchor="end" fill="currentColor" opacity="0.7">${efmt(hi, cs)}</text></svg>
+    <p class="hint">Barras = peças medidas; curva = distribuição normal com a média e o sigma total do período.</p>`;
+}
+
+function estLimites(d, cs, proc) {
+  const L = d.limites, k = d.caracteristica;
+  if (L.sigma == null) return `<p class="hint">${esc(d.aviso || 'Sem dados suficientes para calcular os limites.')}</p>`;
+  const linhas = `Linha central ${efmt(L.centro, cs, 1)} · σ ${efmt(L.sigma, cs, 2)}<br>` +
+    (d.modo === 'xr' ? `Com ${L.n} peça(s): média de ${efmt(L.lic, cs, 1)} a ${efmt(L.lsc, cs, 1)} · amplitude até ${efmt(L.lsc_r, cs, 1)}`
+      : `Valor de ${efmt(L.lic, cs, 1)} a ${efmt(L.lsc, cs, 1)} · amplitude móvel até ${efmt(L.lsc_r, cs, 1)}`);
+  const alvoM = EST.alvo.maquinaId ? +EST.alvo.maquinaId : null;
+  const propria = L.fonte === 'fixados' && (L.ref_maquina_id ?? null) === alvoM;
+  let h = L.fonte === 'fixados'
+    ? `<p><span class="chip chip-ok">fixados</span> para ${esc(L.ref_maquina || 'todas as máquinas')} em ${hora(L.ref_ms)}${L.ref_por ? ' por ' + esc(L.ref_por) : ''}${L.ref_subgrupos ? `, com ${L.ref_subgrupos} subgrupos` : ''}.</p><p>${linhas}</p>`
+    : `<p><span class="chip">calculados do período</span> com ${d.subgrupos} ${proc ? 'leitura(s)' : 'subgrupo(s)'}.</p><p>${linhas}</p>`;
+  if (!proc && EST_EDITA) {
+    const rotulo = alvoM ? 'Fixar limites desta máquina com este período' : 'Fixar limites com este período';
+    h += propria
+      ? `<p><button type="button" class="btn-secondary" id="ec-liberar">Voltar a calcular pelo período</button></p>`
+      : !alvoM && d.maquinas.length > 1 ? '<p class="hint">Para fixar limites, escolha uma máquina: cada máquina tem os seus.</p>'
+      : `<p><button type="button" class="btn-primary" id="ec-fixar">${rotulo}</button></p>
+         <details><summary class="hint">ou informar a média e o sigma de referência</summary>
+         <div style="display:flex; gap:var(--space-2); align-items:end; flex-wrap:wrap; margin-top:var(--space-2);">
+           <label>Média<input id="ec-ref-media" inputmode="decimal" style="max-width:120px;"></label>
+           <label>Sigma<input id="ec-ref-sigma" inputmode="decimal" style="max-width:120px;"></label>
+           <button type="button" class="btn-secondary" id="ec-fixar-manual">Fixar</button></div></details>`;
+    h += '<p class="hint">Fixe quando o processo estiver estável (sem sinais): a partir daí cada ponto novo é comparado com a referência. Pontos além dos limites ficam de fora do cálculo.</p>';
+  }
+  return h;
+}
+async function estFixar(corpo) {
+  const k = EST.carta.caracteristica;
+  try {
+    const r = await post(`/api/mes/estatistica/caracteristicas/${k.id}/fixar`, corpo);
+    if (r.excluidos) alert(`Limites fixados com ${r.subgrupos} subgrupos (${r.excluidos} ponto(s) além dos limites ficaram de fora).`);
+    await carregarCartaEst(); estatisticaAba();
+  } catch (e) { alert(e.message); }
+}
+
+function estTabelaPontos(pts, cs, proc, comExcluir) {
+  if (!pts.length) return '<p class="hint">Nenhum.</p>';
+  return `<div class="table-wrap" style="max-height:320px; overflow:auto;"><table class="moldes-table"><thead><tr><th>Quando</th><th>Máquina</th><th>OP</th>${proc ? '' : '<th>Lote</th>'}
+    <th>Valores</th><th class="num">Média</th><th class="num">${proc ? 'Amp. móvel' : 'Amplitude'}</th><th>Sinais</th>${proc ? '' : '<th>Quem</th>'}<th></th></tr></thead><tbody>` +
+    pts.slice().reverse().map(p => `<tr><td>${hora(p.ts_ms)}</td><td>${esc(p.maquina || '—')}</td><td>${esc(p.ordem || '—')}</td>${proc ? '' : `<td>${esc(p.lote || '—')}</td>`}
+      <td>${p.valores.map(v => eforaEspec(v, EST.carta.caracteristica) ? `<strong style="color:var(--danger-text);">${efmt(v, cs)}</strong>` : efmt(v, cs)).join(' · ')}</td>
+      <td class="num">${efmt(p.media, cs, 1)}</td><td class="num">${efmt(p.r, cs, 1)}</td><td>${echip(p.regras)}</td>${proc ? '' : `<td>${esc(p.usuario || '')}</td>`}
+      <td>${comExcluir ? `<button type="button" class="btn-secondary" style="padding:2px 8px;" data-emdel="${p.id}" title="excluir medição">×</button>` : ''}</td></tr>`).join('') + '</tbody></table></div>';
+}
+
+function desenharCartaEst(d) {
+  const k = d.caracteristica, cs = k.casas ?? 2, cap = d.capacidade, pts = d.pontos, proc = EST.alvo.tipo === 'proc';
+  $('ec-titulo').textContent = proc ? `${d.maquinas[0]} · ${k.nome}` : `${k.produto_codigo} · ${k.nome}`;
+  $('ec-info').innerHTML = `${esc(d.periodo.rotulo)} · ${esc(d.modo_nome)} · ${d.subgrupos} ${proc ? 'leitura(s)' : 'subgrupo(s)'}${d.com_sinal ? ` · <strong>${d.com_sinal} com sinal</strong>` : ''}` +
+    (k.lie != null || k.lse != null ? ` · especificação ${eespec(k)}` : proc ? ' · <span class="hint">sem faixa de receita</span>' : '');
+  const aviso = [];
+  if (!proc && !EST.alvo.maquinaId && d.maquinas.length > 1)
+    aviso.push(`A carta mistura ${d.maquinas.length} máquinas (${d.maquinas.map(esc).join(', ')}). Escolha uma: cada máquina e molde é um processo, e misturar gera sinais falsos.`);
+  if (d.aviso) aviso.push(esc(d.aviso));
+  $('ec-aviso').hidden = !aviso.length; $('ec-aviso').innerHTML = aviso.join('<br>');
+  $('ec-cap').innerHTML = cap ? stat('Média', efmt(cap.media, cs, 1)) + stat('σ dentro', efmt(cap.sigma_dentro, cs, 2)) + stat('σ total', efmt(cap.sigma_total, cs, 2)) +
+    stat('Cp', eidx(cap.cp)) + stat('Cpk', ecap(cap.cpk, cap.classe, cap.preliminar)) + stat('Pp', eidx(cap.pp)) + stat('Ppk', eidx(cap.ppk)) +
+    stat('Fora da especificação', `${num(cap.fora_espec)} <span class="hint">(${String(cap.pct_fora).replace('.', ',')}%)</span>`) : '';
+  const xr = d.modo === 'xr';
+  $('ec-x-tit').textContent = xr ? 'Média do subgrupo (X̄)' : 'Valor individual';
+  $('ec-r-tit').textContent = xr ? 'Amplitude do subgrupo (R)' : 'Amplitude móvel (entre um ponto e o anterior)';
+  if (!pts.length) {
+    ['ec-x', 'ec-r', 'ec-hist', 'ec-lim', 'ec-sinais', 'ec-todos'].forEach(id => $(id).innerHTML = '');
+    $('ec-x').innerHTML = '<p class="hint">Sem medições neste período. Troque o período no alto da página.</p>';
+    return;
+  }
+  $('ec-x').innerHTML = estSvg(pts, 'media', ['lsc', 'lic'], d.limites.centro, cs, xr ? null : k, null, d.modo) +
+    `<p class="hint">Verde = linha central; vermelho = limites de controle (3 sigma)${xr ? '' : '; amarelo tracejado = especificação'}. Ponto vermelho = além do limite; laranja = outro sinal; anel = peça fora da especificação.</p>`;
+  $('ec-r').innerHTML = estSvg(pts, 'r', ['lsc_r', 'lic_r'], null, cs, null, 'lc_r', d.modo);
+  $('ec-hist-tit').textContent = proc ? 'Distribuição das leituras' : 'Distribuição das peças';
+  $('ec-hist').innerHTML = estHist(d, cs);
+  $('ec-lim').innerHTML = estLimites(d, cs, proc);
+  const pode = !proc && EST_EDITA;
+  $('ec-sinais').innerHTML = estTabelaPontos(pts.filter(p => p.regras.length).slice(-100), cs, proc, pode);
+  $('ec-todos').innerHTML = estTabelaPontos(pts.slice(-300), cs, proc, pode);
+  if ($('ec-fixar')) $('ec-fixar').onclick = () => {
+    if (confirm(`Fixar a média e o sigma destes ${d.subgrupos} subgrupos como referência?`))
+      estFixar({periodo: $('periodo').value, maquina_id: EST.alvo.maquinaId || null});
+  };
+  if ($('ec-fixar-manual')) $('ec-fixar-manual').onclick = () => estFixar({media: $('ec-ref-media').value, sigma: $('ec-ref-sigma').value,
+    maquina_id: EST.alvo.maquinaId || null});
+  if ($('ec-liberar')) $('ec-liberar').onclick = async () => {
+    if (!confirm('Voltar a calcular os limites pelo período mostrado?')) return;
+    const mq = d.limites.ref_maquina_id ? '?maquina_id=' + d.limites.ref_maquina_id : '';
+    try { await post(`/api/mes/estatistica/caracteristicas/${k.id}/liberar${mq}`, {}); await carregarCartaEst(); estatisticaAba(); } catch (e) { alert(e.message); }
+  };
+  document.querySelectorAll('#dlg-est-carta [data-emdel]').forEach(b => b.onclick = async () => {
+    if (!confirm('Excluir esta medição?')) return;
+    try { await edel('/api/mes/estatistica/medicoes/' + b.dataset.emdel); await carregarCartaEst(); estatisticaAba(); } catch (e) { alert(e.message); }
+  });
+}
+
+/* ---- grade de medidas na inspeção da OP ---- */
+function estGradeInspecao(d, f) {
+  const el = $('insp-medidas');
+  EST.insp = EST_ESCRITA ? (d.caracteristicas || []) : [];
+  if (!el) return;
+  if (!EST.insp.length) { el.innerHTML = ''; return; }
+  const guardados = {};
+  el.querySelectorAll('input[data-car]').forEach(i => { guardados[i.dataset.car + ':' + i.dataset.peca] = i.value; });
+  const amostra = Math.max(1, Math.min(10, Number(f.amostra.value) || 1));
+  const linhas = Math.min(amostra, Math.max(...EST.insp.map(k => k.subgrupo)));
+  el.innerHTML = `<h3 class="sub" style="margin-top:var(--space-3);">Medidas das peças <span class="hint">(opcional; vai para o controle estatístico)</span></h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr><th>Peça</th>${EST.insp.map(k => `<th class="num">${esc(k.nome)}<br><span class="hint">${eespec(k, true)}</span></th>`).join('')}</tr></thead><tbody>` +
+    Array.from({length: linhas}, (_, i) => `<tr><td>${i + 1}</td>${EST.insp.map(k => `<td>${i < k.subgrupo
+      ? `<input data-car="${k.id}" data-peca="${i}" inputmode="decimal" autocomplete="off" value="${esc(guardados[k.id + ':' + i] || '')}" style="text-align:right; width:100%; min-width:70px; box-sizing:border-box;">`
+      : ''}</td>`).join('')}</tr>`).join('') + '</tbody></table></div><p class="hint" id="insp-med-aviso"></p>';
+  el.querySelectorAll('input[data-car]').forEach(i => i.oninput = () => estConferirInspecao(f));
+  estConferirInspecao(f);
+}
+function estConferirInspecao(f) {
+  const pecas = new Set(), nomes = [];
+  $('insp-medidas').querySelectorAll('input[data-car]').forEach(i => {
+    const k = EST.insp.find(x => x.id === +i.dataset.car), fora = eforaEspec(enum_(i.value), k);
+    i.style.borderColor = fora ? 'var(--danger)' : '';
+    if (fora) { pecas.add(+i.dataset.peca); nomes.push(`${k.nome} (peça ${+i.dataset.peca + 1})`); }
+  });
+  if (pecas.size > (Number(f.reprovadas.value) || 0)) { f.reprovadas.value = pecas.size; f.resultado.value = 'reprovado'; }
+  if (pecas.size && !f.observacao.value.trim()) f.observacao.value = 'Fora da especificação: ' + nomes.join(', ');
+  $('insp-med-aviso').textContent = pecas.size ? `${pecas.size} peça(s) com medida fora da especificação: conte-as entre as reprovadas.` : '';
+}
+function estMedidasInspecao() {
+  const el = $('insp-medidas');
+  if (!el || !EST.insp.length) return [];
+  return EST.insp.map(k => {
+    const v = [];
+    el.querySelectorAll(`input[data-car="${k.id}"]`).forEach(i => { v[+i.dataset.peca] = i.value.trim() || null; });
+    return {caracteristica_id: k.id, valores: Array.from({length: v.length}, (_, i) => v[i] ?? null)};
+  }).filter(m => m.valores.some(x => x != null));
+}
+ABAS.estatistica = estatisticaAba;
+{% endmacro %}

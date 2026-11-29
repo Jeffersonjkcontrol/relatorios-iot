@@ -9,8 +9,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
-from app.mes import cadastros, compras, custos, estoque, expedicao, ficha, integracao, mrp, operadores, ordens, \
-    parceiros, pedidos, processo, producao, rastreabilidade, tempo
+from app.mes import cadastros, compras, custos, estatistica, estoque, expedicao, ficha, integracao, mrp, \
+    operadores, ordens, parceiros, pedidos, processo, producao, rastreabilidade, tempo
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor
 from app.mes.db import agora_ms
@@ -411,3 +411,76 @@ def relatorio_processo(periodo: str = "hoje", inicio: str = "", fim: str = "", m
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"periodo": p, **processo.relatorio(p["ini_ms"], p["fim_ms"], maquina_id)}
+
+
+# ------------------------------------------------------------ controle estatístico
+def _periodo_v1(periodo: str, inicio: str, fim: str) -> dict:
+    try:
+        return producao.resolver_periodo(periodo, inicio, fim)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/estatistica/caracteristicas", summary="Características medidas da peça, com especificação e limites")
+def listar_caracteristicas(produto: str = "", info: dict = Depends(chave)):
+    _exigir("estatistica")
+    pid = None
+    if produto:
+        p = cadastros.obter_produto_por_codigo(produto)
+        if not p:
+            raise HTTPException(status_code=404, detail=f"Produto '{produto}' não cadastrado.")
+        pid = p["id"]
+    return [estatistica._publico(k) | {"medicoes": k["medicoes"], "ultima_ms": k["ultima_ms"], "limites": [
+        {c: lim[c] for c in ("maquina", "media", "sigma", "subgrupos", "ts_ms", "usuario")} for lim in k["limites"]]}
+            for k in estatistica.listar_caracteristicas(pid)]
+
+
+@router.post("/estatistica/caracteristicas", summary="Cria ou atualiza características pela chave produto + nome")
+def enviar_caracteristicas(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Cada item: {produto_codigo*, nome*, unidade?, nominal?, lie?, lse? (ao menos um), casas?, subgrupo? (1-10),
+    seq?, ativo?}."""
+    _exigir("estatistica", escrita=True)
+    return _lote_de_itens(corpo, lambda it: {"id": estatistica.salvar_caracteristica(
+        {k: v for k, v in it.items() if k not in ("id", "produto_id")})}, "características medidas", info)
+
+
+@router.post("/estatistica/medicoes", summary="Envia medições (ex.: de uma balança ou equipamento de medição)")
+def enviar_medicoes(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Cada item é um subgrupo: {produto_codigo*, caracteristica* (nome), valores* [v1, v2...] na ordem das peças,
+    maquina (código) ou ordem (número)*, ts_ms?, observacao?}. Sinal de fora de controle gera o evento
+    medicao.fora_de_controle."""
+    _exigir("estatistica", escrita=True)
+
+    def um(it: dict) -> dict:
+        try:
+            return estatistica.registrar_medicao({k: v for k, v in it.items() if k != "caracteristica_id"},
+                                                 f"api:{info['nome']}")
+        except LookupError as e:
+            raise ValueError(str(e))
+    return _lote_de_itens(corpo, um, "medições", info)
+
+
+@router.get("/estatistica/carta", summary="Carta de controle de uma característica: pontos, limites, sinais e capacidade")
+def carta_estatistica(produto: str, caracteristica: str, periodo: str = "7d", inicio: str = "", fim: str = "",
+                      maquina: str = "", info: dict = Depends(chave)):
+    _exigir("estatistica")
+    p_ = cadastros.obter_produto_por_codigo(produto)
+    alvo = next((k for k in estatistica.listar_caracteristicas(p_["id"]) if k["nome"].lower() == caracteristica.lower()),
+                None) if p_ else None
+    if not alvo:
+        raise HTTPException(status_code=404, detail="Característica não encontrada neste produto.")
+    maquina_id = None
+    if maquina:
+        m = next((x for x in cadastros.listar_maquinas() if x["codigo"].lower() == maquina.lower()), None)
+        if not m:
+            raise HTTPException(status_code=404, detail=f"Máquina '{maquina}' não encontrada.")
+        maquina_id = m["id"]
+    p = _periodo_v1(periodo, inicio, fim)
+    return {"periodo": p, **estatistica.carta(alvo["id"], p["ini_ms"], p["fim_ms"], maquina_id)}
+
+
+@router.get("/estatistica/resumo", summary="Capacidade e sinais por característica e máquina no período")
+def resumo_estatistica(periodo: str = "7d", inicio: str = "", fim: str = "", info: dict = Depends(chave)):
+    _exigir("estatistica")
+    p = _periodo_v1(periodo, inicio, fim)
+    return {"periodo": p, **estatistica.resumo(p["ini_ms"], p["fim_ms"])}

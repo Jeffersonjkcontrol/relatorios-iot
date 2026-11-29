@@ -85,6 +85,8 @@ def genealogia(codigo: str) -> dict | None:
             "ORDER BY inicio_ms", (lote["ordem_id"], lote["id"]))] if lote["ordem_id"] else []
         from app.mes import expedicao          # para onde as peças foram (romaneios)
         expedicoes = expedicao.expedicoes_do_lote(c, lote["id"])
+        from app.mes import estatistica       # medidas das peças do lote (Controle estatístico)
+        medicoes = estatistica.medicoes_do_lote(c, lote["id"])
     refugos = apontamentos.listar_refugos(maquina_id=mid, ini_ms=ini, fim_ms=fim + 1)
     refugos = [r for r in refugos if r["lote_id"] == lote["id"]]
     par = producao.paradas(ini, fim, mid)
@@ -108,7 +110,7 @@ def genealogia(codigo: str) -> dict | None:
         "lote": lote, "ciclo": ciclo, "operadores": operadores, "qualidade": qualidade,
         "paradas": {"total": par["total"], "tempo_s": par["tempo_s"], "eventos": par["eventos"]},
         "refugos": refugos, "materia_prima": materia_prima, "outros_lotes_da_op": outros,
-        "expedicoes": expedicoes,
+        "expedicoes": expedicoes, "medicoes": medicoes,
     }
 
 

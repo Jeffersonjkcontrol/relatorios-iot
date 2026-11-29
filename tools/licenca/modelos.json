@@ -22,8 +22,8 @@
     {
       "id": "mes",
       "nome": "MES avançado",
-      "descricao": "Chão de fábrica: moldes, qualidade, manutenção, PCP, produção por operador e processo e receitas. Sem gestão fabril.",
-      "modulos": ["moldes", "qualidade", "manutencao", "pcp", "mao_obra", "processo"],
+      "descricao": "Chão de fábrica: moldes, qualidade, manutenção, PCP, produção por operador, processo e receitas e controle estatístico. Sem gestão fabril.",
+      "modulos": ["moldes", "qualidade", "manutencao", "pcp", "mao_obra", "processo", "estatistica"],
       "modo": "proprio",
       "validade_dias": null,
       "maquinas": null

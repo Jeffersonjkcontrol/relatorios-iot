@@ -51,6 +51,13 @@ def plano_da_ordem(ordem_id: int) -> dict | None:
 
 # ------------------------------------------------------------- inspeções
 def registrar(dados: dict, usuario: str = "") -> int:
+    return registrar_com_medidas(dados, usuario)["id"]
+
+
+def registrar_com_medidas(dados: dict, usuario: str = "") -> dict:
+    """Registra a inspeção e, se vierem em `medicoes` (módulo Controle estatístico), as
+    medidas das peças da amostra. Peça com medida fora da especificação tem de estar
+    entre as reprovadas. Devolve {id, medicoes: [{caracteristica, media, sinais...}]}."""
     ordem = ordens.obter(cadastros._inteiro(dados.get("ordem_id"), "OP"))
     if not ordem:
         raise ValueError("Ordem de produção não encontrada.")
@@ -71,6 +78,19 @@ def registrar(dados: dict, usuario: str = "") -> int:
         maquina_id = row["maquina_id"] if row else ordem.get("maquina_id")
         if not maquina_id:
             raise ValueError("A OP ainda não passou por nenhuma máquina.")
+        itens = []
+        medidas = dados.get("medicoes") or []
+        if not isinstance(medidas, list) or any(
+                v is not None and str(v).strip() for m in medidas if isinstance(m, dict)
+                for v in (m.get("valores") if isinstance(m.get("valores"), list) else [m.get("valores")])):
+            from app.mes import estatistica
+            from app.modulos import registro
+            if not registro.liberado("estatistica", escrita=True):
+                raise ValueError("O módulo Controle estatístico não está liberado: registre a inspeção sem as medidas.")
+            itens, pecas_fora = estatistica.preparar_da_inspecao(c, ordem, medidas, amostra)
+            if len(pecas_fora) > reprovadas:
+                raise ValueError(f"{len(pecas_fora)} peça(s) com medida fora da especificação, mas {reprovadas} "
+                                 f"reprovada(s): confira as peças reprovadas.")
         lote_id = lotes.lote_para_refugo(c, maquina_id, ordem["id"], ts)
         iid = c.execute(
             "INSERT INTO inspecoes (ordem_id, maquina_id, lote_id, ts_ms, amostra, reprovadas, resultado, "
@@ -80,7 +100,9 @@ def registrar(dados: dict, usuario: str = "") -> int:
         eventos.publicar(c, "inspecao.registrada", {
             "ordem": ordem["numero"], "resultado": resultado, "amostra": amostra, "reprovadas": reprovadas,
             "observacao": observacao, "ts": tempo.ms_para_dt(ts).isoformat(timespec="seconds")})
-    return iid
+        medicoes = estatistica.gravar_da_inspecao(c, itens, iid, ordem, maquina_id, lote_id, ts, usuario) \
+            if itens else []
+    return {"id": iid, "medicoes": medicoes}
 
 
 def listar(ordem_id: int | None = None, limite: int = 200) -> list[dict]:

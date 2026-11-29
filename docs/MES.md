@@ -253,6 +253,8 @@ omitido para o número ficar legível de longe.
 - Módulo **Qualidade** (licença): plano de inspeção por produto (a cada N minutos,
   amostra de X peças), ação **inspeção** na OP, selo "inspeção atrasada" e alerta
   na visão geral. Reprovar exige descrever o problema. Webhook `inspecao.registrada`.
+  Com o módulo **Controle estatístico**, a inspeção também recebe as medidas das
+  peças (ver 6h3).
 
 ## 6d. Gestão fabril (módulos Cadastros mestres, Ficha técnica e Estoque)
 
@@ -465,6 +467,51 @@ por produto e/ou molde e avisa quando a máquina sai dela. Nunca bloqueia a prod
 Ver é para todos; parâmetros e receitas exigem a permissão *Processo e receitas*
 (o supervisor tem por padrão).
 
+## 6h3. Controle estatístico (módulo Controle estatístico)
+
+Aba **Controle estatístico** da Fábrica — o que as normas e auditorias chamam de
+CEP. Acompanha as medidas da peça com cartas de controle e mostra se o processo
+cabe na especificação. Nunca bloqueia a produção. Exige o módulo Qualidade.
+
+- **Características** (cadastro no fim da aba): o que se mede na peça (peso,
+  diâmetro, altura...), por produto, com a especificação do desenho (LIE, LSE e
+  nominal; característica de um lado só leva só um limite) e quantas peças medir
+  a cada vez (subgrupo de 1 a 10).
+- **Medidas**: entram pela **inspeção da OP** (ação *inspeção* em Ordens), numa
+  grade peça × característica abaixo da amostra, ou por **Lançar medição** na aba
+  (escolhe a característica e a máquina). Permissão *Inspecionar*. Cada medição
+  grava a OP, a máquina, o molde e o lote do instante, e aparece no detalhe do lote
+  (Rastreabilidade). Na inspeção, peça com medida fora da especificação tem de estar
+  entre as reprovadas (a tela já sobe o número e sugere a observação).
+- **Cartas**: subgrupo de 2 a 10 = média e amplitude (X̄-R); subgrupo 1 = valor
+  individual e amplitude móvel. Peça faltando no subgrupo é aceita: o limite daquele
+  ponto usa o próprio n. Clique em **carta** para ver as duas cartas, o histograma
+  com a especificação e a curva normal, a capacidade e a lista de pontos com sinal.
+  Uma linha por característica **e máquina**: cada máquina e molde é um processo;
+  misturar máquinas gera sinais falsos (a carta avisa).
+- **Sinais** avaliados em cada ponto: além do limite de controle (média ou
+  amplitude); 7 pontos seguidos do mesmo lado da média; 6 seguidos subindo ou
+  descendo; 2 de 3 além de 2 sigma do mesmo lado; peça fora da especificação. Sinal
+  no último ponto (medido nas últimas 8 h) vira alerta na aba e na Visão geral e
+  dispara o webhook `medicao.fora_de_controle`.
+- **Limites de controle**: calculados do período mostrado até alguém **fixar**.
+  Fixar usa os subgrupos do período (mínimo 10; pontos além dos limites ficam de
+  fora) ou a média e o sigma informados. A referência é **por máquina**; a fixada
+  sem máquina vale para as máquinas que não têm a sua. Fixe com o processo estável:
+  daí em diante cada ponto novo é comparado com a referência.
+- **Capacidade**: Cp e Cpk com a variação dentro do subgrupo; Pp e Ppk com a
+  variação total do período. 1,33 ou mais = capaz; 1,00 a 1,33 = no limite; abaixo
+  de 1,00 = não cabe na especificação. Com menos de 25 subgrupos o índice é
+  preliminar (*).
+- **Carta de parâmetro de processo** (com o módulo Processo e receitas): valores
+  individuais das leituras de um parâmetro, com a faixa da receita como
+  especificação — mostra deriva antes de sair da faixa.
+- Avisa as OPs em produção cujo produto tem características e ainda não teve
+  medida. CSV das medições do período.
+
+Ver é para todos; características e limites exigem a permissão *Controle
+estatístico* (o supervisor tem por padrão); excluir uma medição também.
+
 ## 6i. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
@@ -564,6 +611,10 @@ Documentação interativa em `/docs` (com login).
 | GET | `/api/v1/processo/situacao` | agora: receita e último valor de cada parâmetro por máquina, e os que estão fora da faixa |
 | POST | `/api/v1/processo/leituras` | `{maquina, parametro, valor, ts_ms?, observacao?}` — leituras vindas de um supervisório; fora da faixa dispara o webhook |
 | GET | `/api/v1/processo/leituras?periodo=` | resumo por máquina e parâmetro e os desvios do período |
+| GET / POST | `/api/v1/estatistica/caracteristicas` | características medidas da peça; POST `{produto_codigo, nome, unidade?, nominal?, lie?, lse?, casas?, subgrupo?}` cria ou atualiza pela chave produto + nome (módulo Controle estatístico) |
+| POST | `/api/v1/estatistica/medicoes` | um subgrupo: `{produto_codigo, caracteristica, valores: [...], maquina \| ordem, ts_ms?, observacao?}` — de uma balança ou equipamento de medição; sinal dispara o webhook |
+| GET | `/api/v1/estatistica/carta?produto=&caracteristica=&periodo=&maquina=` | pontos, limites, sinais e capacidade de uma característica |
+| GET | `/api/v1/estatistica/resumo?periodo=` | capacidade e sinais por característica e máquina |
 
 As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas aceitam
 um objeto ou uma lista e devolvem o resultado item a item.
@@ -581,7 +632,7 @@ Datas: `AAAA-MM-DD` ou `AAAA-MM-DDTHH:MM` (horário da fábrica).
 O MES faz `POST` no endereço cadastrado quando ocorre um evento: `ordem.criada`,
 `ordem.liberada`, `ordem.iniciada`, `ordem.pausada`, `ordem.concluida`,
 `ordem.cancelada`, `ordem.meta_atingida`, `refugo.apontado`, `inspecao.registrada`,
-`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `romaneio.expedido`, `processo.fora_da_faixa`, `processo.normalizado`, `parada.iniciada`, `parada.encerrada`.
+`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `romaneio.expedido`, `processo.fora_da_faixa`, `processo.normalizado`, `medicao.fora_de_controle`, `parada.iniciada`, `parada.encerrada`.
 
 - Corpo: `{"evento": "...", "ts_ms": ..., "dados": {...}}`.
 - Cabeçalhos: `X-MES-Evento` e `X-MES-Assinatura: sha256=<HMAC-SHA256 do corpo com o segredo>`.
@@ -609,6 +660,7 @@ app/mes/
   previsao.py          previsão de término da OP, situação da preventiva
   qualidade.py         plano de inspeção e inspeções (módulo Qualidade)
   processo.py          parâmetros, receitas (revisões), leituras e faixa (módulo Processo e receitas)
+  estatistica.py       características, medições, cartas, sinais e capacidade (módulo Controle estatístico)
   retencao.py          expurgo dos ciclos brutos antigos
   parceiros.py         clientes e fornecedores (Cadastros mestres)
   ficha.py             ficha técnica e roteiro

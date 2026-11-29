@@ -386,13 +386,25 @@ def api_salvar_plano(dados: dict = Body(...), user: User = Depends(require_perm(
 
 @router.get("/api/mes/qualidade/inspecoes", dependencies=_QUALIDADE)
 def api_inspecoes(ordem_id: int, user: User = Depends(require_user)):
-    return {"plano": qualidade.plano_da_ordem(ordem_id), "inspecoes": qualidade.listar(ordem_id)}
+    out = {"plano": qualidade.plano_da_ordem(ordem_id), "inspecoes": qualidade.listar(ordem_id),
+           "caracteristicas": []}
+    if modulos.liberado("estatistica"):        # medidas das peças (módulo Controle estatístico)
+        from app.mes import estatistica
+        o = ordens.obter(ordem_id)
+        if o:
+            out["caracteristicas"] = [estatistica._publico(k) for k in
+                                      estatistica.listar_caracteristicas(o["produto_id"], so_ativas=True)]
+        with get_conn() as c:
+            por = estatistica.medicoes_da_inspecao(c, [i["id"] for i in out["inspecoes"]])
+        for i in out["inspecoes"]:
+            i["medicoes"] = por.get(i["id"], [])
+    return out
 
 
 @router.post("/api/mes/qualidade/inspecoes", dependencies=_QUALIDADE_ESCRITA)
 def api_inspecionar(dados: dict = Body(...), user: User = Depends(require_perm("inspecionar"))):
     try:
-        return {"id": qualidade.registrar(dados, user.username)}
+        return qualidade.registrar_com_medidas(dados, user.username)
     except ValueError as e:
         raise _erro(e)
 

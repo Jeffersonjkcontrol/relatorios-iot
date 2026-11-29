@@ -64,6 +64,7 @@ from app.mes.rotas_compras import router as compras_router  # noqa: E402
 from app.mes.rotas_expedicao import router as expedicao_router  # noqa: E402
 from app.mes.rotas_operadores import router as operadores_router  # noqa: E402
 from app.mes.rotas_processo import router as processo_router  # noqa: E402
+from app.mes.rotas_estatistica import router as estatistica_router  # noqa: E402
 
 from app.mes.api import router as mes_api_router     # noqa: E402
 from app.mes import integracao as mes_integracao     # noqa: E402
@@ -75,6 +76,7 @@ app.include_router(compras_router)                   # MRP, compras e custos de 
 app.include_router(expedicao_router)                 # expedição: romaneio, lotes, saída
 app.include_router(operadores_router)                # produção por operador e habilitação
 app.include_router(processo_router)                  # processo e receitas: faixas e leituras
+app.include_router(estatistica_router)               # controle estatístico: características, cartas, capacidade
 app.include_router(mes_api_router)                   # /api/v1: ERP, autenticado por chave de API
 _mes_tarefas: list = []
 

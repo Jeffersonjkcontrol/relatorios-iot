@@ -9,6 +9,9 @@
 {% set m_proc = (modulos.modulos|selectattr('id', 'equalto', 'processo')|first).estado %}
 {% set ver_proc = m_proc != 'desligado' %}
 {% import '_mes_processo.html' as processo_ui %}
+{% set m_est = (modulos.modulos|selectattr('id', 'equalto', 'estatistica')|first).estado %}
+{% set ver_est = m_est != 'desligado' %}
+{% import '_mes_estatistica.html' as estatistica_ui %}
 <div class="mes-wide"></div>
 <div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
   <div style="flex:1; min-width:260px;">
@@ -37,6 +40,7 @@
   <button class="tab" data-aba="rastreabilidade">Rastreabilidade</button>
   {% if ver_op %}<button class="tab" data-aba="operadores">Operadores</button>{% endif %}
   {% if ver_proc %}<button class="tab" data-aba="processo">Processo</button>{% endif %}
+  {% if ver_est %}<button class="tab" data-aba="estatistica">Controle estatístico</button>{% endif %}
   <button class="tab" data-aba="saude">Saúde da contagem</button>
   <a class="tab" href="/mes/tv" target="_blank" style="margin-left:auto; text-decoration:none; display:inline-flex; align-items:center;">Abrir tela de TV ↗</a>
 </div>
@@ -47,6 +51,7 @@
   <div class="card warnings" id="alerta-estoque" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-operador" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-processo" hidden style="margin-top:0;"></div>
+  <div class="card warnings" id="alerta-estatistica" hidden style="margin-top:0;"></div>
   <div class="stats-grid" id="kpis"></div>
   <div class="card" style="padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
     <span class="hint">Mostrar:</span>
@@ -223,6 +228,7 @@
         <label>Peças reprovadas<input name="reprovadas" type="number" min="0" value="0"></label>
         <label>Resultado<select name="resultado"><option value="aprovado">Aprovado</option><option value="reprovado">Reprovado</option></select></label>
       </div>
+      <div id="insp-medidas"></div>
       <label style="margin-top:var(--space-3);">Observação <span class="hint">(obrigatória ao reprovar)</span><input name="observacao" maxlength="500"></label>
       <p class="error" id="insp-erro"></p>
       <div class="actions"><button type="submit" class="btn-primary">Registrar inspeção</button>
@@ -234,6 +240,7 @@
 
 {% if ver_op %}{{ operadores_ui.secao(m_op == 'ativo') }}{% endif %}
 {% if ver_proc %}{{ processo_ui.secao(m_proc == 'ativo') }}{% endif %}
+{% if ver_est %}{{ estatistica_ui.secao(m_est == 'ativo', ver_proc) }}{% endif %}
 
 <dialog id="dlg-mp" class="dlg">
   <form method="dialog" id="form-mp">
@@ -267,6 +274,9 @@
 {% set m_proc = (modulos.modulos|selectattr('id', 'equalto', 'processo')|first).estado %}
 {% set ver_proc = m_proc != 'desligado' %}
 {% import '_mes_processo.html' as processo_ui %}
+{% set m_est = (modulos.modulos|selectattr('id', 'equalto', 'estatistica')|first).estado %}
+{% set ver_est = m_est != 'desligado' %}
+{% import '_mes_estatistica.html' as estatistica_ui %}
 <script>
 const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 'false' }};
 const PODE = {{ pode | tojson }};
@@ -325,6 +335,7 @@ async function geral() {
   alertasEstoque();
   if (typeof alertasOperador === 'function') alertasOperador();
   if (typeof alertasProcesso === 'function') alertasProcesso();
+  if (typeof alertasEstatistica === 'function') alertasEstatistica();
 }
 async function alertasEstoque() {
   if (!ESTOQUE_VISIVEL) return;
@@ -642,20 +653,29 @@ async function abrirInspecao(o) {
   $('insp-plano').innerHTML = d.plano ? `Plano: a cada <strong>${d.plano.intervalo_min} min</strong>, amostra de <strong>${d.plano.amostra}</strong> peça(s).${d.plano.instrucoes ? ' Conferir: ' + esc(d.plano.instrucoes) : ''}`
     : 'Este produto não tem plano de inspeção (Configurações → Produtos). A inspeção pode ser registrada mesmo assim.';
   if (d.plano) f.amostra.value = d.plano.amostra;
+  $('insp-medidas').innerHTML = '';
+  if (typeof estGradeInspecao === 'function') estGradeInspecao(d, f);
   const pode = PODE.inspecionar && QUALIDADE === 'ativo' && o.status !== 'concluida';
   f.querySelector('.form-insp-campos').hidden = !pode;
-  $('insp-lista').innerHTML = d.inspecoes.length ? '<table class="moldes-table"><thead><tr><th>Quando</th><th>Resultado</th><th class="num">Amostra</th><th class="num">Reprov.</th><th>Observação</th><th>Quem</th></tr></thead><tbody>' +
+  const comMedidas = d.inspecoes.some(i => (i.medicoes || []).length);
+  const medida = m => `${esc(m.nome)} ${Number(m.media).toLocaleString('pt-BR', {minimumFractionDigits: m.casas + 1, maximumFractionDigits: m.casas + 1})}${m.unidade ? ' ' + esc(m.unidade) : ''}` +
+    ` <span class="hint">(${m.n} pç.${m.fora_espec ? ', ' + m.fora_espec + ' fora' : ''})</span>`;
+  $('insp-lista').innerHTML = d.inspecoes.length ? `<table class="moldes-table"><thead><tr><th>Quando</th><th>Resultado</th><th class="num">Amostra</th><th class="num">Reprov.</th>${comMedidas ? '<th>Medidas (média)</th>' : ''}<th>Observação</th><th>Quem</th></tr></thead><tbody>` +
     d.inspecoes.map(i => `<tr><td class="num">${hora(i.ts_ms)}</td><td><span class="chip ${i.resultado === 'aprovado' ? 'chip-ok' : 'chip-critico'}">${i.resultado}</span></td>
-      <td class="num">${i.amostra}</td><td class="num">${i.reprovadas}</td><td>${esc(i.observacao)}</td><td>${esc(i.usuario)}</td></tr>`).join('') +
+      <td class="num">${i.amostra}</td><td class="num">${i.reprovadas}</td>${comMedidas ? `<td>${(i.medicoes || []).map(medida).join('<br>')}</td>` : ''}<td>${esc(i.observacao)}</td><td>${esc(i.usuario)}</td></tr>`).join('') +
     '</tbody></table>' : '<p class="hint">Nenhuma inspeção registrada nesta OP.</p>';
   $('dlg-insp').showModal();
 }
 $('form-insp').reprovadas.oninput = ev => { $('form-insp').resultado.value = Number(ev.target.value) > 0 ? 'reprovado' : 'aprovado'; };
+$('form-insp').amostra.oninput = () => { if (typeof estGradeInspecao === 'function') estGradeInspecao({caracteristicas: EST.insp}, $('form-insp')); };
 $('form-insp').onsubmit = async ev => {
   ev.preventDefault();
   const f = ev.target;
   try {
-    await post('/api/mes/qualidade/inspecoes', {ordem_id: f.dataset.id, ...Object.fromEntries(new FormData(f))});
+    const medicoes = typeof estMedidasInspecao === 'function' ? estMedidasInspecao() : [];
+    const r = await post('/api/mes/qualidade/inspecoes', {ordem_id: f.dataset.id, ...Object.fromEntries(new FormData(f)), medicoes});
+    const sinais = (r.medicoes || []).filter(m => m.sinais.length).map(m => `${m.caracteristica}: ${m.sinais.join('; ')}`);
+    if (sinais.length) alert('Atenção, fora de controle — ' + sinais.join(' | ') + '. A inspeção foi gravada.');
     abrirInspecao(ordensNaTela[f.dataset.id]); ordensAba();
   } catch (e) { $('insp-erro').textContent = e.message; }
 };
@@ -768,6 +788,11 @@ async function abrirLote(codigo) {
     ${(g.expedicoes || []).length ? `<h3 class="sub" style="margin-top:var(--space-4);">Para onde foi (romaneios)</h3><table class="moldes-table"><thead><tr><th>Romaneio</th><th>Cliente</th><th>Pedido</th><th class="num">Peças</th><th>Saída</th><th>NF</th></tr></thead><tbody>` +
       g.expedicoes.map(e => `<tr><td><strong>${esc(e.romaneio)}</strong></td><td>${esc(e.cliente_nome)}</td><td>${esc(e.pedido)}</td><td class="num">${num(e.quantidade)}</td>
         <td>${e.status === 'expedido' ? hora(e.expedido_ms) : '<span class="chip">em separação</span>'}</td><td>${esc(e.documento || '')}</td></tr>`).join('') + '</tbody></table>' : ''}
+    ${(g.medicoes || []).length ? `<h3 class="sub" style="margin-top:var(--space-4);">Medidas das peças</h3><table class="moldes-table"><thead><tr><th>Quando</th><th>Característica</th><th>Valores</th><th class="num">Média</th><th>Especificação</th><th>Quem</th></tr></thead><tbody>` +
+      g.medicoes.map(m => { const f = v => Number(v).toLocaleString('pt-BR', {minimumFractionDigits: m.casas, maximumFractionDigits: m.casas + 1});
+        return `<tr><td>${hora(m.ts_ms)}</td><td>${esc(m.caracteristica)}${m.unidade ? ' <span class="hint">' + esc(m.unidade) + '</span>' : ''}</td>
+        <td>${m.valores.map(f).join(' · ')}${m.fora_espec ? ` <span class="chip chip-critico">${m.fora_espec} fora</span>` : ''}</td><td class="num">${f(m.media)}</td>
+        <td>${m.lie == null ? 'até ' + f(m.lse) : m.lse == null ? 'mín. ' + f(m.lie) : f(m.lie) + ' – ' + f(m.lse)}</td><td>${esc(m.usuario)}</td></tr>`; }).join('') + '</tbody></table>' : ''}
     ${g.outros_lotes_da_op.length ? `<h3 class="sub" style="margin-top:var(--space-4);">Outros lotes da mesma OP</h3><p>` +
       g.outros_lotes_da_op.map(o => `<a href="#" data-lote="${esc(o.codigo)}" class="chip" style="text-decoration:none;">${esc(o.codigo)} · ${num(o.pecas)}</a>`).join(' ') + '</p>' : ''}
   </div>`;
@@ -781,6 +806,7 @@ $('r-busca').onkeydown = ev => { if (ev.key === 'Enter') lotes(); };
 const ABAS = {geral, producao, paradas, oee, ordens: ordensAba, rastreabilidade: lotes, saude};
 {% if ver_op %}{{ operadores_ui.script(m_op == 'ativo') }}{% endif %}
 {% if ver_proc %}{{ processo_ui.script(m_proc == 'ativo') }}{% endif %}
+{% if ver_est %}{{ estatistica_ui.script(m_est == 'ativo') }}{% endif %}
 async function carregar() {
   try { await ABAS[aba](); } catch (e) { $('mes-aviso').innerHTML = `<div class="card warnings">${esc(e.message)}</div>`; }
 }

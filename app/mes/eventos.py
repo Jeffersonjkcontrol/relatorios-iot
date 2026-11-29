@@ -30,6 +30,7 @@ EVENTOS: dict[str, str] = {
     "romaneio.expedido": "Carga saiu: romaneio com cliente, itens, volumes, peso e lotes (para emitir a nota)",
     "processo.fora_da_faixa": "Parâmetro de processo saiu da faixa da receita (módulo Processo e receitas)",
     "processo.normalizado": "Parâmetro de processo voltou para a faixa da receita",
+    "medicao.fora_de_controle": "Medida da peça com sinal de fora de controle ou fora da especificação (módulo Controle estatístico)",
     "parada.iniciada": "Máquina parou",
     "parada.encerrada": "Máquina voltou a produzir",
 }
