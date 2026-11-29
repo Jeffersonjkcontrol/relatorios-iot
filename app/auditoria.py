@@ -40,6 +40,8 @@ CAMPOS = (
     "funcionario_codigo", "maquinas", "valida_ate", "itens", "parametro_id", "valor", "origem",
     "variavel", "unidade", "nominal", "lie", "lse", "subgrupo", "casas", "caracteristica_id", "caracteristica",
     "valores", "medicoes", "media", "sigma", "periodo",
+    "prioridade", "problema", "responsavel", "causa", "servico", "pecas", "intervalo_dias", "tarefas",
+    "codigos", "parada_id", "plano_id", "inicio_ms", "fim_ms", "ultima",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -119,6 +121,15 @@ ACOES: list[tuple[str, str, str]] = [
     ("DELETE", r"/api/mes/estatistica/caracteristicas/(?P<id>\d+)", "Excluiu característica medida"),
     ("POST", r"/api/mes/estatistica/medicoes", "Lançou medição"),
     ("DELETE", r"/api/mes/estatistica/medicoes/(?P<id>\d+)", "Excluiu medição"),
+    ("POST", r"/api/mes/manutencao/os/(?P<id>\d+)/iniciar", "Iniciou ordem de serviço"),
+    ("POST", r"/api/mes/manutencao/os/(?P<id>\d+)/concluir", "Concluiu ordem de serviço"),
+    ("POST", r"/api/mes/manutencao/os/(?P<id>\d+)/cancelar", "Cancelou ordem de serviço"),
+    ("POST", r"/api/mes/manutencao/os/(?P<id>\d+)", "Editou ordem de serviço"),
+    ("POST", r"/api/mes/manutencao/os", "Abriu ordem de serviço"),
+    ("POST", r"/api/mes/manutencao/planos", "Salvou plano de preventiva"),
+    ("DELETE", r"/api/mes/manutencao/planos/(?P<id>\d+)", "Excluiu plano de preventiva"),
+    ("POST", r"/api/mes/manutencao/motivos-falha", "Escolheu os motivos de parada que contam como falha"),
+    ("POST", r"/api/v1/manutencao/os", "Sistema externo abriu ordem de serviço"),
     ("POST", r"/api/mes/operadores/habilitacoes", "Salvou habilitação de operador"),
     ("DELETE", r"/api/mes/operadores/habilitacoes/(?P<id>\d+)", "Excluiu habilitação de operador"),
     ("POST", r"/api/mes/clientes", "Salvou cliente"),

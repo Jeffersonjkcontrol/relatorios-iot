@@ -38,8 +38,10 @@ CATALOGO: tuple[Modulo, ...] = (
            "mes", disponivel=True, menu=(("Moldes", "/moldes"),)),
     Modulo("qualidade", "Qualidade", "Plano de inspeção por produto, inspeção por amostragem na OP e alerta de "
            "inspeção atrasada. Em breve: não-conformidades e bloqueio de lote.", "mes", disponivel=True),
-    Modulo("manutencao", "Manutenção", "Preventiva de moldes por batidas: alerta no painel e registro da "
-           "manutenção feita. Em breve: máquinas, ordens de serviço, MTBF e MTTR.", "mes", disponivel=True),
+    Modulo("manutencao", "Manutenção", "Ordens de serviço de máquinas e moldes (corretiva, preventiva, "
+           "melhoria) ligadas à parada; planos de preventiva por máquina (a cada N dias, com checklist) e de "
+           "molde (por batidas); MTBF, MTTR e tempo parado por falha a partir das paradas com motivo.", "mes",
+           disponivel=True),
     Modulo("pcp", "PCP / Programação", "Sequência de OPs por máquina (arrastar e soltar), Gantt que respeita "
            "os turnos e a troca de molde, carga das máquinas e atraso previsto contra o prazo.", "mes",
            disponivel=True, menu=(("PCP", "/pcp"),), perms=("op_planejar",)),

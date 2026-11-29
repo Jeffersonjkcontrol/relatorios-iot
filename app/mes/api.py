@@ -9,8 +9,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
-from app.mes import cadastros, compras, custos, estatistica, estoque, expedicao, ficha, integracao, mrp, \
-    operadores, ordens, parceiros, pedidos, processo, producao, rastreabilidade, tempo
+from app.mes import cadastros, compras, custos, estatistica, estoque, expedicao, ficha, integracao, manutencao, \
+    mrp, operadores, ordens, parceiros, pedidos, processo, producao, rastreabilidade, tempo
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor
 from app.mes.db import agora_ms
@@ -484,3 +484,44 @@ def resumo_estatistica(periodo: str = "7d", inicio: str = "", fim: str = "", inf
     _exigir("estatistica")
     p = _periodo_v1(periodo, inicio, fim)
     return {"periodo": p, **estatistica.resumo(p["ini_ms"], p["fim_ms"])}
+
+
+# ------------------------------------------------------------------ manutenção
+@router.get("/manutencao/os", summary="Ordens de serviço de manutenção (módulo Manutenção)")
+def listar_os_manutencao(situacao: str = "abertas", periodo: str = "30d", inicio: str = "", fim: str = "",
+                         maquina: str = "", info: dict = Depends(chave)):
+    """situacao: abertas (todas as abertas e em andamento) | encerradas (concluídas e canceladas no período) |
+    todas. maquina = código da máquina (opcional)."""
+    _exigir("manutencao")
+    maquina_id = None
+    if maquina:
+        m = cadastros.obter_maquina_por_codigo(maquina)
+        if not m:
+            raise HTTPException(status_code=404, detail=f"Máquina '{maquina}' não encontrada.")
+        maquina_id = m["id"]
+    p = _periodo_v1(periodo, inicio, fim)
+    try:
+        return manutencao.listar_os(situacao, p["ini_ms"], p["fim_ms"], maquina_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/manutencao/os", summary="Abre ordens de serviço (ex.: de um sistema de manutenção ou supervisório)")
+def abrir_os_manutencao(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Cada item: {maquina (código) ou molde (código)*, problema*, tipo? (corretiva | preventiva | melhoria),
+    prioridade? (urgente | alta | normal | baixa), solicitante?, observacao?}. Corretiva aberta com a máquina
+    parada fica ligada à parada. Gera o evento manutencao.os_aberta."""
+    _exigir("manutencao", escrita=True)
+    campos = ("maquina", "molde", "problema", "tipo", "prioridade", "solicitante", "observacao")
+
+    def um(it: dict) -> dict:
+        o = manutencao.abrir_os({k: it.get(k) for k in campos if k in it}, f"api:{info['nome']}")
+        return {"os": o["id"], "parada_id": o["parada_id"]}
+    return _lote_de_itens(corpo, um, "ordens de serviço", info)
+
+
+@router.get("/manutencao/indicadores", summary="Falhas, tempo parado por falha, MTTR e MTBF por máquina no período")
+def indicadores_manutencao(periodo: str = "30d", inicio: str = "", fim: str = "", info: dict = Depends(chave)):
+    _exigir("manutencao")
+    p = _periodo_v1(periodo, inicio, fim)
+    return {"periodo": p, **manutencao.indicadores(p["ini_ms"], p["fim_ms"])}

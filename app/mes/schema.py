@@ -846,4 +846,50 @@ CREATE INDEX ix_medicoes_lote ON medicoes (lote_id);
 CREATE INDEX ix_medicoes_inspecao ON medicoes (inspecao_id);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14]
+# V15 — Manutenção de máquinas: planos de preventiva por máquina (a cada N dias,
+# com checklist) e ordens de serviço (OS) de máquina ou molde — corretiva,
+# preventiva ou melhoria —, ligadas à parada que motivou e ao plano que gerou.
+# MTBF e MTTR saem das paradas com motivo de falha (não de tabela própria).
+V15 = """
+CREATE TABLE manut_planos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    maquina_id INTEGER NOT NULL REFERENCES maquinas(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    intervalo_dias INTEGER NOT NULL CHECK (intervalo_dias BETWEEN 1 AND 3650),
+    tarefas TEXT NOT NULL DEFAULT '',           -- checklist, uma tarefa por linha
+    ultima_ms INTEGER,                          -- última feita (NULL = conta da criação)
+    ativo INTEGER NOT NULL DEFAULT 1,
+    criado_ms INTEGER NOT NULL,
+    atualizado_ms INTEGER NOT NULL,
+    UNIQUE (maquina_id, nome)
+);
+
+CREATE TABLE manut_os (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,       -- é o número da OS
+    tipo TEXT NOT NULL CHECK (tipo IN ('corretiva', 'preventiva', 'melhoria')),
+    maquina_id INTEGER REFERENCES maquinas(id) ON DELETE SET NULL,
+    molde_id INTEGER REFERENCES moldes(id) ON DELETE SET NULL,
+    plano_id INTEGER REFERENCES manut_planos(id) ON DELETE SET NULL,
+    parada_id INTEGER REFERENCES paradas(id) ON DELETE SET NULL,
+    prioridade TEXT NOT NULL DEFAULT 'normal' CHECK (prioridade IN ('baixa', 'normal', 'alta', 'urgente')),
+    situacao TEXT NOT NULL DEFAULT 'aberta'
+        CHECK (situacao IN ('aberta', 'em_andamento', 'concluida', 'cancelada')),
+    problema TEXT NOT NULL,                     -- o pedido / o sintoma
+    solicitante TEXT NOT NULL DEFAULT '',
+    aberta_ms INTEGER NOT NULL,
+    responsavel TEXT NOT NULL DEFAULT '',       -- quem executou
+    inicio_ms INTEGER,                          -- início do atendimento
+    fim_ms INTEGER,                             -- fim do atendimento (ou cancelamento)
+    causa TEXT NOT NULL DEFAULT '',
+    servico TEXT NOT NULL DEFAULT '',           -- o que foi feito
+    pecas TEXT NOT NULL DEFAULT '',             -- peças e materiais usados
+    tarefas TEXT,                               -- JSON [{"tarefa", "feita"}] (preventiva com checklist)
+    observacao TEXT NOT NULL DEFAULT '',
+    atualizado_ms INTEGER NOT NULL
+);
+CREATE INDEX ix_manut_os_situacao ON manut_os (situacao, aberta_ms);
+CREATE INDEX ix_manut_os_maquina ON manut_os (maquina_id, aberta_ms);
+CREATE INDEX ix_manut_os_parada ON manut_os (parada_id);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15]

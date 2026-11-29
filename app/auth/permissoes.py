@@ -29,7 +29,8 @@ PERMISSOES: dict[str, tuple[str, str]] = {
     "refugo_excluir": ("Excluir refugo", "Excluir um apontamento de refugo"),
     "legenda": ("Legenda", "Editar códigos de parada e funcionários"),
     "cadastros": ("Cadastros", "Editar produtos, moldes, matérias-primas e lotes, e turnos"),
-    "manutencao": ("Manutenção", "Registrar a preventiva de molde como feita (módulo Manutenção)"),
+    "manutencao": ("Manutenção", "Atender ordens de serviço (iniciar, concluir, cancelar), cadastrar planos de preventiva, "
+                   "escolher os motivos de falha e registrar a preventiva de molde (módulo Manutenção). Abrir OS usa Apontar"),
     "inspecionar": ("Inspecionar", "Registrar inspeção de qualidade na OP (módulo Qualidade)"),
     "estoque": ("Estoque", "Lançar entrada, saída, inventário e estorno de estoque (módulo Estoque)"),
     "pedidos": ("Pedidos", "Criar e editar pedidos de venda e registrar entregas (módulo Pedidos)"),

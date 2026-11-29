@@ -12,6 +12,9 @@
 {% set m_est = (modulos.modulos|selectattr('id', 'equalto', 'estatistica')|first).estado %}
 {% set ver_est = m_est != 'desligado' %}
 {% import '_mes_estatistica.html' as estatistica_ui %}
+{% set m_man = (modulos.modulos|selectattr('id', 'equalto', 'manutencao')|first).estado %}
+{% set ver_man = m_man != 'desligado' %}
+{% import '_mes_manutencao.html' as manutencao_ui %}
 <div class="mes-wide"></div>
 <div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
   <div style="flex:1; min-width:260px;">
@@ -41,11 +44,13 @@
   {% if ver_op %}<button class="tab" data-aba="operadores">Operadores</button>{% endif %}
   {% if ver_proc %}<button class="tab" data-aba="processo">Processo</button>{% endif %}
   {% if ver_est %}<button class="tab" data-aba="estatistica">Controle estatístico</button>{% endif %}
+  {% if ver_man %}<button class="tab" data-aba="manutencao">Manutenção</button>{% endif %}
   <button class="tab" data-aba="saude">Saúde da contagem</button>
   <a class="tab" href="/mes/tv" target="_blank" style="margin-left:auto; text-decoration:none; display:inline-flex; align-items:center;">Abrir tela de TV ↗</a>
 </div>
 
 <section class="aba" id="aba-geral">
+  <div class="card warnings" id="alerta-manutencao" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-preventiva" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-inspecao" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-estoque" hidden style="margin-top:0;"></div>
@@ -241,6 +246,7 @@
 {% if ver_op %}{{ operadores_ui.secao(m_op == 'ativo') }}{% endif %}
 {% if ver_proc %}{{ processo_ui.secao(m_proc == 'ativo') }}{% endif %}
 {% if ver_est %}{{ estatistica_ui.secao(m_est == 'ativo', ver_proc) }}{% endif %}
+{% if ver_man %}{{ manutencao_ui.secao(m_man == 'ativo') }}{% endif %}
 
 <dialog id="dlg-mp" class="dlg">
   <form method="dialog" id="form-mp">
@@ -277,6 +283,9 @@
 {% set m_est = (modulos.modulos|selectattr('id', 'equalto', 'estatistica')|first).estado %}
 {% set ver_est = m_est != 'desligado' %}
 {% import '_mes_estatistica.html' as estatistica_ui %}
+{% set m_man = (modulos.modulos|selectattr('id', 'equalto', 'manutencao')|first).estado %}
+{% set ver_man = m_man != 'desligado' %}
+{% import '_mes_manutencao.html' as manutencao_ui %}
 <script>
 const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 'false' }};
 const PODE = {{ pode | tojson }};
@@ -336,6 +345,7 @@ async function geral() {
   if (typeof alertasOperador === 'function') alertasOperador();
   if (typeof alertasProcesso === 'function') alertasProcesso();
   if (typeof alertasEstatistica === 'function') alertasEstatistica();
+  if (typeof alertasManutencao === 'function') alertasManutencao();
 }
 async function alertasEstoque() {
   if (!ESTOQUE_VISIVEL) return;
@@ -807,6 +817,7 @@ const ABAS = {geral, producao, paradas, oee, ordens: ordensAba, rastreabilidade:
 {% if ver_op %}{{ operadores_ui.script(m_op == 'ativo') }}{% endif %}
 {% if ver_proc %}{{ processo_ui.script(m_proc == 'ativo') }}{% endif %}
 {% if ver_est %}{{ estatistica_ui.script(m_est == 'ativo') }}{% endif %}
+{% if ver_man %}{{ manutencao_ui.script(m_man == 'ativo') }}{% endif %}
 async function carregar() {
   try { await ABAS[aba](); } catch (e) { $('mes-aviso').innerHTML = `<div class="card warnings">${esc(e.message)}</div>`; }
 }

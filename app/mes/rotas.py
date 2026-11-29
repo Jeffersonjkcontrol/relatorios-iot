@@ -353,11 +353,13 @@ def api_excluir_molde(molde_id: int, user: User = Depends(require_perm("cadastro
 @router.post("/api/mes/moldes/{molde_id}/manutencao",
              dependencies=[Depends(modulos.exigir("manutencao", escrita=True))])
 def api_preventiva_feita(molde_id: int, user: User = Depends(require_perm("manutencao"))):
+    """Zera as batidas e deixa a OS preventiva do molde no histórico da Manutenção."""
+    from app.mes import manutencao
     try:
-        cadastros.registrar_manutencao_molde(molde_id)
+        os_ = manutencao.registrar_preventiva_molde(molde_id, user.username)
     except ValueError as e:
         raise _erro(e)
-    return {"ok": True}
+    return {"ok": True, "os": os_["id"]}
 
 
 # ------------------------------------------------------- qualidade (módulo)

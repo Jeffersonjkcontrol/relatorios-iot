@@ -249,7 +249,8 @@ omitido para o número ficar legível de longe.
   Avisa quando a previsão passa da entrega.
 - **Refugo** apontado pela tela exige motivo (pelo ERP continua opcional).
 - Módulo **Manutenção** (licença): preventiva do molde a cada N batidas, alerta na
-  visão geral a partir de 90% e botão "preventiva feita".
+  visão geral a partir de 90% e botão "preventiva feita" (que também deixa a OS no
+  histórico da aba Manutenção — ver 6h4).
 - Módulo **Qualidade** (licença): plano de inspeção por produto (a cada N minutos,
   amostra de X peças), ação **inspeção** na OP, selo "inspeção atrasada" e alerta
   na visão geral. Reprovar exige descrever o problema. Webhook `inspecao.registrada`.
@@ -512,6 +513,44 @@ cabe na especificação. Nunca bloqueia a produção. Exige o módulo Qualidade.
 Ver é para todos; características e limites exigem a permissão *Controle
 estatístico* (o supervisor tem por padrão); excluir uma medição também.
 
+## 6h4. Manutenção de máquinas (módulo Manutenção)
+
+Aba **Manutenção** da Fábrica. Ordens de serviço, preventiva por máquina e os
+indicadores de falha (MTBF e MTTR) tirados das paradas que a máquina já registra.
+Nunca bloqueia a produção.
+
+- **Ordem de serviço (OS)** de uma máquina ou de um molde: *corretiva* (quebrou),
+  *preventiva* (do plano) ou *melhoria*, com prioridade (urgente, alta, normal,
+  baixa). Quem tem *Apontar* abre — o operador pede pela tela; quem tem
+  *Manutenção* inicia o atendimento, conclui (serviço feito, causa, peças e
+  materiais, início e fim do atendimento) ou cancela (com motivo). OS urgente
+  aberta vira alerta na aba e na Visão geral.
+- **Ligada à parada**: a corretiva aberta com a máquina parada fica ligada àquela
+  parada (a OS mostra o motivo e se a máquina ainda está parada). A lista **Falhas
+  sem OS** traz as paradas de falha do período que ainda não têm OS, para abrir a
+  corretiva num clique.
+- **Planos de preventiva da máquina**: a cada N dias, com um checklist (uma tarefa
+  por linha) que vira a lista da OS. Situação *em dia*, *perto* (falta 10% do
+  intervalo, no máximo 7 dias) ou *vencida* (alerta na Visão geral). Concluir a OS
+  do plano marca o plano como feito; a próxima conta a partir daí.
+- **Preventiva do molde** continua por batidas (cadastro do molde) e aparece na
+  mesma lista de preventivas; concluir a OS preventiva do molde zera a contagem.
+- **Indicadores por máquina** no período: falhas, tempo parado por falha, % do
+  tempo planejado, **MTTR** (duração média das paradas de falha já encerradas: o
+  tempo até a máquina voltar) e **MTBF** (tempo em operação ÷ falhas; tempo em
+  operação na mesma base do OEE: planejado menos paradas e setup). Falha que começou
+  antes do período soma tempo, mas não conta como falha; parada em andamento conta
+  como falha e fica fora do MTTR. Paradas sem motivo não entram (a tela avisa
+  quantas). Use 30 dias para o MTBF.
+- **Motivos que contam como falha**: escolhidos na própria aba entre os códigos de
+  parada não planejada da legenda. Até alguém salvar, vale a sugestão pelo nome e
+  pela categoria do motivo (mecânica, elétrica, hidráulica, pneumática, manutenção,
+  quebra, falha, defeito, vazamento). Setup e parada planejada nunca contam.
+- CSV das OS do período. Webhooks `manutencao.os_aberta` e `manutencao.os_concluida`.
+
+Ver é para todos; abrir OS exige *Apontar* ou *Manutenção*; atender, planos e
+motivos de falha exigem a permissão *Manutenção* (o supervisor tem por padrão).
+
 ## 6i. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
@@ -615,6 +654,9 @@ Documentação interativa em `/docs` (com login).
 | POST | `/api/v1/estatistica/medicoes` | um subgrupo: `{produto_codigo, caracteristica, valores: [...], maquina \| ordem, ts_ms?, observacao?}` — de uma balança ou equipamento de medição; sinal dispara o webhook |
 | GET | `/api/v1/estatistica/carta?produto=&caracteristica=&periodo=&maquina=` | pontos, limites, sinais e capacidade de uma característica |
 | GET | `/api/v1/estatistica/resumo?periodo=` | capacidade e sinais por característica e máquina |
+| GET | `/api/v1/manutencao/os?situacao=abertas\|encerradas\|todas&periodo=&maquina=` | ordens de serviço (módulo Manutenção) |
+| POST | `/api/v1/manutencao/os` | abre OS: `{maquina \| molde, problema, tipo?, prioridade?, solicitante?, observacao?}` — de um sistema de manutenção ou supervisório; corretiva com a máquina parada fica ligada à parada |
+| GET | `/api/v1/manutencao/indicadores?periodo=30d` | falhas, tempo parado por falha, MTTR e MTBF por máquina |
 
 As rotas de gestão respondem 403 se o módulo não estiver na licença. Todas aceitam
 um objeto ou uma lista e devolvem o resultado item a item.
@@ -632,7 +674,7 @@ Datas: `AAAA-MM-DD` ou `AAAA-MM-DDTHH:MM` (horário da fábrica).
 O MES faz `POST` no endereço cadastrado quando ocorre um evento: `ordem.criada`,
 `ordem.liberada`, `ordem.iniciada`, `ordem.pausada`, `ordem.concluida`,
 `ordem.cancelada`, `ordem.meta_atingida`, `refugo.apontado`, `inspecao.registrada`,
-`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `romaneio.expedido`, `processo.fora_da_faixa`, `processo.normalizado`, `medicao.fora_de_controle`, `parada.iniciada`, `parada.encerrada`.
+`estoque.movimentado`, `pedido.salvo`, `pedido.entrega`, `compra.salva`, `compra.recebida`, `romaneio.expedido`, `processo.fora_da_faixa`, `processo.normalizado`, `medicao.fora_de_controle`, `manutencao.os_aberta`, `manutencao.os_concluida`, `parada.iniciada`, `parada.encerrada`.
 
 - Corpo: `{"evento": "...", "ts_ms": ..., "dados": {...}}`.
 - Cabeçalhos: `X-MES-Evento` e `X-MES-Assinatura: sha256=<HMAC-SHA256 do corpo com o segredo>`.
@@ -661,6 +703,7 @@ app/mes/
   qualidade.py         plano de inspeção e inspeções (módulo Qualidade)
   processo.py          parâmetros, receitas (revisões), leituras e faixa (módulo Processo e receitas)
   estatistica.py       características, medições, cartas, sinais e capacidade (módulo Controle estatístico)
+  manutencao.py        ordens de serviço, planos de preventiva, motivos de falha, MTBF/MTTR (módulo Manutenção)
   retencao.py          expurgo dos ciclos brutos antigos
   parceiros.py         clientes e fornecedores (Cadastros mestres)
   ficha.py             ficha técnica e roteiro

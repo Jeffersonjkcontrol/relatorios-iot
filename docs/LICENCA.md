@@ -96,6 +96,7 @@ python_runtime\python.exe tools\licenca\gerar_licenca.py ver licenca_JK-ABCD-EFG
 - `mao_obra` (Produção por operador) não depende de nenhum: usa o cartão do operador que a máquina já publica.
 - `processo` (Processo e receitas) não depende de nenhum: usa o tempo de ciclo que a máquina já publica; outras variáveis entram quando o firmware (ou um supervisório, pela API) as enviar.
 - `estatistica` (Controle estatístico) exige `qualidade`: as medidas entram pela inspeção da OP (ou avulsas, pela tela ou pela API). Com `processo`, também faz a carta dos parâmetros de processo.
+- `manutencao` (Manutenção) não depende de nenhum: ordens de serviço, preventiva por máquina (dias) e por molde (batidas), e MTBF/MTTR a partir das paradas com motivo que a máquina já registra.
 - Módulo "em breve" pode ir na licença: liga sozinho quando sair numa atualização.
 - Dependências são conferidas na emissão (ex.: `estoque` exige `ficha_tecnica`).
 

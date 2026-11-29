@@ -1,0 +1,431 @@
+{# Aba Manutenção da Fábrica (módulo Manutenção). Importado por mes.html:
+   secao(escrita) vai no conteúdo; script(escrita) vai DENTRO do script da página, logo depois de ABAS. #}
+
+{% macro secao(escrita) %}
+<section class="aba hidden" id="aba-manutencao">
+  <div class="card warnings" id="man-alertas" hidden style="margin-top:0;"></div>
+  <div class="stats-grid" id="man-kpis"></div>
+
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+      <h2 class="card-titulo" style="margin:0; flex:1;">Ordens de serviço</h2>
+      <button class="tab active" data-man-lista="abertas">Abertas <b id="man-n-abertas"></b></button>
+      <button class="tab" data-man-lista="encerradas">Encerradas no período</button>
+      <select id="man-maquina" style="max-width:200px;"><option value="">Todas as máquinas</option></select>
+      <a class="btn-secondary" id="man-csv" href="#" style="text-decoration:none;">Baixar OS (CSV)</a>
+      {% if escrita %}<button type="button" class="btn-primary" id="man-nova" hidden>Nova OS</button>{% endif %}
+    </div>
+    <div class="table-wrap" style="max-height:520px; overflow:auto;"><table class="moldes-table"><thead><tr>
+      <th class="num">OS</th><th>Tipo</th><th>Máquina / molde</th><th>Problema</th><th>Prioridade</th><th>Situação</th>
+      <th>Aberta</th><th>Responsável</th><th class="num">Atendimento</th><th></th>
+    </tr></thead><tbody id="man-os"></tbody></table></div>
+    <p class="hint">O operador abre a OS (permissão Apontar); a manutenção inicia, conclui com o serviço feito e a causa, ou cancela.
+      A corretiva aberta com a máquina parada fica ligada àquela parada.</p>
+  </div>
+
+  <div class="card" id="man-card-falhas" hidden>
+    <h2 class="card-titulo">Falhas sem OS <span class="hint">paradas com motivo de falha no período que ainda não têm ordem de serviço</span></h2>
+    <div class="table-wrap" style="max-height:300px; overflow:auto;"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th>Início</th><th class="num">Duração</th><th>Motivo</th><th>OP</th><th></th>
+    </tr></thead><tbody id="man-falhas"></tbody></table></div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-titulo">Indicadores por máquina <span class="hint" id="man-ind-periodo"></span></h2>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th class="num">Falhas</th><th class="num">Parado por falha</th><th class="num">% do planejado</th>
+      <th class="num">MTTR</th><th class="num">MTBF</th><th class="num">OS abertas</th><th class="num">OS concluídas</th>
+    </tr></thead><tbody id="man-ind"></tbody></table></div>
+    <p class="hint">Falha = parada com um dos motivos marcados abaixo. <strong>MTTR</strong> = tempo médio até a máquina voltar (paradas de falha já encerradas).
+      <strong>MTBF</strong> = tempo em operação ÷ número de falhas, na mesma base do OEE (tempo planejado menos paradas e setup).
+      Para MTBF, prefira o período de 30 dias. <span id="man-sem-motivo"></span></p>
+    <div id="man-motivos-top"></div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+      <h2 class="card-titulo" style="margin:0; flex:1;">Preventivas</h2>
+      {% if escrita %}<button type="button" class="btn-primary" id="man-novo-plano" hidden>Novo plano de máquina</button>{% endif %}
+    </div>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Máquina / molde</th><th>Plano</th><th>Situação</th><th>Quando</th><th>OS</th><th></th>
+    </tr></thead><tbody id="man-prev"></tbody></table></div>
+    <p class="hint">Máquina: plano a cada N dias, com checklist; concluir a OS do plano marca o plano como feito.
+      Molde: preventiva por batidas (cadastro do molde em Configurações → Moldes); concluir a OS preventiva do molde zera a contagem.</p>
+  </div>
+
+  <div class="card">
+    <details id="man-motivos-det">
+      <summary class="card-titulo" style="cursor:pointer;">Motivos de parada que contam como falha <span class="hint" id="man-motivos-resumo"></span></summary>
+      <p class="hint" id="man-motivos-dica"></p>
+      <div id="man-motivos" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:4px var(--space-3);"></div>
+      <p class="error" id="man-motivos-erro"></p>
+      {% if escrita %}<div class="actions" style="justify-content:flex-start;"><button type="button" class="btn-primary" id="man-motivos-salvar" hidden>Salvar motivos de falha</button></div>{% endif %}
+    </details>
+  </div>
+</section>
+
+<datalist id="man-dl-resp"></datalist>
+<datalist id="man-dl-causa"></datalist>
+
+<dialog id="dlg-man-nova" class="dlg" style="max-width:560px;">
+  <form id="form-man-nova" method="dialog" style="display:grid; gap:var(--space-3);">
+    <h2 class="card-titulo" id="mn-titulo">Nova ordem de serviço</h2>
+    <input type="hidden" name="parada_id"><input type="hidden" name="plano_id">
+    <p class="hint" id="mn-contexto" hidden></p>
+    <div class="grid">
+      <label>Tipo<select name="tipo"><option value="corretiva">Corretiva (quebrou / com defeito)</option>
+        <option value="preventiva">Preventiva</option><option value="melhoria">Melhoria</option></select></label>
+      <label>Prioridade<select name="prioridade"><option value="urgente">Urgente (máquina parada)</option><option value="alta">Alta</option>
+        <option value="normal" selected>Normal</option><option value="baixa">Baixa</option></select></label>
+      <label>Máquina<select name="maquina_id"></select></label>
+      <label>Molde<select name="molde_id"></select></label>
+    </div>
+    <label>Problema<textarea name="problema" rows="3" maxlength="1000" required placeholder="o que está acontecendo — ex.: vazamento de óleo no cilindro de fechamento"></textarea></label>
+    <p class="error" id="mn-erro"></p>
+    <div class="actions">
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="submit" class="btn-primary">Abrir OS</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-man-os" class="dlg" style="max-width:760px;">
+  <form id="form-man-os" method="dialog" style="display:grid; gap:var(--space-3);">
+    <h2 class="card-titulo" id="mo-titulo"></h2>
+    <div id="mo-info"></div>
+    <div class="grid" id="mo-campos">
+      <label>Prioridade<select name="prioridade"><option value="urgente">Urgente</option><option value="alta">Alta</option>
+        <option value="normal">Normal</option><option value="baixa">Baixa</option></select></label>
+      <label>Responsável<input name="responsavel" maxlength="80" list="man-dl-resp" autocomplete="off"></label>
+      <label>Causa<input name="causa" maxlength="80" list="man-dl-causa" autocomplete="off" placeholder="mecânica, elétrica, hidráulica..."></label>
+      <label>Início do atendimento<input name="inicio" type="datetime-local"></label>
+      <label>Fim do atendimento<input name="fim" type="datetime-local"></label>
+    </div>
+    <div id="mo-tarefas"></div>
+    <label>Serviço feito<textarea name="servico" rows="3" maxlength="2000" placeholder="o que foi feito para resolver"></textarea></label>
+    <label>Peças e materiais usados<textarea name="pecas" rows="2" maxlength="1000" placeholder="ex.: 2 anéis de vedação 40 mm, 1 L de óleo"></textarea></label>
+    <label>Observação<textarea name="observacao" rows="2" maxlength="1000"></textarea></label>
+    <p class="error" id="mo-erro"></p>
+    <div class="actions" style="flex-wrap:wrap;">
+      <button type="button" class="btn-secondary" id="mo-cancelar-os" hidden style="margin-right:auto;">Cancelar OS</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button>
+      <button type="button" class="btn-secondary" id="mo-salvar" hidden>Salvar</button>
+      <button type="button" class="btn-secondary" id="mo-iniciar" hidden>Iniciar atendimento</button>
+      <button type="button" class="btn-primary" id="mo-concluir" hidden>Concluir OS</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-man-plano" class="dlg" style="max-width:600px;">
+  <form id="form-man-plano" method="dialog" style="display:grid; gap:var(--space-3);">
+    <h2 class="card-titulo" id="mp-titulo">Plano de preventiva</h2>
+    <input type="hidden" name="plano_id">
+    <div class="grid">
+      <label>Máquina<select name="maquina_id" required></select></label>
+      <label>Nome<input name="nome" required maxlength="80" placeholder="ex.: Lubrificação geral"></label>
+      <label>A cada (dias)<input name="intervalo_dias" type="number" min="1" max="3650" required placeholder="ex.: 30"></label>
+      <label>Última feita <span class="hint">(opcional)</span><input name="ultima" type="date"></label>
+    </div>
+    <label>Checklist <span class="hint">(uma tarefa por linha; vira a lista da OS)</span>
+      <textarea name="tarefas" rows="6" maxlength="8000" placeholder="Conferir nível do óleo hidráulico&#10;Lubrificar colunas e articulações&#10;Limpar filtro do trocador de calor"></textarea></label>
+    <label style="flex-direction:row; align-items:center; gap:6px;"><input type="checkbox" name="ativo" checked style="height:auto;"> Ativo</label>
+    <p class="error" id="mp-erro"></p>
+    <div class="actions">
+      <button type="button" class="btn-secondary" id="mp-excluir" hidden style="margin-right:auto;">Excluir plano</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button type="submit" class="btn-primary">Salvar plano</button>
+    </div>
+  </form>
+</dialog>
+{% endmacro %}
+
+{% macro script(escrita) %}
+/* ---------------- manutenção (módulo Manutenção) ---------------- */
+const MAN_ESCRITA = {{ 'true' if escrita else 'false' }};
+const MAN_ATENDE = MAN_ESCRITA && !!PODE.manutencao, MAN_ABRE = MAN_ESCRITA && (!!PODE.apontar || !!PODE.manutencao);
+let MAN = {painel: null, opcoes: null, lista: 'abertas', encerradas: [], os: null, motivos: null};
+const MAN_SIT = {aberta: 'chip-alerta', em_andamento: 'chip-alerta', concluida: 'chip-ok', cancelada: ''};
+const MAN_PRI = {urgente: 'chip-critico', alta: 'chip-alerta', normal: '', baixa: ''};
+const MAN_PREV = {vencida: ['chip-critico', 'vencida'], atencao: ['chip-alerta', 'perto'], ok: ['chip-ok', 'em dia'], sem_plano: ['', 'sem plano']};
+const manLocal = ms => { if (!ms) return ''; const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const manMs = v => v ? new Date(v).getTime() : null;
+const manQ = () => q() + ($('man-maquina').value ? '&maquina_id=' + $('man-maquina').value : '');
+
+async function manutencaoAba() {
+  if (!MAN.opcoes) {
+    MAN.opcoes = await jget('/api/mes/manutencao/opcoes');
+    const sel = $('man-maquina');
+    sel.innerHTML = '<option value="">Todas as máquinas</option>' + MAN.opcoes.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
+    $('man-dl-resp').innerHTML = MAN.opcoes.responsaveis.map(n => `<option value="${esc(n)}">`).join('');
+    $('man-dl-causa').innerHTML = MAN.opcoes.causas.map(n => `<option value="${esc(n)}">`).join('');
+  }
+  const [d, mf] = await Promise.all([jget('/api/mes/manutencao/painel?' + manQ()), jget('/api/mes/manutencao/motivos-falha')]);
+  MAN.painel = d; MAN.motivos = mf;
+  if (MAN.lista === 'encerradas') MAN.encerradas = await jget('/api/mes/manutencao/os?situacao=encerradas&' + manQ());
+  const g = d.indicadores.geral, r = d.resumo;
+  const vencidas = d.preventivas.filter(p => p.situacao === 'vencida').length;
+  $('mes-sub').textContent = d.periodo.rotulo + ' · manutenção';
+  $('man-csv').href = '/api/mes/manutencao/os.csv?' + manQ();
+  $('man-ind-periodo').textContent = d.periodo.rotulo;
+  $('man-kpis').innerHTML = stat('OS abertas', `${r.abertas}${r.em_andamento ? ` <span class="hint">(${r.em_andamento} em andamento)</span>` : ''}`) +
+    stat('Urgentes', r.urgentes) + stat('Preventivas vencidas', vencidas) + stat('Falhas no período', num(g.falhas)) +
+    stat('Parado por falha', dur(g.parado_falha_s)) + stat('MTTR', dur(g.mttr_s)) + stat('MTBF', dur(g.mtbf_s));
+  manAlertas(d, 'man-alertas', false);
+  $('man-n-abertas').textContent = r.abertas || '';
+  desenharOS();
+
+  const mid = +$('man-maquina').value || null;
+  const falhas = d.falhas_sem_os.filter(f => !mid || f.maquina_id === mid);
+  $('man-card-falhas').hidden = !falhas.length;
+  $('man-falhas').innerHTML = falhas.map(f => `<tr><td>${esc(f.maquina)}</td><td>${hora(f.inicio_ms)}${f.em_andamento ? ' <span class="chip chip-critico">parada agora</span>' : ''}</td>
+      <td class="num">${dur(f.duracao_s)}</td><td>${esc(f.motivo)}</td><td>${esc(f.ordem || '—')}</td>
+      <td>${MAN_ABRE ? `<button type="button" class="btn-secondary" style="padding:2px 10px;" data-falha="${f.parada_id}">abrir OS</button>` : ''}</td></tr>`).join('');
+  $('man-falhas').querySelectorAll('[data-falha]').forEach(b => b.onclick = () => {
+    const f = falhas.find(x => x.parada_id === +b.dataset.falha);
+    novaOS({tipo: 'corretiva', maquina_id: f.maquina_id, parada_id: f.parada_id, problema: f.motivo,
+            prioridade: f.em_andamento ? 'urgente' : 'normal',
+            contexto: `Parada de ${hora(f.inicio_ms)} (${dur(f.duracao_s)}) — ${f.motivo}`});
+  });
+
+  const ind = d.indicadores;
+  $('man-ind').innerHTML = ind.maquinas.length ? ind.maquinas.map(m => `<tr><td>${esc(m.maquina)}</td>
+      <td class="num">${m.falhas ? '<strong>' + m.falhas + '</strong>' : '0'}</td><td class="num">${dur(m.parado_falha_s)}</td>
+      <td class="num">${m.pct_falha == null ? '—' : String(m.pct_falha).replace('.', ',') + '%'}</td>
+      <td class="num">${dur(m.mttr_s)}</td><td class="num">${m.mtbf_s == null ? (m.falhas ? '—' : '<span class="hint">sem falha</span>') : dur(m.mtbf_s)}</td>
+      <td class="num">${m.os_abertas || ''}</td><td class="num">${m.os_concluidas || ''}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="hint">Nenhuma máquina com produção ou falha no período.</td></tr>';
+  $('man-sem-motivo').textContent = g.paradas_sem_motivo ? `${num(g.paradas_sem_motivo)} parada(s) sem motivo no período não entram na conta — podem ser falhas não apontadas.` : '';
+  $('man-motivos-top').innerHTML = ind.motivos.length ? `<h3 class="sub" style="margin-top:var(--space-3);">Falhas por motivo</h3>
+    <div style="display:flex; flex-wrap:wrap; gap:6px;">${ind.motivos.slice(0, 10).map(x => `<span class="chip">${esc(x.nome)}: <strong>${x.ocorrencias}</strong> · ${dur(x.tempo_s)}</span>`).join('')}</div>` : '';
+
+  const prev = d.preventivas.filter(p => !mid || p.maquina_id === mid || p.origem === 'molde');
+  $('man-prev').innerHTML = prev.length ? prev.map(p => {
+    const [cls, rot] = MAN_PREV[p.situacao] || ['', p.situacao];
+    const quando = p.origem === 'maquina'
+      ? `a cada ${p.intervalo_dias} dia(s) · próxima ${hora(p.proxima_ms)}${p.ultima_ms ? ' <span class="hint">(última ' + hora(p.ultima_ms) + ')</span>' : ''}`
+      : `${num(p.batidas_desde)} de ${num(p.intervalo_ciclos)} batidas`;
+    const acoes = [];
+    if (!p.os_aberta && MAN_ABRE && p.situacao !== 'ok') acoes.push(`<button type="button" class="btn-secondary" style="padding:2px 10px;" data-prev-os="${p.origem}:${p.id}">abrir OS</button>`);
+    if (!p.os_aberta && MAN_ABRE && p.situacao === 'ok') acoes.push(`<button type="button" class="btn-link" data-prev-os="${p.origem}:${p.id}">adiantar</button>`);
+    if (p.origem === 'maquina' && MAN_ATENDE) acoes.push(`<button type="button" class="btn-link" data-plano="${p.id}">editar</button>`);
+    return `<tr><td>${p.origem === 'molde' ? '<span class="hint">molde</span> ' : ''}${esc(p.alvo)}</td><td>${esc(p.nome)}${p.tarefas ? ` <span class="hint">(${p.tarefas} tarefa${p.tarefas > 1 ? 's' : ''})</span>` : ''}</td>
+      <td><span class="chip ${cls}">${rot}</span></td><td>${quando}</td>
+      <td>${p.os_aberta ? `<button type="button" class="btn-link" data-ver-os="${p.os_aberta}">OS ${p.os_aberta}</button>` : ''}</td>
+      <td style="white-space:nowrap;">${acoes.join(' ')}</td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="hint">Nenhuma preventiva cadastrada. Crie um plano para a máquina ou informe o intervalo de batidas no cadastro do molde.</td></tr>';
+  $('man-prev').querySelectorAll('[data-ver-os]').forEach(b => b.onclick = () => abrirOS(+b.dataset.verOs));
+  $('man-prev').querySelectorAll('[data-plano]').forEach(b => b.onclick = () => abrirPlano(+b.dataset.plano));
+  $('man-prev').querySelectorAll('[data-prev-os]').forEach(b => b.onclick = () => {
+    const [origem, id] = b.dataset.prevOs.split(':');
+    const p = d.preventivas.find(x => x.origem === origem && x.id === +id);
+    if (origem === 'maquina') novaOS({tipo: 'preventiva', plano_id: p.id, maquina_id: p.maquina_id, problema: 'Preventiva: ' + p.nome,
+                                     contexto: `Plano "${p.nome}" — ${p.tarefas} tarefa(s) no checklist.`});
+    else novaOS({tipo: 'preventiva', molde_id: p.molde_id, problema: `Preventiva do molde ${p.alvo} (${num(p.batidas_desde)} batidas)`,
+                 contexto: 'Concluir esta OS zera a contagem de batidas do molde.'});
+  });
+  desenharMotivosFalha();
+  if (MAN_ABRE && $('man-nova')) $('man-nova').hidden = false;
+  if (MAN_ATENDE && $('man-novo-plano')) $('man-novo-plano').hidden = false;
+}
+
+function desenharOS() {
+  const lista = MAN.lista === 'abertas' ? MAN.painel.abertas : MAN.encerradas;
+  document.querySelectorAll('[data-man-lista]').forEach(b => b.classList.toggle('active', b.dataset.manLista === MAN.lista));
+  $('man-os').innerHTML = lista.length ? lista.map(o => `<tr>
+      <td class="num"><button type="button" class="btn-link" data-os="${o.id}"><strong>${o.id}</strong></button></td>
+      <td>${o.tipo_nome}${o.plano ? ' <span class="hint">' + esc(o.plano) + '</span>' : ''}</td><td>${esc(o.alvo)}</td>
+      <td style="max-width:320px;">${esc(o.problema)}${o.parada_id ? ' <span class="hint">· parada ' + hora(o.parada_inicio_ms) + '</span>' : ''}</td>
+      <td><span class="chip ${MAN_PRI[o.prioridade]}">${o.prioridade_nome}</span></td>
+      <td><span class="chip ${MAN_SIT[o.situacao]}">${o.situacao_nome}</span></td>
+      <td>${hora(o.aberta_ms)}${o.solicitante ? ' <span class="hint">' + esc(o.solicitante) + '</span>' : ''}</td>
+      <td>${esc(o.responsavel || '—')}</td><td class="num">${dur(o.atendimento_s)}</td>
+      <td><button type="button" class="btn-secondary" style="padding:2px 10px;" data-os="${o.id}">${MAN_ATENDE && (o.situacao === 'aberta' || o.situacao === 'em_andamento') ? 'atender' : 'ver'}</button></td></tr>`).join('')
+    : `<tr><td colspan="10" class="hint">${MAN.lista === 'abertas' ? 'Nenhuma OS aberta.' : 'Nenhuma OS encerrada no período.'}</td></tr>`;
+  $('man-os').querySelectorAll('[data-os]').forEach(b => b.onclick = () => abrirOS(+b.dataset.os));
+}
+document.querySelectorAll('[data-man-lista]').forEach(b => b.onclick = async () => {
+  MAN.lista = b.dataset.manLista;
+  if (MAN.lista === 'encerradas') MAN.encerradas = await jget('/api/mes/manutencao/os?situacao=encerradas&' + manQ());
+  desenharOS();
+});
+$('man-maquina').onchange = () => manutencaoAba();
+
+function manAlertas(d, id, comLink) {
+  const el = $(id);
+  if (!el) return;
+  const v = d.preventivas_vencidas || (d.preventivas || []).filter(p => p.situacao === 'vencida' && p.origem === 'maquina')
+    .map(p => ({maquina: p.alvo, nome: p.nome, os_aberta: p.os_aberta}));
+  const u = d.urgentes || (d.abertas || []).filter(o => o.prioridade === 'urgente').map(o => ({id: o.id, alvo: o.alvo, problema: o.problema}));
+  el.hidden = !v.length && !u.length;
+  if (el.hidden) return;
+  const partes = [];
+  if (u.length) partes.push(`<strong>OS urgente:</strong> ${u.slice(0, 5).map(o => `OS ${o.id} — ${esc(o.alvo)}: ${esc(o.problema)}`).join('; ')}${u.length > 5 ? ` e mais ${u.length - 5}` : ''}.`);
+  if (v.length) partes.push(`<strong>Preventiva de máquina vencida:</strong> ${v.slice(0, 6).map(p => `${esc(p.maquina)} — ${esc(p.nome)}${p.os_aberta ? ' (OS ' + p.os_aberta + ' aberta)' : ''}`).join('; ')}${v.length > 6 ? ` e mais ${v.length - 6}` : ''}.`);
+  el.innerHTML = partes.join('<br>') + (comLink ? ' <a href="#manutencao" onclick="mostrar(\'manutencao\'); return false;">Ver manutenção</a>' : '');
+}
+async function alertasManutencao() {
+  const d = await jget('/api/mes/manutencao/alertas').catch(() => null);
+  if (d) manAlertas(d, 'alerta-manutencao', true);
+}
+
+/* ---- nova OS ---- */
+function novaOS(pre) {
+  pre = pre || {};
+  const f = $('form-man-nova'), op = MAN.opcoes;
+  f.maquina_id.innerHTML = '<option value="">— nenhuma (só o molde) —</option>' + op.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
+  f.molde_id.innerHTML = '<option value="">— nenhum —</option>' + op.moldes.map(m => `<option value="${m.id}">${esc(m.codigo)} — ${esc(m.descricao)}</option>`).join('');
+  f.tipo.value = pre.tipo || 'corretiva'; f.prioridade.value = pre.prioridade || 'normal';
+  f.maquina_id.value = pre.maquina_id || $('man-maquina').value || ''; f.molde_id.value = pre.molde_id || '';
+  f.parada_id.value = pre.parada_id || ''; f.plano_id.value = pre.plano_id || '';
+  f.problema.value = pre.problema || '';
+  const fixo = !!(pre.parada_id || pre.plano_id);
+  f.tipo.disabled = fixo || !!pre.molde_id; f.maquina_id.disabled = fixo;
+  $('mn-contexto').hidden = !pre.contexto; $('mn-contexto').textContent = pre.contexto || '';
+  $('mn-titulo').textContent = pre.plano_id || pre.molde_id ? 'Abrir OS preventiva' : 'Nova ordem de serviço';
+  $('mn-erro').textContent = '';
+  $('dlg-man-nova').showModal();
+  f.problema.focus();
+}
+if ($('man-nova')) $('man-nova').onclick = () => novaOS();
+$('form-man-nova').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    const o = await post('/api/mes/manutencao/os', {tipo: f.tipo.value, prioridade: f.prioridade.value, problema: f.problema.value,
+      maquina_id: f.maquina_id.value || null, molde_id: f.molde_id.value || null,
+      parada_id: f.parada_id.value || null, plano_id: f.plano_id.value || null});
+    $('dlg-man-nova').close();
+    MAN.lista = 'abertas';
+    await manutencaoAba();
+    if (MAN_ATENDE) abrirOS(o.id);
+    else alert(`OS ${o.id} aberta. A manutenção foi avisada na aba Manutenção.`);
+  } catch (e) { $('mn-erro').textContent = e.message; }
+};
+
+/* ---- atender / ver OS ---- */
+async function abrirOS(id) {
+  const o = MAN.os = await jget('/api/mes/manutencao/os/' + id);
+  const f = $('form-man-os');
+  const aberta = o.situacao === 'aberta' || o.situacao === 'em_andamento';
+  const edita = MAN_ATENDE && o.situacao !== 'cancelada';
+  $('mo-titulo').innerHTML = `OS ${o.id} · ${o.tipo_nome} · ${esc(o.alvo)} <span class="chip ${MAN_SIT[o.situacao]}">${o.situacao_nome}</span>`;
+  const parada = o.parada_id ? `<br><span class="hint">Parada ligada:</span> ${hora(o.parada_inicio_ms)}${o.parada_fim_ms ? ' até ' + hora(o.parada_fim_ms) + ' (' + dur((o.parada_fim_ms - o.parada_inicio_ms) / 1000) + ')' : ' — <strong>ainda parada</strong>'} · ${esc(o.parada_motivo_nome || '')}` : '';
+  $('mo-info').innerHTML = `<p style="margin:0;"><strong>${esc(o.problema)}</strong><br>
+    <span class="hint">Aberta em ${hora(o.aberta_ms)} por ${esc(o.solicitante || '—')}${o.plano ? ' · plano ' + esc(o.plano) : ''}</span>${parada}
+    ${o.situacao === 'concluida' ? `<br><span class="hint">Atendimento:</span> ${hora(o.inicio_ms)} até ${hora(o.fim_ms)} (${dur(o.atendimento_s)})` : ''}</p>`;
+  f.prioridade.value = o.prioridade; f.responsavel.value = o.responsavel || (aberta && MAN_ATENDE ? '' : '');
+  f.causa.value = o.causa; f.servico.value = o.servico; f.pecas.value = o.pecas; f.observacao.value = o.observacao;
+  f.inicio.value = manLocal(o.inicio_ms); f.fim.value = manLocal(o.fim_ms);
+  f.fim.closest('label').hidden = o.situacao !== 'concluida' && !aberta;
+  $('mo-tarefas').innerHTML = o.tarefas.length ? `<fieldset style="border:1px solid var(--border); border-radius:8px; padding:var(--space-2) var(--space-3);">
+    <legend class="hint">Checklist (${o.tarefas.filter(t => t.feita).length}/${o.tarefas.length})</legend>
+    ${o.tarefas.map((t, i) => `<label style="flex-direction:row; align-items:center; gap:6px; font-weight:normal;"><input type="checkbox" data-tarefa="${i}" ${t.feita ? 'checked' : ''} style="height:auto;"> ${esc(t.tarefa)}</label>`).join('')}</fieldset>` : '';
+  [...f.elements].forEach(e => { if (e.name) e.disabled = !edita; });
+  $('mo-tarefas').querySelectorAll('input').forEach(e => e.disabled = !edita);
+  $('mo-iniciar').hidden = !(MAN_ATENDE && o.situacao === 'aberta');
+  $('mo-concluir').hidden = !(MAN_ATENDE && aberta);
+  $('mo-salvar').hidden = !edita;
+  $('mo-cancelar-os').hidden = !(MAN_ATENDE && aberta);
+  $('mo-erro').textContent = '';
+  if (!$('dlg-man-os').open) $('dlg-man-os').showModal();
+}
+function manCorpoOS() {
+  const f = $('form-man-os');
+  return {prioridade: f.prioridade.value, responsavel: f.responsavel.value, causa: f.causa.value, servico: f.servico.value,
+          pecas: f.pecas.value, observacao: f.observacao.value, inicio_ms: manMs(f.inicio.value),
+          ...(f.fim.value ? {fim_ms: manMs(f.fim.value)} : {}),
+          tarefas: [...$('mo-tarefas').querySelectorAll('[data-tarefa]')].filter(e => e.checked).map(e => +e.dataset.tarefa)};
+}
+async function manAcao(caminho, corpo, fechar) {
+  try {
+    const o = await post(`/api/mes/manutencao/os/${MAN.os.id}${caminho}`, corpo);
+    if (fechar) $('dlg-man-os').close(); else await abrirOS(o.id);
+    manutencaoAba();
+  } catch (e) { $('mo-erro').textContent = e.message; }
+}
+$('mo-salvar').onclick = () => {
+  const c = manCorpoOS();
+  if (MAN.os.situacao !== 'concluida') delete c.fim_ms;
+  if (!MAN.os.inicio_ms && !c.inicio_ms) delete c.inicio_ms;
+  manAcao('', c, false);
+};
+$('mo-iniciar').onclick = () => manAcao('/iniciar', {responsavel: $('form-man-os').responsavel.value, inicio_ms: manMs($('form-man-os').inicio.value)}, false);
+$('mo-concluir').onclick = () => {
+  const c = manCorpoOS();
+  if (!c.servico.trim()) { $('mo-erro').textContent = 'Descreva o serviço feito para concluir.'; return; }
+  if (MAN.os.tarefas.length && c.tarefas.length < MAN.os.tarefas.length &&
+      !confirm(`${MAN.os.tarefas.length - c.tarefas.length} tarefa(s) do checklist sem marcar. Concluir assim mesmo?`)) return;
+  manAcao('/concluir', c, true);
+};
+$('mo-cancelar-os').onclick = () => {
+  const motivo = prompt('Motivo do cancelamento da OS:');
+  if (motivo && motivo.trim()) manAcao('/cancelar', {motivo}, true);
+};
+
+/* ---- planos ---- */
+function abrirPlano(id) {
+  const f = $('form-man-plano'), p = id ? MAN.painel.preventivas.find(x => x.origem === 'maquina' && x.id === id) : null;
+  f.maquina_id.innerHTML = MAN.opcoes.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
+  f.plano_id.value = id || '';
+  $('mp-titulo').textContent = id ? 'Editar plano de preventiva' : 'Novo plano de preventiva';
+  $('mp-erro').textContent = '';
+  $('mp-excluir').hidden = !id;
+  f.ultima.value = ''; f.ativo.checked = true;
+  if (!id) {
+    f.maquina_id.value = $('man-maquina').value || (MAN.opcoes.maquinas[0] || {}).id || '';
+    f.nome.value = ''; f.intervalo_dias.value = ''; f.tarefas.value = '';
+    $('dlg-man-plano').showModal();
+    return;
+  }
+  jget('/api/mes/manutencao/planos?maquina_id=' + p.maquina_id).then(lista => {
+    const pl = lista.find(x => x.id === id);
+    f.maquina_id.value = pl.maquina_id; f.nome.value = pl.nome; f.intervalo_dias.value = pl.intervalo_dias;
+    f.tarefas.value = pl.tarefas; f.ativo.checked = !!pl.ativo;
+    if (pl.ultima_ms) f.ultima.value = manLocal(pl.ultima_ms).slice(0, 10);
+    $('dlg-man-plano').showModal();
+  });
+}
+if ($('man-novo-plano')) $('man-novo-plano').onclick = () => abrirPlano(null);
+$('form-man-plano').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    await post('/api/mes/manutencao/planos', {id: f.plano_id.value ? +f.plano_id.value : null, maquina_id: +f.maquina_id.value,
+      nome: f.nome.value, intervalo_dias: +f.intervalo_dias.value, tarefas: f.tarefas.value, ativo: f.ativo.checked,
+      ...(f.ultima.value ? {ultima_ms: manMs(f.ultima.value + 'T12:00')} : {})});
+    $('dlg-man-plano').close();
+    manutencaoAba();
+  } catch (e) { $('mp-erro').textContent = e.message; }
+};
+$('mp-excluir').onclick = async () => {
+  if (!confirm('Excluir este plano? As OS já feitas continuam no histórico.')) return;
+  const r = await fetch('/api/mes/manutencao/planos/' + $('form-man-plano').plano_id.value, {method: 'DELETE'});
+  if (!r.ok) { $('mp-erro').textContent = (await r.json().catch(() => ({}))).detail || 'Falha ao excluir.'; return; }
+  $('dlg-man-plano').close();
+  manutencaoAba();
+};
+
+/* ---- motivos de falha ---- */
+function desenharMotivosFalha() {
+  const m = MAN.motivos;
+  const marcados = m.motivos.filter(x => x.falha).length;
+  $('man-motivos-resumo').textContent = `(${marcados} de ${m.motivos.length}${m.definido ? '' : ', sugestão automática'})`;
+  $('man-motivos-dica').innerHTML = m.definido ? 'Marque os motivos de parada não planejada que são falha da máquina (quebra, defeito). Setup e paradas planejadas nunca contam.'
+    : '<strong>Ainda é a sugestão automática</strong> (pelo nome e pela categoria do motivo: mecânica, elétrica, hidráulica, manutenção...). Confira e salve para fixar a lista.';
+  $('man-motivos').innerHTML = m.motivos.length ? m.motivos.map(x => `<label style="flex-direction:row; align-items:center; gap:6px; font-weight:normal;">
+      <input type="checkbox" data-falha-cod="${esc(x.codigo)}" ${x.falha ? 'checked' : ''} ${MAN_ATENDE ? '' : 'disabled'} style="height:auto;">
+      <span><span style="display:inline-block; width:10px; height:10px; border-radius:2px; background:${esc(x.cor)};"></span> ${esc(x.nome)}
+      <span class="hint">${esc(x.codigo)}${x.categoria ? ' · ' + esc(x.categoria) : ''}</span></span></label>`).join('')
+    : '<p class="hint">Nenhum motivo de parada não planejada na legenda (Configurações → Códigos de parada).</p>';
+  if (MAN_ATENDE && $('man-motivos-salvar')) $('man-motivos-salvar').hidden = !m.motivos.length;
+}
+if ($('man-motivos-salvar')) $('man-motivos-salvar').onclick = async () => {
+  try {
+    await post('/api/mes/manutencao/motivos-falha', {codigos: [...$('man-motivos').querySelectorAll('[data-falha-cod]')].filter(e => e.checked).map(e => e.dataset.falhaCod)});
+    $('man-motivos-erro').textContent = '';
+    manutencaoAba();
+  } catch (e) { $('man-motivos-erro').textContent = e.message; }
+};
+ABAS.manutencao = manutencaoAba;
+{% endmacro %}
