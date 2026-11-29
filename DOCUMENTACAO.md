@@ -183,7 +183,7 @@ Detalhes e troca de nome numa fábrica que já usa o sistema: seção 6.
 |---|---|
 | **LAN da fábrica** (qualquer device) | `http://nexus-industrial.local` ⭐ |
 | LAN pelo IP (fallback) | `http://192.168.0.251` |
-| **Via NetBird** (você, de qualquer lugar) ⭐ | `http://relatorios.netbird.cloud` |
+| **Via NetBird** (você, de qualquer lugar) ⭐ | `http://nexus-nitron.netbird.cloud` |
 | Local no próprio mini PC | `http://localhost` |
 
 > A porta 80 é publicada pelo Docker (`80->8000/tcp`), por isso as URLs não levam `:8000`. Dentro do container o app continua escutando na 8000.
@@ -481,7 +481,7 @@ NetBird é uma VPN mesh baseada em WireGuard. Cria uma rede privada entre seus d
 - **Independência de IP local** — cliente troca de roteador, muda sub-rede, leva o mini PC pra outra unidade → seu acesso continua igual
 - **Sem port forward** — não precisa configurar nada no firewall do cliente
 - **Funciona atrás de CGNAT** — operadoras 4G/5G que não dão IP público funcionam normalmente
-- **DNS privado** — `http://relatorios.netbird.cloud` em vez de decorar IP
+- **DNS privado** — `http://nexus-nitron.netbird.cloud` em vez de decorar IP
 - **Criptografia WireGuard** ponta a ponta
 - **Open source** — dá pra self-hostar (plano B contra mudança de preço)
 
@@ -557,9 +557,9 @@ Nos seus dispositivos pessoais use **login por navegador** (mesma conta) — Set
 | De onde | URL |
 |---|---|
 | **Na fábrica** (LAN) | `http://nexus-industrial.local` |
-| **De fora** (com NetBird ligado) ⭐ | `http://relatorios.netbird.cloud` |
+| **De fora** (com NetBird ligado) ⭐ | `http://nexus-nitron.netbird.cloud` |
 | De fora, pelo IP | `http://100.67.8.127` |
-| SSH remoto | `ssh jkcontrol@relatorios.netbird.cloud` |
+| SSH remoto | `ssh jkcontrol@nexus-nitron.netbird.cloud` |
 
 Simetria fácil de lembrar: **`.local` dentro, `.netbird.cloud` fora**.
 
@@ -1057,10 +1057,10 @@ sudo docker compose logs --tail 200                 # logs
 |---|---|
 | **App via mDNS (cliente, na LAN)** ⭐ | `http://nexus-industrial.local` |
 | App pela LAN (IP) | `http://192.168.0.251` |
-| **App via NetBird (você, de fora)** ⭐ | `http://relatorios.netbird.cloud` |
+| **App via NetBird (você, de fora)** ⭐ | `http://nexus-nitron.netbird.cloud` |
 | App via NetBird (IP) | `http://100.67.8.127` |
 | SSH local | `ssh jkcontrol@nexus-industrial.local` |
-| SSH via NetBird | `ssh jkcontrol@relatorios.netbird.cloud` |
+| SSH via NetBird | `ssh jkcontrol@nexus-nitron.netbird.cloud` |
 | GitHub repo | https://github.com/Jeffersonjkcontrol/relatorios-iot |
 | Dashboard NetBird | https://app.netbird.io |
 | GitHub Actions | https://github.com/Jeffersonjkcontrol/relatorios-iot/actions |
@@ -1154,7 +1154,9 @@ Acesso remoto: http://nexus-<cliente>.netbird.cloud
 SSH:           ssh jkcontrol@nexus-<cliente>.netbird.cloud
 ```
 
-> O nome na rede da fábrica pode ser `nexus-industrial` em todos os clientes (cada fábrica é uma rede separada). Já o nome no NetBird é um só para todas as suas máquinas: sem `--hostname`, ele vem do nome do mini PC e os clientes colidem. Por isso o `netbird up` do passo [9] leva `--hostname nexus-<cliente>`. A Nitron continua com o nome que já tinha no NetBird (`relatorios.netbird.cloud`).
+> O nome na rede da fábrica pode ser `nexus-industrial` em todos os clientes (cada fábrica é uma rede separada). Já o nome no NetBird é um só para todas as suas máquinas: sem `--hostname`, ele vem do nome do mini PC e os clientes colidem. Por isso o `netbird up` do passo [9] leva `--hostname nexus-<cliente>`. A Nitron é `nexus-nitron`.
+>
+> Para renomear um peer que já existe: https://app.netbird.io → **Peers** → clique no peer → clique no nome, troque e salve. O endereço `<nome>.netbird.cloud` muda em segundos e o IP NetBird continua o mesmo. Não use `netbird down`/`up` pelo SSH remoto: derruba a conexão. No primeiro `ssh` pelo nome novo, responda `yes` à pergunta de confiança (o nome mudou).
 
 ### Checklist de validação (antes de sair)
 
@@ -1199,7 +1201,7 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 
 ### Changelog
 
-- **1.9.0** — Endereço na fábrica passa a ser **`http://nexus-industrial.local`**: script `deploy/linux/renomear_endereco.sh` troca o nome do mini PC e mantém o nome antigo (`relatorios.local`) como apelido, para favoritos, TVs e QR codes de etiquetas já impressas. NetBird de clientes novos com `--hostname nexus-<cliente>`
+- **1.9.0** — Endereço na fábrica passa a ser **`http://nexus-industrial.local`**: script `deploy/linux/renomear_endereco.sh` troca o nome do mini PC e mantém o nome antigo (`relatorios.local`) como apelido, para favoritos, TVs e QR codes de etiquetas já impressas. NetBird de clientes novos com `--hostname nexus-<cliente>`. Nitron: peer NetBird renomeado para `nexus-nitron` (`http://nexus-nitron.netbird.cloud`) e o nome antigo `relatorios.local` deixa de ser usado
 - **1.8.0** — Módulo **MES** (ordens de produção, OEE, paradas com legenda de cartões, rastreabilidade por lote, integração com ERP). Documentado em [docs/MES.md](docs/MES.md)
 - **1.7.0** — Migração Tailscale → **NetBird** (seção 7 reescrita): instalação com Setup Key, workaround do CDN lento via GitHub release, regra de firewall `wt0`, *lazy connections*, roteamento de sub-rede, revogação de chave. URLs atualizadas para porta 80 (`http://relatorios.local`) e IP fixo `192.168.0.251`
 - **1.6.0** — Hostname amigável `relatorios.local` (mDNS), playbook de entrega, troubleshooting expandido, compartilhamento Tailscale, Tailscale Funnel/Cloudflare Tunnel
