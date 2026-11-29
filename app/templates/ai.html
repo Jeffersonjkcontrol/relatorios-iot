@@ -4,7 +4,11 @@
 {% block content %}
 <div class="page-header">
   <h1>Análise com IA</h1>
+  {% if ai_mes %}
+  <p>Pergunte em português sobre a fábrica: máquinas, OEE, paradas, OPs, lotes e os módulos liberados. A IA consulta os mesmos dados das telas, só o que você tem permissão para ver, e não altera nada.</p>
+  {% else %}
   <p>Pergunte em português sobre OEE, ciclos, comparações entre máquinas. A IA consulta a API e responde.</p>
+  {% endif %}
 </div>
 
 {% if not ai_providers %}
@@ -43,13 +47,9 @@
 
     <div class="chat-messages" id="chat-messages">
       <div class="chat-empty">
-        <p>Exemplos de perguntas:</p>
+        <p>Exemplos de perguntas (clique para usar):</p>
         <ul>
-          <li>"Liste as injetoras do grupo injetoras"</li>
-          <li>"Resumo do ciclo da inj82 nas últimas 24h"</li>
-          <li>"Calcule o OEE da inj82 hoje, ciclo ideal 45s, sem refugo"</li>
-          <li>"Compare o ciclo médio das inj81 e inj82 nesta semana"</li>
-          <li>"Gere PDF de OEE da inj82 ontem"</li>
+          {% for ex in ai_exemplos %}<li><a href="#" class="ai-exemplo">"{{ ex }}"</a></li>{% endfor %}
         </ul>
       </div>
     </div>
@@ -81,6 +81,7 @@ const $btnNew = document.getElementById('btn-new-chat');
 const $status = document.getElementById('chat-status');
 
 let currentConvId = null;
+const EMPTY_HTML = $messages.innerHTML;   // exemplos de perguntas, para "Nova conversa"
 
 // ----- Provider/model -----
 PROVIDERS.forEach(p => {
@@ -117,8 +118,8 @@ async function loadConversations() {
     const list = await jget('/api/ai/conversations');
     $convList.innerHTML = list.map(c => `
       <li class="conv-item ${c.id === currentConvId ? 'active' : ''}" data-id="${c.id}">
-        <button class="conv-open" data-id="${c.id}" title="${c.title}">
-          <span class="conv-title">${c.title}</span>
+        <button class="conv-open" data-id="${c.id}" title="${escapeHtml(c.title)}">
+          <span class="conv-title">${escapeHtml(c.title)}</span>
           <span class="conv-meta">${c.provider} · ${new Date(c.updated_at*1000).toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'})}</span>
         </button>
         <button class="conv-del" data-id="${c.id}" title="Excluir">×</button>
@@ -139,7 +140,7 @@ $convList.addEventListener('click', async (e) => {
     await fetch(`/api/ai/conversations/${del.dataset.id}`, { method: 'DELETE' });
     if (currentConvId === del.dataset.id) {
       currentConvId = null;
-      resetMessages();
+      $messages.innerHTML = EMPTY_HTML;
     }
     loadConversations();
   }
@@ -166,7 +167,7 @@ async function openConversation(id) {
 
 $btnNew.addEventListener('click', () => {
   currentConvId = null;
-  resetMessages();
+  $messages.innerHTML = EMPTY_HTML;
   $input.focus();
   loadConversations();
 });
@@ -196,14 +197,14 @@ function renderAssistantTurn(events) {
   const links = [];
   for (const e of events) {
     if (e.type === 'text') text += e.text;
-    else if (e.type === 'tool_call') toolUses.push({name: e.name, args: e.arguments});
+    else if (e.type === 'tool_call') toolUses.push({name: e.rotulo || e.name, args: e.arguments});
     else if (e.type === 'report_link') links.push(e.data);
   }
   const msg = addMessage('assistant', text);
   if (toolUses.length) {
     const tools = document.createElement('div');
     tools.className = 'msg-tools';
-    tools.innerHTML = toolUses.map(t => `<span class="tool-chip">⚙ ${t.name}</span>`).join(' ');
+    tools.innerHTML = toolUses.map(t => `<span class="tool-chip">⚙ ${escapeHtml(t.name)}</span>`).join(' ');
     msg.querySelector('.msg-bubble').appendChild(tools);
   }
   for (const l of links) appendReportLink(msg.querySelector('.msg-bubble'), l);
@@ -299,11 +300,11 @@ $form.addEventListener('submit', async (e) => {
           }
           textBlock.innerHTML = marked.parse(buf);
         } else if (ev.type === 'tool_call') {
-          tools.push(ev.name);
-          $status.textContent = `Executando ${ev.name}...`;
+          tools.push(ev.rotulo || ev.name);
+          $status.textContent = `Consultando: ${ev.rotulo || ev.name}...`;
           renderTools(bubble, tools);
         } else if (ev.type === 'tool_result') {
-          $status.textContent = `${ev.name} ok`;
+          $status.textContent = `${ev.rotulo || ev.name} ok`;
         } else if (ev.type === 'report_link') {
           reportLinks.push(ev.data);
           appendReportLink(bubble, ev.data);
@@ -344,8 +345,17 @@ function renderTools(bubble, tools) {
     el.className = 'msg-tools';
     bubble.appendChild(el);
   }
-  el.innerHTML = tools.map(t => `<span class="tool-chip">⚙ ${t}</span>`).join(' ');
+  el.innerHTML = tools.map(t => `<span class="tool-chip">⚙ ${escapeHtml(t)}</span>`).join(' ');
 }
+
+// Exemplos: clicar preenche a pergunta
+$messages.addEventListener('click', (e) => {
+  const a = e.target.closest('.ai-exemplo');
+  if (!a) return;
+  e.preventDefault();
+  $input.value = a.textContent.replace(/^"|"$/g, '');
+  $input.focus();
+});
 
 // Shift+Enter = nova linha, Enter sozinho = enviar
 $input.addEventListener('keydown', (e) => {

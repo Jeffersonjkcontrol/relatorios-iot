@@ -1,4 +1,8 @@
-"""SQLite local para historico de conversas da pagina /ai."""
+"""SQLite local para historico de conversas da pagina /ai.
+
+Cada conversa e de quem a criou (coluna usuario): ninguem ve a conversa do outro.
+Conversas antigas, de antes dessa separacao, ficam com usuario vazio e so o gestor as ve.
+"""
 from __future__ import annotations
 
 import json
@@ -53,17 +57,31 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conversation_id, id);
         CREATE INDEX IF NOT EXISTS idx_conv_updated ON conversations(updated_at DESC);
         """)
+        colunas = {r[1] for r in c.execute("PRAGMA table_info(conversations)")}
+        if "usuario" not in colunas:
+            c.execute("ALTER TABLE conversations ADD COLUMN usuario TEXT NOT NULL DEFAULT ''")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_conv_usuario ON conversations(usuario, updated_at DESC)")
 
 
-def create_conversation(title: str, provider: str, model: str) -> str:
+def create_conversation(title: str, provider: str, model: str, usuario: str = "") -> str:
     cid = uuid.uuid4().hex[:12]
     now = time.time()
     with get_conn() as c:
         c.execute(
-            "INSERT INTO conversations (id, title, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (cid, title[:80], provider, model, now, now),
+            "INSERT INTO conversations (id, title, provider, model, created_at, updated_at, usuario) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (cid, title[:80], provider, model, now, now, usuario or ""),
         )
     return cid
+
+
+def _filtro_dono(usuario: str | None, gestor: bool) -> tuple[str, list]:
+    """usuario None = sem filtro (uso interno). O gestor também vê as conversas antigas (sem dono)."""
+    if usuario is None:
+        return "", []
+    if gestor:
+        return " AND (usuario = ? OR usuario = '')", [usuario]
+    return " AND usuario = ?", [usuario]
 
 
 def touch_conversation(cid: str, title: str | None = None):
@@ -84,18 +102,21 @@ def add_message(cid: str, role: str, content):
     touch_conversation(cid)
 
 
-def list_conversations(limit: int = 50) -> list[dict]:
+def list_conversations(limit: int = 50, usuario: str | None = None, gestor: bool = False) -> list[dict]:
+    filtro, args = _filtro_dono(usuario, gestor)
     with get_conn() as c:
         rows = c.execute(
-            "SELECT id, title, provider, model, created_at, updated_at FROM conversations ORDER BY updated_at DESC LIMIT ?",
-            (limit,),
+            "SELECT id, title, provider, model, created_at, updated_at, usuario FROM conversations "
+            f"WHERE 1 = 1{filtro} ORDER BY updated_at DESC LIMIT ?",
+            (*args, limit),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def get_conversation(cid: str) -> dict | None:
+def get_conversation(cid: str, usuario: str | None = None, gestor: bool = False) -> dict | None:
+    filtro, args = _filtro_dono(usuario, gestor)
     with get_conn() as c:
-        conv = c.execute("SELECT * FROM conversations WHERE id = ?", (cid,)).fetchone()
+        conv = c.execute(f"SELECT * FROM conversations WHERE id = ?{filtro}", (cid, *args)).fetchone()
         if not conv:
             return None
         msgs = c.execute(
@@ -113,10 +134,14 @@ def get_conversation(cid: str) -> dict | None:
     return {**dict(conv), "messages": messages}
 
 
-def delete_conversation(cid: str):
+def delete_conversation(cid: str, usuario: str | None = None, gestor: bool = False) -> bool:
+    filtro, args = _filtro_dono(usuario, gestor)
     with get_conn() as c:
+        if not c.execute(f"SELECT 1 FROM conversations WHERE id = ?{filtro}", (cid, *args)).fetchone():
+            return False
         c.execute("DELETE FROM messages WHERE conversation_id = ?", (cid,))
         c.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+    return True
 
 
 # Inicializa na importacao

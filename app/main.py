@@ -630,9 +630,11 @@ async def page_config(request: Request, user: User = Depends(require_perm("legen
 
 
 @app.get("/ai", response_class=HTMLResponse)
-async def page_ai(request: Request, _perm: User = Depends(require_perm("ia"))):
+async def page_ai(request: Request, user: User = Depends(require_perm("ia"))):
+    from app.ai import contexto_mes
     return templates.TemplateResponse(
-        "ai.html", tctx(request, current_page="ai", ai_providers=list_providers()),
+        "ai.html", tctx(request, current_page="ai", ai_providers=list_providers(),
+                        ai_exemplos=contexto_mes.exemplos(user), ai_mes=contexto_mes.mes_tools.mes_ativo()),
     )
 
 
@@ -831,27 +833,33 @@ async def ai_providers():
     return list_providers()
 
 
+def _dono(user: User) -> dict:
+    """Cada um vê só as próprias conversas com a IA (o gestor vê também as antigas, sem dono)."""
+    return {"usuario": user.username, "gestor": user.role == "gestor"}
+
+
 @app.get("/api/ai/conversations")
-async def ai_conversations():
-    return ai_db.list_conversations()
+async def ai_conversations(user: User = Depends(require_perm("ia"))):
+    return ai_db.list_conversations(**_dono(user))
 
 
 @app.get("/api/ai/conversations/{cid}")
-async def ai_conversation_get(cid: str):
-    conv = ai_db.get_conversation(cid)
+async def ai_conversation_get(cid: str, user: User = Depends(require_perm("ia"))):
+    conv = ai_db.get_conversation(cid, **_dono(user))
     if not conv:
         raise HTTPException(status_code=404, detail="Conversa não encontrada")
     return conv
 
 
 @app.delete("/api/ai/conversations/{cid}")
-async def ai_conversation_delete(cid: str):
-    ai_db.delete_conversation(cid)
+async def ai_conversation_delete(cid: str, user: User = Depends(require_perm("ia"))):
+    if not ai_db.delete_conversation(cid, **_dono(user)):
+        raise HTTPException(status_code=404, detail="Conversa não encontrada")
     return {"ok": True}
 
 
 @app.post("/api/ai/chat")
-async def ai_chat(request: Request, _perm: User = Depends(require_perm("ia"))):
+async def ai_chat(request: Request, user: User = Depends(require_perm("ia"))):
     body = await request.json()
     provider_id = body.get("provider")
     model = body.get("model")
@@ -866,13 +874,15 @@ async def ai_chat(request: Request, _perm: User = Depends(require_perm("ia"))):
     # Cria conversa se necessario
     if not conv_id:
         title = message[:60]
-        conv_id = ai_db.create_conversation(title, provider_id, model)
+        conv_id = ai_db.create_conversation(title, provider_id, model, user.username)
         is_new = True
     else:
         is_new = False
 
-    # Carrega historico
-    conv = ai_db.get_conversation(conv_id) if not is_new else None
+    # Carrega historico (só de conversa do próprio usuário)
+    conv = ai_db.get_conversation(conv_id, **_dono(user)) if not is_new else None
+    if not is_new and not conv:
+        raise HTTPException(404, "Conversa não encontrada")
     history_msgs = deserialize_messages(conv["messages"]) if conv else []
 
     # Salva mensagem do user
@@ -885,7 +895,7 @@ async def ai_chat(request: Request, _perm: User = Depends(require_perm("ia"))):
         assistant_buffer = []
 
         try:
-            async for event in run_turn(provider_id, model, history_msgs, message):
+            async for event in run_turn(provider_id, model, history_msgs, message, user=user):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
                 # Acumula pra salvar no banco
                 if event["type"] in ("text", "tool_call", "tool_result", "done", "report_link"):
