@@ -11,36 +11,40 @@ import bcrypt
 
 from app.ai.db import get_conn  # mesmo banco
 
-VALID_ROLES = {"gestor", "supervisor", "operador"}
+# Papéis: id -> nome nas telas. O gestor tem tudo; os outros o gestor configura
+# (app.auth.permissoes). Papel novo: acrescente aqui e o padrão em permissoes.PADRAO.
+PAPEIS = {"gestor": "Gestor", "supervisor": "Supervisor", "lider": "Líder de produção",
+          "tecnico": "Técnico", "operador": "Operador"}
+VALID_ROLES = set(PAPEIS)
+_CHECK_PAPEIS = "CHECK(role IN (" + ",".join(f"'{p}'" for p in PAPEIS) + "))"
 
 
 @dataclass
 class User:
     id: int
     username: str
-    role: str  # 'gestor' | 'supervisor' | 'operador'
+    role: str  # um id de PAPEIS
     must_change_password: bool
     created_at: float
 
 
 def _init():
     with get_conn() as c:
-        c.execute("""
+        c.execute(f"""
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
-            role TEXT NOT NULL CHECK(role IN ('gestor','supervisor','operador')),
+            role TEXT NOT NULL {_CHECK_PAPEIS},
             must_change_password INTEGER NOT NULL DEFAULT 0,
             created_at REAL NOT NULL
         )
         """)
-        # Bancos antigos: o CHECK só aceitava gestor/operador. O SQLite não altera
+        # Bancos antigos: o CHECK não aceita os papéis novos. O SQLite não altera
         # CHECK, então a tabela é recriada com o mesmo SQL (preserva colunas extras).
         sql = c.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").fetchone()[0]
-        if "supervisor" not in sql:
-            novo = re.sub(r"CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)",
-                          "CHECK(role IN ('gestor','supervisor','operador'))", sql, flags=re.I)
+        if any(f"'{p}'" not in sql for p in PAPEIS):
+            novo = re.sub(r"CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)", _CHECK_PAPEIS, sql, flags=re.I)
             novo = re.sub(r"^CREATE TABLE\s+\"?users\"?", "CREATE TABLE users_novo", novo, flags=re.I)
             colunas = ", ".join(r["name"] for r in c.execute("PRAGMA table_info(users)"))
             c.execute("BEGIN")
@@ -95,7 +99,7 @@ def count_users() -> int:
 
 def create_user(username: str, password: str, role: str, must_change_password: bool = False) -> User:
     if role not in VALID_ROLES:
-        raise ValueError(f"Role inválido: {role}. Use {VALID_ROLES}")
+        raise ValueError(f"Papel inválido: {role}. Use {', '.join(PAPEIS)}")
     username = username.strip().lower()
     if not username or len(username) < 3:
         raise ValueError("Nome de usuário deve ter pelo menos 3 caracteres")
@@ -161,7 +165,7 @@ def update_profile(user_id: int, full_name: str | None = None, email: str | None
 
 def set_role(user_id: int, role: str):
     if role not in VALID_ROLES:
-        raise ValueError(f"Role inválido: {role}")
+        raise ValueError(f"Papel inválido: {role}")
     with get_conn() as c:
         c.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
 

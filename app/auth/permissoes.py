@@ -1,7 +1,8 @@
 """Permissões por papel, configuráveis pelo gestor (página Usuários).
 
 - gestor: acesso total, sempre. Não é configurável.
-- supervisor e operador: o gestor marca o que cada um pode fazer.
+- supervisor, líder de produção, técnico e operador: o gestor marca o que cada um
+  pode fazer (os papéis vêm de app.auth.db.PAPEIS, que também trava o banco).
 
 Algumas áreas ficam SEMPRE só com o gestor (Admin, usuários e permissões, coleta
 do MES, integrações, conhecimento da IA): se fossem delegáveis, quem as tivesse
@@ -18,8 +19,9 @@ from fastapi import HTTPException, Request
 
 from app.admin.settings import _get, _set
 
-PAPEIS = {"gestor": "Gestor", "supervisor": "Supervisor", "operador": "Operador"}
-CONFIGURAVEIS = ("supervisor", "operador")
+from app.auth.db import PAPEIS  # noqa: E402 - {id: nome}, na ordem das telas
+
+CONFIGURAVEIS = tuple(p for p in PAPEIS if p != "gestor")
 
 # chave: (rótulo, descrição)
 PERMISSOES: dict[str, tuple[str, str]] = {
@@ -51,6 +53,10 @@ PADRAO: dict[str, list[str]] = {
     "supervisor": ["op_executar", "apontar", "op_planejar", "refugo_excluir", "legenda", "cadastros",
                    "cartoes", "relatorios", "ia", "manutencao", "inspecionar", "estoque", "pedidos", "compras",
                    "expedicao", "operadores", "processo", "estatistica"],
+    # Conduz o turno na linha: o do operador + excluir refugo e ver a produção por operador
+    "lider": ["op_executar", "apontar", "refugo_excluir", "inspecionar", "operadores", "relatorios", "ia"],
+    # Manutenção e qualidade: atende OS, inspeciona, cuida de processo e controle estatístico
+    "tecnico": ["apontar", "manutencao", "inspecionar", "processo", "estatistica", "relatorios", "ia"],
 }
 
 # Abas de Configurações e a permissão que cada uma exige (None = só gestor)

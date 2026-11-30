@@ -34,7 +34,7 @@ def test_padrao_e_gestor_sempre_pode(banco):
     assert permissoes.abas_config(o) == [] and "coleta" not in permissoes.abas_config(s)
     assert permissoes.abas_config(g) == list(permissoes.ABAS_CONFIG)
     permissoes.salvar({"operador": ["legenda", "inexistente"], "supervisor": []})
-    assert permissoes.matriz() == {"operador": {"legenda"}, "supervisor": set()}
+    assert permissoes.matriz() == {"operador": {"legenda"}, "supervisor": set(), "lider": set(), "tecnico": set()}
     assert permissoes.abas_config(o) == ["paradas", "funcionarios"]
     assert not permissoes.pode(None, "ia")
 
@@ -124,3 +124,58 @@ def test_moldes_sem_licenca_nao_liga_pela_configuracao(cliente, banco):
     assert cliente.get("/moldes", follow_redirects=False).status_code == 303
     como(cliente, "supe")
     assert cliente.post("/config/modulos", data={"modulo": "moldes", "visivel": "0"}).status_code == 403
+
+
+def test_papeis_lider_de_producao_e_tecnico(banco):
+    from app.auth.db import PAPEIS, User, create_user, set_role
+    assert list(PAPEIS) == ["gestor", "supervisor", "lider", "tecnico", "operador"]
+    assert permissoes.CONFIGURAVEIS == ("supervisor", "lider", "tecnico", "operador")
+    lid, tec = User(1, "l", "lider", False, 0), User(2, "t", "tecnico", False, 0)
+    # padrões pensados para o nome (o gestor muda na página Usuários)
+    assert permissoes.pode(lid, "refugo_excluir") and permissoes.pode(lid, "operadores")
+    assert not permissoes.pode(lid, "op_planejar") and not permissoes.pode(lid, "manutencao")
+    assert permissoes.pode(tec, "manutencao") and permissoes.pode(tec, "estatistica")
+    assert not permissoes.pode(tec, "op_executar") and not permissoes.pode(tec, "custos")
+    u = create_user("lucas", "senha-1234", "lider")
+    set_role(u.id, "tecnico")
+    with pytest.raises(ValueError, match="Papel inválido"):
+        create_user("xis", "senha-1234", "chefe")
+    # instalação que já tinha salvo a matriz antiga (sem os papéis novos) usa o padrão deles
+    from app.admin.settings import _set
+    _set("permissoes", '{"operador": ["ia"], "supervisor": ["ia"]}')
+    assert permissoes.matriz()["tecnico"] == set(permissoes.PADRAO["tecnico"])
+
+
+def test_banco_com_tres_papeis_ganha_os_novos(banco, tmp_path):
+    import app.ai.db as geral
+    from app.auth import db as usuarios
+    caminho = tmp_path / "tres.db"
+    c = sqlite3.connect(caminho)
+    c.execute("""CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('gestor','supervisor','operador')),
+        must_change_password INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL)""")
+    c.execute("INSERT INTO users (username, password_hash, role, created_at) VALUES ('ana','x','supervisor',0)")
+    c.commit(); c.close()
+    original = geral.DB_PATH
+    geral.DB_PATH = caminho
+    try:
+        usuarios._init()
+        usuarios.create_user("tito", "senha-1234", "tecnico")
+        usuarios.create_user("lia", "senha-1234", "lider")
+        with geral.get_conn() as c2:
+            assert [tuple(r) for r in c2.execute("SELECT username, role FROM users ORDER BY id")] ==                 [("ana", "supervisor"), ("tito", "tecnico"), ("lia", "lider")]
+            with pytest.raises(sqlite3.IntegrityError):              # o banco continua travando papel errado
+                c2.execute("INSERT INTO users (username, password_hash, role, created_at) VALUES ('z','x','chefe',0)")
+    finally:
+        geral.DB_PATH = original
+
+
+def test_tela_de_usuarios_com_os_papeis_novos(cliente, banco):
+    como(cliente, "gest")
+    pagina = cliente.get("/users").text
+    assert 'value="lider">Líder de produção' in pagina and 'value="tecnico">Técnico' in pagina
+    assert "Supervisor, Líder de produção, Técnico, Operador" in pagina
+    r = cliente.post("/users/permissoes", data={"tecnico": ["manutencao", "custos"], "lider": ["apontar"]},
+                     follow_redirects=False)
+    assert r.status_code == 303
+    assert permissoes.matriz()["tecnico"] == {"manutencao", "custos"} and permissoes.matriz()["lider"] == {"apontar"}

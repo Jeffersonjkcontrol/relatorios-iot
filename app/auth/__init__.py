@@ -1,8 +1,9 @@
 """Autenticação e autorização do app.
 
-Roles:
+Papéis (app.auth.db.PAPEIS):
 - gestor: acesso total (config, criação de usuários, todas as páginas)
-- operador: leitura (relatórios, OEE, IA, dashboards). Sem config nem users.
+- supervisor, líder de produção, técnico e operador: o gestor marca as permissões
+  de cada um na página Usuários (app.auth.permissoes).
 """
 from app.auth.db import User, get_user_by_username, list_users, create_user, delete_user, change_password, count_users, init_default_admin
 from app.auth.session import (

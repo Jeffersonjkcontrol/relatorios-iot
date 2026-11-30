@@ -12,6 +12,7 @@
 
 <div class="card">
   <h2 style="margin: 0 0 var(--space-3); font-size: var(--fs-lg); font-weight: 600;">Usuários cadastrados</h2>
+  <div style="overflow-x:auto;"><!-- no celular a tabela rola dentro da caixa, não a página -->
   <table style="width: 100%; border-collapse: collapse; font-size: var(--fs-md);">
     <thead>
       <tr style="border-bottom: 1px solid var(--border); text-align: left;">
@@ -49,6 +50,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 
 <div class="card">
@@ -66,9 +68,7 @@
       <label>
         Papel
         <select name="role" required>
-          <option value="operador">Operador</option>
-          <option value="supervisor">Supervisor</option>
-          <option value="gestor">Gestor (acesso total)</option>
+          {% for k, rot in papeis.items()|reverse %}<option value="{{ k }}">{{ rot }}{% if k == 'gestor' %} (acesso total){% endif %}</option>{% endfor %}
         </select>
       </label>
     </div>
@@ -80,10 +80,11 @@
 
 <div class="card" id="permissoes">
   <h2 style="margin: 0 0 var(--space-2); font-size: var(--fs-lg); font-weight: 600;">Permissões por papel</h2>
-  <p class="config-desc">Marque o que o Supervisor e o Operador podem fazer. O Gestor sempre tem acesso total.
+  <p class="config-desc">Marque o que cada papel pode fazer ({% for p in configuraveis %}{{ papeis[p] }}{{ ', ' if not loop.last }}{% endfor %}). O Gestor sempre tem acesso total.
     Ficam sempre só com o Gestor: Admin (manutenção, reiniciar, backup, logs), usuários e permissões, coleta do MES,
     integrações com ERP e conhecimento da IA. Vale na hora para todos os usuários do papel.</p>
   <form method="post" action="/users/permissoes">
+    <div style="overflow-x:auto;">
     <table class="moldes-table">
       <thead><tr><th>Permissão</th><th>O que permite</th>
         {% for p in configuraveis %}<th style="text-align:center;">{{ papeis[p] }}</th>{% endfor %}
@@ -97,6 +98,7 @@
       {% endfor %}
       </tbody>
     </table>
+    </div>
     <div class="actions"><button type="submit" class="btn-primary">Salvar permissões</button></div>
   </form>
 </div>

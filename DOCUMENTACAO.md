@@ -377,23 +377,38 @@ Sidebar de conversas anteriores + chat principal.
 
 Listar, criar, excluir usuários, redefinir senha e trocar o papel de cada um.
 
-**Três papéis:**
+**Cinco papéis:**
 - **Gestor:** acesso total, sempre.
-- **Supervisor** e **Operador:** o gestor marca o que cada um pode fazer na tabela
-  **Permissões por papel** (vale na hora para todos do papel).
+- **Supervisor**, **Líder de produção**, **Técnico** e **Operador:** o gestor marca o que
+  cada um pode fazer na tabela **Permissões por papel** (vale na hora para todos do papel).
+  A tabela abaixo é só o ponto de partida de cada papel:
+  - **Líder de produção:** conduz o turno na linha — o do operador mais excluir refugo e
+    ver a produção por operador.
+  - **Técnico:** manutenção e qualidade — atende ordens de serviço, inspeciona, cuida de
+    processo/receitas e do controle estatístico; não executa nem planeja OP.
 
-| Permissão | Padrão Supervisor | Padrão Operador |
-|---|:---:|:---:|
-| Executar OP (iniciar, pausar, concluir) | ✓ | ✓ |
-| Apontar refugo e motivo de parada | ✓ | ✓ |
-| Planejar OP (criar, editar, liberar, cancelar, reabrir, importar CSV) | ✓ | |
-| Excluir refugo | ✓ | |
-| Legenda (códigos de parada e funcionários) | ✓ | |
-| Produtos e turnos | ✓ | |
-| Cartões RFID | ✓ | |
-| Relatórios PDF/CSV | ✓ | ✓ |
-| IA | ✓ | ✓ |
-| Auditoria | | |
+| Permissão | Supervisor | Líder de produção | Técnico | Operador |
+|---|:---:|:---:|:---:|:---:|
+| **Executar OP** — Iniciar, pausar e concluir ordens de produção | ✓ | ✓ |  | ✓ |
+| **Apontar** — Apontar refugo e motivo de parada | ✓ | ✓ | ✓ | ✓ |
+| **Planejar OP** — Criar, editar, liberar, cancelar e reabrir OPs; importar OPs por CSV | ✓ |  |  |  |
+| **Excluir refugo** — Excluir um apontamento de refugo | ✓ | ✓ |  |  |
+| **Legenda** — Editar códigos de parada e funcionários | ✓ |  |  |  |
+| **Cadastros** — Editar produtos, moldes, matérias-primas e lotes, e turnos | ✓ |  |  |  |
+| **Manutenção** — Atender ordens de serviço (iniciar, concluir, cancelar), cadastrar planos de preventiva, escolher os motivos de falha e registrar a preventiva de molde (módulo Manutenção). Abrir OS usa Apontar | ✓ |  | ✓ |  |
+| **Inspecionar** — Registrar inspeção de qualidade na OP (módulo Qualidade) | ✓ | ✓ | ✓ | ✓ |
+| **Estoque** — Lançar entrada, saída, inventário e estorno de estoque (módulo Estoque) | ✓ |  |  |  |
+| **Pedidos** — Criar e editar pedidos de venda e registrar entregas (módulo Pedidos) | ✓ |  |  |  |
+| **Compras** — Criar pedidos de compra e registrar o recebimento da matéria-prima (módulo MRP e compras) | ✓ |  |  |  |
+| **Custos** — Ver os custos de produção e editar o custo da matéria-prima e da hora-máquina (módulo Custos) |  |  |  |  |
+| **Expedição** — Montar romaneio, conferir a separação e confirmar a saída da carga (módulo Expedição) | ✓ |  |  |  |
+| **Processo e receitas** — Cadastrar parâmetros de processo e receitas (faixas por produto e molde) (módulo Processo e receitas) | ✓ |  | ✓ |  |
+| **Controle estatístico** — Cadastrar as características medidas da peça e fixar os limites de controle (módulo Controle estatístico) | ✓ |  | ✓ |  |
+| **Produção por operador** — Ver a produção por operador e cadastrar a habilitação do operador por máquina (módulo Produção por operador) | ✓ | ✓ |  |  |
+| **Cartões RFID** — Gravar e ler cartões RFID | ✓ |  |  |  |
+| **Relatórios** — Gerar relatórios em PDF e CSV | ✓ | ✓ | ✓ | ✓ |
+| **IA** — Usar o assistente de IA | ✓ | ✓ | ✓ | ✓ |
+| **Auditoria** — Ver o registro de quem fez o quê |  |  |  |  |
 
 Sempre só do gestor (não delegável): Admin (manutenção, reiniciar, backup, logs),
 usuários e permissões, coleta do MES, integrações com ERP e conhecimento da IA.
@@ -1203,10 +1218,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.10.0 — Novembro/2026
+**Versão da documentação:** 1.10.1 — Novembro/2026
 
 ### Changelog
 
+- **1.10.1** — Papéis **Líder de produção** e **Técnico**, configuráveis como o Supervisor e o Operador (padrões próprios, editáveis em Usuários → Permissões por papel); o banco de usuários antigo é atualizado sozinho. Topo da tela: Sair e Alternar tema sempre visíveis (menu em duas linhas quando não cabe)
 - **1.10.0** — **IA ligada ao MES**: consultas ao banco local do MES (mesmos números da tela Fábrica) e dos módulos liberados na licença, filtradas pela permissão de quem pergunta; instruções e exemplos montados pelos módulos; com o MES ativo, OEE e paradas pela plataforma IoT saem da IA; recusa também financeiro, fiscal e RH; conversas da IA separadas por usuário
 - **1.9.0** — Endereço na fábrica passa a ser **`http://nexus-industrial.local`**: script `deploy/linux/renomear_endereco.sh` troca o nome do mini PC e mantém o nome antigo (`relatorios.local`) como apelido, para favoritos, TVs e QR codes de etiquetas já impressas. NetBird de clientes novos com `--hostname nexus-<cliente>`. Nitron: peer NetBird renomeado para `nexus-nitron` (`http://nexus-nitron.netbird.cloud`) e o nome antigo `relatorios.local` deixa de ser usado
 - **1.8.0** — Módulo **MES** (ordens de produção, OEE, paradas com legenda de cartões, rastreabilidade por lote, integração com ERP). Documentado em [docs/MES.md](docs/MES.md)
