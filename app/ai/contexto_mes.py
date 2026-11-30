@@ -144,11 +144,14 @@ def instrucoes(user) -> str:
     ]
     if sit["sem_permissao"]:
         linhas.append("- Liberados, mas este usuário não tem permissão: " + ", ".join(sit["sem_permissao"])
-                      + " → diga que precisa da permissão (falar com o gestor). Não dê números deles.")
+                      + ". Pergunta sobre eles É assunto da fábrica (não use a frase de recusa de fora do "
+                        "escopo): responda só \"Essa informação é do módulo <nome>, que o seu usuário não tem "
+                        "permissão para ver. Peça acesso ao gestor.\" Não dê números deles.")
     if sit["nao_liberados"]:
         linhas.append("- Não liberados na licença: " + ", ".join(sit["nao_liberados"])
-                      + " → diga que o módulo não está contratado nesta instalação (falar com a JKControl). "
-                        "Não invente dados deles.")
+                      + ". Pergunta sobre eles É assunto da fábrica (não use a frase de recusa de fora do "
+                        "escopo): responda que o módulo <nome> não está contratado nesta instalação e que a "
+                        "JKControl pode liberá-lo. Não invente dados deles.")
     linhas += ["", "CONCEITOS"] + [CONCEITOS[k] for k in chaves if k in CONCEITOS]
     linhas += ["", "ONDE FICA / COMO FAZER (a IA só consulta; quem altera é a pessoa, na tela)"]
     linhas += [COMO_FAZER[k] for k in chaves if k in COMO_FAZER]

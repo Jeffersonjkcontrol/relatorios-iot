@@ -596,6 +596,41 @@ Cada gravação é **lida de volta e conferida**. A tela também:
 O `.exe` é gerado automaticamente pelo GitHub Actions (workflow `agente-rfid.yml`)
 quando a pasta `agente_rfid/` muda.
 
+## 6j. Assistente de IA com o MES
+
+Com o MES ativo, a página **IA** consulta o banco local do MES com as mesmas funções
+das telas — o OEE, as paradas e a previsão das OPs que ela dá são os da tela Fábrica.
+
+- **Núcleo** (sempre, com o MES ativo): máquinas agora, OEE e produção, paradas
+  (Pareto, por máquina, em andamento, mais longas), ordens de produção com previsão
+  de término e atraso, detalhe de uma OP, lotes e genealogia, saúde da contagem,
+  produtos e moldes, e **alertas** (tudo o que pede atenção agora, juntando os módulos).
+- **Módulos**: cada módulo liberado na licença acrescenta as suas consultas —
+  inspeções (Qualidade); OS, MTBF/MTTR e preventivas (Manutenção); processo agora e
+  no período (Processo e receitas); Cp/Cpk e sinais (Controle estatístico); produção
+  por operador; programação do PCP; estoque; ficha técnica; pedidos de venda; MRP e
+  pedidos de compra; custos; romaneios e recall (Expedição). Módulo em modo consulta
+  (licença vencida) continua consultável.
+- **Permissão de quem pergunta**: a IA só recebe as consultas que o usuário pode ver
+  na tela (ex.: custos só com a permissão *Custos*; PCP com *Planejar OP*; Gestão com
+  as permissões da Gestão). Se perguntarem de um módulo sem permissão ou não
+  contratado, ela diz qual é o caso, sem inventar números. A execução confere licença
+  e permissão de novo.
+- **Instruções montadas pelos módulos**: a IA recebe o significado de OP, lote, OEE,
+  MTBF, Cpk etc. e "onde fica / como fazer" só dos módulos que o usuário tem.
+- **Só consulta**: nenhuma consulta grava no banco. Para criar ou alterar algo, a IA
+  explica onde fazer na tela. Fora do chão de fábrica (inclusive financeiro, fiscal e
+  RH) ela recusa.
+- Com o MES ativo, o OEE e as paradas pela plataforma IoT saem da IA; as consultas de
+  variável da plataforma continuam para dados brutos que o MES não guarda.
+- **Conversas por usuário**: cada um vê só as próprias; as antigas (de antes desta
+  versão) ficam só para o gestor.
+
+Código: `app/ai/mes_tools.py` (consultas, licença, permissão e limpeza do resultado —
+datas locais, durações, OEE em %, sem ids, teto de ~14 mil caracteres) e
+`app/ai/contexto_mes.py` (textos por módulo e exemplos da página). Módulo novo: some
+a consulta em `mes_tools.py` com `modulo=` e `perms=`, e os textos em `contexto_mes.py`.
+
 ---
 
 ## 7. Integração com ERP

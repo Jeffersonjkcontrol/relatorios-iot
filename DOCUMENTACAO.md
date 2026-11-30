@@ -730,13 +730,19 @@ Na página `/ai`, escolha provedor + modelo no dropdown do topo.
 4. A IA recebe o resultado e formula a resposta
 5. Pode chamar várias tools em sequência se a pergunta exigir
 
-**Tudo isso é transparente — você só vê a resposta final.**
+**Tudo isso é transparente — você só vê a resposta final.** Os chips abaixo da resposta mostram o nome de cada consulta feita (ex.: "OEE e produção").
+
+### IA com o MES ativo
+
+Com o MES ativo, a IA consulta o banco local do MES (máquinas agora, OEE, paradas, OPs com previsão, lotes, alertas) e as consultas dos **módulos liberados na licença**, só o que **o usuário que pergunta** pode ver na tela. As instruções da IA e os exemplos da página mudam conforme os módulos. Ela não grava nada. Detalhes em `docs/MES.md`, seção 6j.
+
+Os provedores leem as chaves das **variáveis de ambiente** (no mini PC o Docker as entrega a partir do `.env`).
 
 ### Histórico de conversas
 
 Salvo em SQLite. Sidebar à esquerda lista conversas anteriores (clique pra reabrir). Botão "+ Nova conversa" pra começar do zero.
 
-Cada conversa fica até você apagá-la manualmente (botão ×).
+Cada usuário vê só as próprias conversas. As conversas de antes da versão 1.10.0 (sem dono) ficam visíveis só para o gestor. Cada conversa fica até ser apagada (botão ×).
 
 ---
 
@@ -1197,10 +1203,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.9.0 — Novembro/2026
+**Versão da documentação:** 1.10.0 — Novembro/2026
 
 ### Changelog
 
+- **1.10.0** — **IA ligada ao MES**: consultas ao banco local do MES (mesmos números da tela Fábrica) e dos módulos liberados na licença, filtradas pela permissão de quem pergunta; instruções e exemplos montados pelos módulos; com o MES ativo, OEE e paradas pela plataforma IoT saem da IA; recusa também financeiro, fiscal e RH; conversas da IA separadas por usuário
 - **1.9.0** — Endereço na fábrica passa a ser **`http://nexus-industrial.local`**: script `deploy/linux/renomear_endereco.sh` troca o nome do mini PC e mantém o nome antigo (`relatorios.local`) como apelido, para favoritos, TVs e QR codes de etiquetas já impressas. NetBird de clientes novos com `--hostname nexus-<cliente>`. Nitron: peer NetBird renomeado para `nexus-nitron` (`http://nexus-nitron.netbird.cloud`) e o nome antigo `relatorios.local` deixa de ser usado
 - **1.8.0** — Módulo **MES** (ordens de produção, OEE, paradas com legenda de cartões, rastreabilidade por lote, integração com ERP). Documentado em [docs/MES.md](docs/MES.md)
 - **1.7.0** — Migração Tailscale → **NetBird** (seção 7 reescrita): instalação com Setup Key, workaround do CDN lento via GitHub release, regra de firewall `wt0`, *lazy connections*, roteamento de sub-rede, revogação de chave. URLs atualizadas para porta 80 (`http://relatorios.local`) e IP fixo `192.168.0.251`
