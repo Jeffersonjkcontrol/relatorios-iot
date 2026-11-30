@@ -159,13 +159,27 @@ a { color: var(--primary); }
   letter-spacing: -0.02em;
 }
 
+.topbar-brand, .topbar-actions { flex-shrink: 0; }
+
+/* O menu rola dentro de si quando não cabe — nunca empurra a página para o lado.
+   O padding/margin de 3px só abre espaço para o anel de foco não ser cortado. */
 .topbar-nav {
   display: flex;
   gap: var(--space-1);
   flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 3px;
+  margin: 0 -3px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.35) transparent;
+  overscroll-behavior-x: contain;
 }
 
 .nav-link {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: var(--space-2) var(--space-3);
   font-size: var(--fs-base);
   font-weight: 500;
@@ -174,6 +188,27 @@ a { color: var(--primary); }
   border-radius: var(--radius-sm);
   transition: color .12s, background-color .12s;
 }
+/* Tela de computador com muitos itens no menu (gestor com vários módulos): em vez de
+   esconder itens ou empurrar Sair/tema para fora, o topo vira duas linhas — marca e
+   ações em cima, o menu inteiro embaixo (quebra linha se precisar). A classe
+   .duas-linhas é posta pelo app.js só quando o menu não cabe numa linha. */
+@media (min-width: 769px) {
+  .topbar.duas-linhas {
+    flex-wrap: wrap;
+    height: auto;
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+    row-gap: var(--space-1);
+  }
+  .topbar.duas-linhas .topbar-actions { margin-left: auto; }
+  .topbar.duas-linhas .topbar-nav {
+    order: 3;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
 .nav-link:hover { color: white; background: rgba(255,255,255,.12); }
 .nav-link.active { color: white; background: rgba(255,255,255,.18); font-weight: 600; }
 
@@ -962,7 +997,7 @@ button:focus-visible, .nav-link:focus-visible {
   display: grid;
   grid-template-columns: 240px 1fr;
   gap: var(--space-4);
-  height: calc(100vh - 60px - 80px);
+  height: calc(100vh - var(--topbar-h, 60px) - 80px);
   min-height: 500px;
 }
 .chat-sidebar {
@@ -1196,14 +1231,44 @@ button:focus-visible, .nav-link:focus-visible {
   .chat-sidebar { max-height: 200px; }
 }
 
-@media (max-width: 720px) {
+/* Topbar em telas estreitas: duas linhas — marca + ações em cima, menu embaixo
+   rolando na horizontal (deslizar com o dedo). */
+@media (max-width: 768px) {
   .topbar {
-    padding: 0 var(--space-3);
-    gap: var(--space-3);
+    flex-wrap: wrap;
+    height: auto;
+    padding: var(--space-2) var(--space-3) 0;
+    gap: var(--space-2) var(--space-3);
   }
-  .topbar-brand span:not(.logo) { display: none; }
+  .topbar-actions { margin-left: auto; min-width: 0; }
+  .topbar-nav {
+    order: 3;
+    flex: 0 0 calc(100% + 2 * var(--space-3));
+    margin: 0 calc(-1 * var(--space-3));
+    padding: 3px var(--space-3) var(--space-2);
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    /* esmaece as bordas para indicar que há mais itens ao lado */
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--space-3), #000 calc(100% - var(--space-5)), transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0, #000 var(--space-3), #000 calc(100% - var(--space-5)), transparent 100%);
+  }
+  .topbar-nav::-webkit-scrollbar { display: none; }
   .nav-link { padding: var(--space-2); font-size: var(--fs-sm); }
-  .platform-pill { font-size: var(--fs-xs); padding-left: var(--space-2); }
+  .platform-pill { font-size: var(--fs-xs); padding: 0 var(--space-2); max-width: 140px; }
+  #active-platform { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .user-pill { padding: 0 var(--space-2); max-width: 140px; }
+  .user-pill strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+@media (max-width: 480px) {
+  /* só a bolinha de status; o nome da plataforma fica no title (toque longo / leitor de tela) */
+  #active-platform { display: none; }
+  .platform-pill { width: 32px; justify-content: center; padding: 0; }
+  .user-pill { max-width: 110px; }
+}
+
+@media (max-width: 720px) {
+  .topbar-brand span:not(.logo) { display: none; }
   main { padding: 0 var(--space-4); margin-top: var(--space-5); }
   .card { padding: var(--space-4); }
 }

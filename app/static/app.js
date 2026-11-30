@@ -26,17 +26,51 @@
     const id = currentPlatform();
     // Mostra fallback imediato (do cache local) enquanto busca o display
     const cached = localStorage.getItem(`platform_display_${id}`);
-    el.textContent = cached || PLATFORM_LABELS[id] || id;
+    // No celular o texto da pílula fica oculto (só a bolinha): o nome vai também no title/aria-label.
+    const pill = document.getElementById('active-platform-pill');
+    const mostrar = (nome) => {
+      el.textContent = nome;
+      if (pill) { pill.title = `Plataforma ativa: ${nome}`; pill.setAttribute('aria-label', pill.title); }
+    };
+    mostrar(cached || PLATFORM_LABELS[id] || id);
     try {
       const r = await fetch(`/api/platform-display?platform=${encodeURIComponent(id)}`);
       if (r.ok) {
         const d = await r.json();
         if (d.display) {
-          el.textContent = d.display;
+          mostrar(d.display);
           localStorage.setItem(`platform_display_${id}`, d.display);
         }
       }
     } catch {}
+  }
+
+  /* ---------- Menu do topo ---------- */
+  // Em tela estreita o menu rola na horizontal; traz a aba atual para a área visível.
+  function revealActiveNav() {
+    const nav = document.querySelector('.topbar-nav');
+    const ativo = nav && nav.querySelector('.nav-link.active');
+    if (!ativo || nav.scrollWidth <= nav.clientWidth) return;
+    nav.scrollLeft = ativo.offsetLeft - nav.offsetLeft - (nav.clientWidth - ativo.offsetWidth) / 2;
+  }
+
+  // No computador, se o menu não cabe numa linha, o topo vira duas linhas (CSS .duas-linhas):
+  // Sair e Alternar tema nunca saem da tela. --topbar-h guarda a altura para quem calcula com ela.
+  function ajustarTopbar() {
+    const bar = document.querySelector('.topbar');
+    const nav = bar && bar.querySelector('.topbar-nav');
+    if (!nav) return;
+    bar.classList.remove('duas-linhas');
+    if (!window.matchMedia('(max-width: 768px)').matches && nav.scrollWidth > nav.clientWidth + 1) {
+      bar.classList.add('duas-linhas');
+    }
+    document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
+  }
+  let topbarPendente = false;
+  function agendarAjusteTopbar() {
+    if (topbarPendente) return;
+    topbarPendente = true;
+    requestAnimationFrame(() => { topbarPendente = false; ajustarTopbar(); revealActiveNav(); });
   }
 
   /* ---------- Theme ---------- */
@@ -110,6 +144,10 @@
   document.addEventListener('DOMContentLoaded', () => {
     updateActiveBadge();
     updateThemeIcon();
+    ajustarTopbar();
+    revealActiveNav();
+    window.addEventListener('resize', agendarAjusteTopbar);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(agendarAjusteTopbar);  // a fonte Inter muda a largura
     const btn = document.getElementById('theme-toggle');
     if (btn) btn.addEventListener('click', toggleTheme);
   });
