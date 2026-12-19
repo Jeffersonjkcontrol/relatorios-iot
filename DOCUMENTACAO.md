@@ -1218,10 +1218,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.10.1 — Novembro/2026
+**Versão da documentação:** 1.11.0 — Dezembro/2026
 
 ### Changelog
 
+- **1.11.0** — **Produto em kg** (primeira fase do módulo Extrusão): campo **Unidade** no cadastro do produto (Peças ou Quilos); em kg, OP, refugo, lote, pedido, estoque, custo (R$/kg), romaneio (kg por volume e peso), etiquetas, API e CSV aceitam até 3 casas. Peças e kg nunca se somam: os totais saem por unidade ("12.340 pç · 3.420,5 kg"). A unidade trava depois que o produto tem OP, pedido, estoque ou ficha técnica. Fábrica só de injetoras vê tudo como antes. A coleta automática ainda conta peças — o kg medido pela extrusora vem na próxima fase. Detalhes em `docs/MES.md` (Unidade: peças ou kg)
 - **1.10.1** — Papéis **Líder de produção** e **Técnico**, configuráveis como o Supervisor e o Operador (padrões próprios, editáveis em Usuários → Permissões por papel); o banco de usuários antigo é atualizado sozinho. Topo da tela: Sair e Alternar tema sempre visíveis (menu em duas linhas quando não cabe)
 - **1.10.0** — **IA ligada ao MES**: consultas ao banco local do MES (mesmos números da tela Fábrica) e dos módulos liberados na licença, filtradas pela permissão de quem pergunta; instruções e exemplos montados pelos módulos; com o MES ativo, OEE e paradas pela plataforma IoT saem da IA; recusa também financeiro, fiscal e RH; conversas da IA separadas por usuário
 - **1.9.0** — Endereço na fábrica passa a ser **`http://nexus-industrial.local`**: script `deploy/linux/renomear_endereco.sh` troca o nome do mini PC e mantém o nome antigo (`relatorios.local`) como apelido, para favoritos, TVs e QR codes de etiquetas já impressas. NetBird de clientes novos com `--hostname nexus-<cliente>`. Nitron: peer NetBird renomeado para `nexus-nitron` (`http://nexus-nitron.netbird.cloud`) e o nome antigo `relatorios.local` deixa de ser usado

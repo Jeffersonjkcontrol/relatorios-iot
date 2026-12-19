@@ -19,7 +19,7 @@ import io
 import math
 import sqlite3
 
-from app.mes import eventos, parceiros, pedidos, tempo
+from app.mes import eventos, parceiros, pedidos, tempo, unidades
 from app.mes.cadastros import _decimal, _inteiro, _linhas, _opcional
 from app.mes.db import agora_ms, get_conn
 
@@ -200,7 +200,10 @@ def salvar(dados: dict, usuario: str = "") -> int:
             livre = ped_item["a_entregar"] - _reservado(c, pi, romaneio_id)
             if qtd > livre + _EPS:
                 raise ValueError(f"{rotulo}: só falta entregar {max(0, livre):g} (fora o que já está em outro romaneio).")
-            ppv = _inteiro(it.get("pecas_por_volume"), f"{rotulo}: peças por volume", 1, obrigatorio=False)
+            un = unidades.tipo(ped_item.get("unidade"))
+            ppv = unidades.quantidade(it.get("pecas_por_volume"), un,
+                                      f"{rotulo}: {'kg' if un == unidades.KG else 'peças'} por volume",
+                                      obrigatorio=False)
             if ppv and ppv != ped_item.get("pecas_por_volume"):
                 c.execute("UPDATE produtos SET pecas_por_volume = ? WHERE id = ?", (ppv, ped_item["produto_id"]))
             ppv = ppv or c.execute("SELECT pecas_por_volume FROM produtos WHERE id = ?",
@@ -209,7 +212,9 @@ def salvar(dados: dict, usuario: str = "") -> int:
             if volumes is None and ppv:
                 volumes = math.ceil(qtd / ppv - _EPS)
             peso = _decimal(it.get("peso_kg"), f"{rotulo}: peso", 0)
-            if peso is None:
+            if peso is None and un == unidades.KG:
+                peso = round(qtd, 3)                       # produto em kg: o peso é a própria quantidade
+            elif peso is None:
                 pg = c.execute("SELECT peso_g FROM produtos WHERE id = ?", (ped_item["produto_id"],)).fetchone()[0]
                 peso = round(qtd * pg / 1000, 3) if pg else None
             obs = _opcional(it.get("observacao"), 200)
@@ -413,6 +418,11 @@ def _montar(c: sqlite3.Connection, roms: list[dict]) -> list[dict]:
         r["situacao"] = "conferido" if r["status"] == "aberto" and todos else r["status"]
         r["situacao_rotulo"] = SITUACOES[r["situacao"]]
         r["quantidade"] = round(sum(i["quantidade"] for i in r["itens"]), 4)
+        por_un: dict[str, float] = {}                 # peças e kg não se somam
+        for i in r["itens"]:
+            u = unidades.tipo(i["unidade"])
+            por_un[u] = por_un.get(u, 0) + i["quantidade"]
+        r["totais"] = unidades.totais(por_un)
         r["volumes"] = sum(i["volumes"] or 0 for i in r["itens"])
         pesos = [i["peso_kg"] for i in r["itens"]]
         r["peso_kg"] = round(sum(p or 0 for p in pesos), 3) if any(p is not None for p in pesos) else None
@@ -576,6 +586,13 @@ def _fmt(n, casas: int = 0) -> str:
     return s.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def _qtd(n, unidade) -> str:
+    """Quantidade na unidade do produto: peça inteira (como sempre), kg com até 3 casas."""
+    if n is None:
+        return "—"
+    return unidades.fmt(n, unidade, com_sigla=False)
+
+
 def _empresa() -> str:
     try:
         from app.modulos import licenca
@@ -619,15 +636,18 @@ def romaneio_pdf(romaneio_id: int) -> bytes | None:
     linhas = [[Paragraph(h, pb) for h in ("Pedido", "Produto", "Quantidade", "Vol.", "Peso (kg)", "Lotes de produção",
                                           "Conf.")]]
     for it in r["itens"]:
-        lts = ", ".join(f"{x['lote_codigo']} ({_fmt(x['quantidade'])})" for x in it["lotes"])
+        un = it["unidade"]
+        lts = ", ".join(f"{x['lote_codigo']} ({_qtd(x['quantidade'], un)})" for x in it["lotes"])
         if it["sem_lote"] > _EPS:
-            lts += (", " if lts else "") + f"sem lote ({_fmt(it['sem_lote'])})"
+            lts += (", " if lts else "") + f"sem lote ({_qtd(it['sem_lote'], un)})"
         linhas.append([Paragraph(it["pedido_numero"] + (f"<br/>{it['pedido_ref']}" if it["pedido_ref"] else ""), p),
                        Paragraph(f"<b>{it['produto_codigo']}</b><br/>{it['produto_descricao']}", p),
-                       Paragraph(f"{_fmt(it['quantidade'])} {it['unidade']}", p), Paragraph(_fmt(it["volumes"]), p),
+                       Paragraph(f"{_qtd(it['quantidade'], un)} {it['unidade']}", p), Paragraph(_fmt(it["volumes"]), p),
                        Paragraph(_fmt(it["peso_kg"], 2), p), Paragraph(lts or "—", p),
                        Paragraph("sim" if it["conferido"] else "", p)])
-    linhas.append([Paragraph("Total", pb), "", Paragraph(_fmt(r["quantidade"]), pb), Paragraph(_fmt(r["volumes"]), pb),
+    total = (unidades.texto_totais(r["totais"]) if len(r["totais"]) > 1
+             else _qtd(r["quantidade"], r["totais"][0]["unidade"] if r["totais"] else unidades.PC))
+    linhas.append([Paragraph("Total", pb), "", Paragraph(total, pb), Paragraph(_fmt(r["volumes"]), pb),
                    Paragraph(_fmt(r["peso_kg"], 2), pb), "", ""])
     tab = Table(linhas, colWidths=[24 * mm, 45 * mm, 22 * mm, 11 * mm, 17 * mm, 49 * mm, 14 * mm], repeatRows=1)
     tab.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -663,11 +683,12 @@ def etiquetas_pdf(romaneio_id: int, url_lote: str = "") -> bytes | None:
     etiquetas = []
     for it in r["itens"]:
         n = max(1, it["volumes"] or 1)
-        por = it["pecas_por_volume"] or math.ceil(it["quantidade"] / n)
+        kg = unidades.tipo(it["unidade"]) == unidades.KG
+        por = it["pecas_por_volume"] or (round(it["quantidade"] / n, 3) if kg else math.ceil(it["quantidade"] / n))
         resto = it["quantidade"]
         for k in range(n):
             q = min(por, resto) if k < n - 1 else resto
-            resto -= q
+            resto = round(resto - q, 3) if kg else resto - q
             etiquetas.append((it, max(0, q)))
     total = len(etiquetas)
     buf = io.BytesIO()
@@ -696,7 +717,7 @@ def etiquetas_pdf(romaneio_id: int, url_lote: str = "") -> bytes | None:
         campo(alt - 22 * mm, "Produto", f"{it['produto_codigo']} {it['produto_descricao']}", 9, largura=40)
         campo(alt - 33 * mm, "Pedido", it["pedido_numero"] + (f"  ·  {it['pedido_ref']}" if it["pedido_ref"] else ""),
               9, largura=36)
-        campo(alt - 45 * mm, "Quantidade", f"{_fmt(q)} {it['unidade']}", 14)
+        campo(alt - 45 * mm, "Quantidade", f"{_qtd(q, it['unidade'])} {it['unidade']}", 14)
         campo(alt - 45 * mm, "Volume", f"{n}/{total}", 14, x=60 * mm)
         campo(alt - 56 * mm, "Lote" + ("s" if len(lotes) > 1 else ""), ", ".join(lotes) or "—", 8, largura=56)
         pdf.setFont("Helvetica", 7)

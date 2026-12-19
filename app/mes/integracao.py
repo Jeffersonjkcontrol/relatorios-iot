@@ -20,7 +20,7 @@ import secrets
 
 import httpx
 
-from app.mes import cadastros, eventos, ordens, tempo
+from app.mes import cadastros, eventos, ordens, tempo, unidades
 from app.mes.db import agora_ms, get_conn
 
 log = logging.getLogger("mes.integracao")
@@ -29,8 +29,8 @@ PREFIXO_CHAVE = "mes_"
 ESPERAS_S = (60, 300, 1800, 7200, 21600)       # novas tentativas de webhook: 1 min ... 6 h
 COLUNAS_CSV = ("numero", "produto_codigo", "produto_descricao", "quantidade", "maquina", "molde_codigo",
                "ciclo_padrao_s", "cavidades", "data_inicio_prev", "data_fim_prev", "cliente", "pedido",
-               "observacao", "liberar")
-APELIDOS = {"op": "numero", "ordem": "numero", "produto": "produto_codigo", "codigo": "produto_codigo",
+               "observacao", "liberar", "produto_unidade")
+APELIDOS = {"unidade": "produto_unidade", "un": "produto_unidade", "op": "numero", "ordem": "numero", "produto": "produto_codigo", "codigo": "produto_codigo",
             "descricao": "produto_descricao", "qtd": "quantidade", "qtde": "quantidade",
             "injetora": "maquina", "molde": "molde_codigo", "ciclo": "ciclo_padrao_s",
             "data_inicio": "data_inicio_prev", "inicio": "data_inicio_prev",
@@ -107,6 +107,8 @@ def importar_ordens_csv(texto: str, autor: str = "") -> dict:
 
     Colunas obrigatórias: numero, produto_codigo, quantidade. As demais são
     opcionais. Cada linha cria a OP ou atualiza a que já tem esse número.
+    A quantidade está na unidade do produto (peça inteira ou kg com 3 casas);
+    produto_unidade (PC/KG) só vale para o produto que a importação criar.
     """
     texto = (texto or "").lstrip("﻿").strip()
     if not texto:
@@ -138,7 +140,7 @@ def importar_ordens_csv(texto: str, autor: str = "") -> dict:
 
 def modelo_csv() -> str:
     return (";".join(COLUNAS_CSV) + "\n"
-            "112729;TP-01;Tampa 20L azul;5000;inj13;;17,2;1;10/11/2026;14/11/2026;ACME;4500012;;sim\n")
+            "112729;TP-01;Tampa 20L azul;5000;inj13;;17,2;1;10/11/2026;14/11/2026;ACME;4500012;;sim;PC\n")
 
 
 # ------------------------------------------------- apontamentos para o ERP
@@ -148,7 +150,7 @@ def apontamentos(desde_ms: int, ate_ms: int, ordem: str = "") -> list[dict]:
     sql = """
         SELECT l.codigo AS lote, o.numero AS ordem, o.ref_externa, p.codigo AS produto_codigo,
                q.codigo AS maquina, l.dia, l.turno_sigla AS turno, l.inicio_ms, l.fim_ms,
-               l.pecas, l.refugo
+               l.pecas, l.refugo, p.unidade
         FROM lotes l JOIN maquinas q ON q.id = l.maquina_id
         LEFT JOIN ordens o ON o.id = l.ordem_id LEFT JOIN produtos p ON p.id = o.produto_id
         WHERE l.pecas > 0 AND l.fim_ms >= ? AND l.inicio_ms < ?"""
@@ -159,7 +161,8 @@ def apontamentos(desde_ms: int, ate_ms: int, ordem: str = "") -> list[dict]:
     with get_conn() as c:
         linhas = [dict(r) for r in c.execute(sql + " ORDER BY l.inicio_ms", args)]
     for ln in linhas:
-        ln["boas"] = max(0, ln["pecas"] - ln["refugo"])
+        ln["unidade"] = unidades.tipo(ln["unidade"])          # pecas/refugo/boas estão nesta unidade
+        ln["boas"] = unidades.arredondar(max(0, ln["pecas"] - ln["refugo"]), ln["unidade"])
         ln["inicio"] = tempo.ms_para_dt(ln.pop("inicio_ms")).isoformat(timespec="seconds")
         ln["fim"] = tempo.ms_para_dt(ln.pop("fim_ms")).isoformat(timespec="seconds")
     return linhas

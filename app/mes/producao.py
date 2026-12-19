@@ -6,21 +6,30 @@ plataforma IoT, então dez telas abertas custam o mesmo que uma.
 OEE = Disponibilidade × Performance × Qualidade, por máquina e período:
 - tempo planejado = janela − paradas de classe 'planejada' (refeição, sem programação)
 - Disponibilidade  = (planejado − paradas não planejadas e de setup) / planejado
-- Performance      = tempo ideal das peças feitas / tempo produzindo
-                     (tempo ideal = peças ÷ cavidades × ciclo padrão)
-- Qualidade        = (peças − refugo) / peças
+- Performance      = tempo ideal do que foi feito / tempo produzindo
+                     (tempo ideal no ritmo nominal — `ritmo.py`: peças ÷ cavidades
+                     × ciclo padrão; kg pela vazão nominal, que chega na Fase 2)
+- Qualidade        = (quantidade − refugo) / quantidade
 O ciclo padrão vem da OP ou do molde; sem cadastro, usa-se como referência o
 ciclo que a própria máquina sustentou no período (percentil 20) e o resultado
 sai marcado como estimado.
+
+Peças e kg nunca se somam: cada total sai por unidade (`pecas`, `kg` e a lista
+`totais` para mostrar "12.340 pç · 3.420,5 kg"). A unidade é a do produto da OP;
+produção sem OP conta peça.
 """
 from __future__ import annotations
 
 from app.cadastros import motivos_info, resolve_map
-from app.mes import cadastros, config, tempo
+from app.mes import cadastros, config, tempo, unidades
+from app.mes import ritmo as nominal
 from app.mes.db import agora_ms, get_conn
+from app.mes.unidades import KG, PC
 
 HORA_MS = 3600 * 1000
 SEM_MOTIVO = "Sem motivo apontado"
+_TIPO = unidades.sql_tipo("pr")          # PC/KG da linha, pelo produto da OP
+_COM_PRODUTO = "LEFT JOIN ordens o ON o.id = k.ordem_id LEFT JOIN produtos pr ON pr.id = o.produto_id"
 
 
 # -------------------------------------------------------------------- período
@@ -88,11 +97,14 @@ def estado_maquinas() -> list[dict]:
             "(SELECT maquina_id, MAX(ts_ms) AS t FROM ciclos GROUP BY maquina_id) u "
             "ON u.maquina_id = x.maquina_id AND u.t = x.ts_ms")}
         paradas = {r["maquina_id"]: r for r in c.execute("SELECT * FROM paradas WHERE fim_ms IS NULL")}
-        pecas = {r[0]: r[1] for r in c.execute(
-            "SELECT maquina_id, SUM(pecas) FROM contagens WHERE ref_ms >= ? GROUP BY maquina_id", (ini_dia,))}
+        dia: dict[int, dict[str, float]] = {}
+        for r in c.execute(f"SELECT k.maquina_id, {_TIPO} AS un, SUM(k.pecas) FROM contagens k {_COM_PRODUTO} "
+                           f"WHERE k.ref_ms >= ? GROUP BY k.maquina_id, un", (ini_dia,)):
+            dia.setdefault(r[0], {})[r[1]] = r[2]
         ops = {r["maquina_id"]: r for r in c.execute("""
             SELECT e.maquina_id, e.inicio_ms, o.id, o.numero, o.quantidade, o.qtd_produzida, o.qtd_refugo,
-                   o.ciclo_padrao_s, p.codigo AS produto_codigo, p.descricao AS produto_descricao
+                   o.ciclo_padrao_s, p.codigo AS produto_codigo, p.descricao AS produto_descricao,
+                   p.unidade AS produto_unidade
             FROM ordem_execucoes e JOIN ordens o ON o.id = e.ordem_id
             LEFT JOIN produtos p ON p.id = o.produto_id WHERE e.fim_ms IS NULL""")}
         operadores = {r["maquina_id"]: r["codigo"] for r in c.execute(
@@ -115,7 +127,9 @@ def estado_maquinas() -> list[dict]:
             "id": mid, "codigo": m["codigo"], "nome": m["nome"], "status": status,
             "ultimo_ciclo_ms": ult["ts_ms"] if ult else None,
             "ciclo_s": round(ult["duracao_ms"] / 1000, 2) if ult else None,
-            "pecas_dia": pecas.get(mid, 0) or 0,
+            "pecas_dia": dia.get(mid, {}).get(PC, 0) or 0,
+            "kg_dia": unidades.arredondar(dia.get(mid, {}).get(KG, 0) or 0, KG),
+            "producao_dia": unidades.totais(dia.get(mid, {})),
             "operador": None, "parada": None, "op": None,
         }
         cod = operadores.get(mid)
@@ -126,11 +140,12 @@ def estado_maquinas() -> list[dict]:
                               "duracao_s": round((agora - par["inicio_ms"]) / 1000),
                               **descrever_motivo(par["motivo_codigo"], legenda)}
         if op:
-            boas = max(0, op["qtd_produzida"] - op["qtd_refugo"])
+            un = unidades.tipo(op["produto_unidade"])
+            boas = unidades.arredondar(max(0, op["qtd_produzida"] - op["qtd_refugo"]), un)
             item["op"] = {
                 "id": op["id"], "numero": op["numero"], "inicio_ms": op["inicio_ms"],
                 "produto": op["produto_descricao"] or op["produto_codigo"],
-                "quantidade": op["quantidade"], "boas": boas,
+                "quantidade": op["quantidade"], "boas": boas, "unidade": un, "sigla": unidades.sigla(un),
                 "pct": round(min(100, boas / op["quantidade"] * 100), 1) if op["quantidade"] else None,
                 "ciclo_padrao_s": op["ciclo_padrao_s"],
             }
@@ -140,25 +155,29 @@ def estado_maquinas() -> list[dict]:
 
 # ------------------------------------------------------------------ produção
 def producao_por_hora(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> list[dict]:
-    """Peças por hora cheia (no fuso da fábrica), incluindo as horas sem produção."""
+    """Produção por hora cheia (no fuso da fábrica), incluindo as horas sem produção:
+    `pecas` e `kg` separados."""
     filtro, args = "", [ini_ms, fim_ms]
     if maquina_id:
-        filtro = " AND maquina_id = ?"
+        filtro = " AND k.maquina_id = ?"
         args.append(maquina_id)
     with get_conn() as c:
         linhas = c.execute(
-            f"SELECT ref_ms, pecas FROM contagens WHERE ref_ms >= ? AND ref_ms < ? AND pecas > 0{filtro}",
-            args).fetchall()
+            f"SELECT k.ref_ms, k.pecas, {_TIPO} AS un FROM contagens k {_COM_PRODUTO} "
+            f"WHERE k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0{filtro}", args).fetchall()
     baldes: dict[int, int] = {}
+    baldes_kg: dict[int, float] = {}
     for r in linhas:
         dt = tempo.ms_para_dt(r["ref_ms"]).replace(minute=0, second=0, microsecond=0)
         chave = tempo.dt_para_ms(dt)
-        baldes[chave] = baldes.get(chave, 0) + r["pecas"]
+        destino = baldes_kg if r["un"] == KG else baldes
+        destino[chave] = destino.get(chave, 0) + r["pecas"]
     out = []
     hora = tempo.dt_para_ms(tempo.ms_para_dt(ini_ms).replace(minute=0, second=0, microsecond=0))
     limite = min(fim_ms, agora_ms())
     while hora < limite:
-        out.append({"hora_ms": hora, "rotulo": tempo.fmt(hora, "%H:%M"), "pecas": baldes.get(hora, 0)})
+        out.append({"hora_ms": hora, "rotulo": tempo.fmt(hora, "%H:%M"), "pecas": baldes.get(hora, 0),
+                    "kg": unidades.arredondar(baldes_kg.get(hora, 0), KG)})
         hora += HORA_MS
     return out
 
@@ -166,12 +185,16 @@ def producao_por_hora(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -
 def producao_por_maquina(ini_ms: int, fim_ms: int) -> list[dict]:
     with get_conn() as c:
         return [dict(r) for r in c.execute("""
-            SELECT q.id, q.codigo, q.nome, COALESCE(SUM(k.pecas), 0) AS pecas,
+            SELECT q.id, q.codigo, q.nome,
+                   COALESCE(SUM(CASE WHEN {_TIPO} = 'PC' THEN k.pecas END), 0) AS pecas,
+                   ROUND(COALESCE(SUM(CASE WHEN {_TIPO} = 'KG' THEN k.pecas END), 0), 3) AS kg,
                    (SELECT COUNT(*) FROM ciclos x WHERE x.maquina_id = q.id AND x.ts_ms >= ? AND x.ts_ms < ?) AS leituras,
                    (SELECT ROUND(AVG(x.duracao_ms) / 1000.0, 2) FROM ciclos x
                      WHERE x.maquina_id = q.id AND x.ts_ms >= ? AND x.ts_ms < ?) AS ciclo_medio_s
             FROM maquinas q LEFT JOIN contagens k ON k.maquina_id = q.id AND k.ref_ms >= ? AND k.ref_ms < ?
-            WHERE q.ativo = 1 GROUP BY q.id ORDER BY pecas DESC, q.nome""",
+            {_COM_PRODUTO}
+            WHERE q.ativo = 1 GROUP BY q.id ORDER BY pecas DESC, kg DESC, q.nome""".format(
+            _TIPO=_TIPO, _COM_PRODUTO=_COM_PRODUTO),
             (ini_ms, fim_ms, ini_ms, fim_ms, ini_ms, fim_ms))]
 
 
@@ -257,8 +280,8 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
     args_m = [maquina_id] if maquina_id else []
     with get_conn() as c:
         maquinas = c.execute(f"SELECT q.* FROM maquinas q WHERE q.ativo = 1{filtro} ORDER BY q.nome", args_m).fetchall()
-        prod = c.execute("""
-            SELECT k.maquina_id, k.ordem_id, SUM(k.pecas) AS pecas,
+        prod = c.execute(f"""
+            SELECT k.maquina_id, k.ordem_id, SUM(k.pecas) AS pecas, {_TIPO} AS unidade,
                    COALESCE(o.cavidades, m.cavidades, pr.cavidades, q.cavidades_padrao, 1) AS cav,
                    COALESCE(o.ciclo_padrao_s, m.ciclo_padrao_s, pr.ciclo_padrao_s) AS ciclo_s
             FROM contagens k JOIN maquinas q ON q.id = k.maquina_id
@@ -267,9 +290,12 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
             LEFT JOIN moldes m ON m.id = COALESCE(o.molde_id, k.molde_id)
             WHERE k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0 GROUP BY k.maquina_id, k.ordem_id""",
             (ini_ms, ate)).fetchall()
-        refugo = {r[0]: r[1] for r in c.execute(
-            "SELECT maquina_id, SUM(quantidade) FROM refugos WHERE ts_ms >= ? AND ts_ms < ? GROUP BY maquina_id",
-            (ini_ms, ate))}
+        refugo: dict[str, dict[int, float]] = {PC: {}, KG: {}}
+        for r in c.execute(
+                f"SELECT r.maquina_id, {_TIPO} AS un, SUM(r.quantidade) FROM refugos r "
+                f"LEFT JOIN ordens o ON o.id = r.ordem_id LEFT JOIN produtos pr ON pr.id = o.produto_id "
+                f"WHERE r.ts_ms >= ? AND r.ts_ms < ? GROUP BY r.maquina_id, un", (ini_ms, ate)):
+            refugo[r[1]][r[0]] = r[2]
         ciclos = {}
         for r in c.execute("SELECT maquina_id, duracao_ms FROM ciclos WHERE ts_ms >= ? AND ts_ms < ?", (ini_ms, ate)):
             ciclos.setdefault(r["maquina_id"], []).append(r["duracao_ms"])
@@ -283,50 +309,86 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
             d = parado.setdefault(p["maquina_id"], {})
             d[classe] = d.get(classe, 0) + dur
 
-    out, soma = [], {"planejado": 0.0, "produzindo": 0.0, "ideal": 0.0, "pecas": 0, "refugo": 0}
+    out, soma = [], {"planejado": 0.0, "produzindo": 0.0, "ideal": 0.0, "pecas": 0, "refugo": 0,
+                     "produzindo_com_ritmo": 0.0}
+    soma_kg = {"kg": 0.0, "refugo": 0.0, "produzindo": 0.0}   # máquinas que produziram só kg
     for m in maquinas:
         mid = m["id"]
         grupos = [g for g in prod if g["maquina_id"] == mid]
-        pecas = sum(g["pecas"] for g in grupos)
+        pecas = sum(g["pecas"] for g in grupos if g["unidade"] == PC)
+        kg = unidades.arredondar(sum(g["pecas"] for g in grupos if g["unidade"] == KG), KG)
+        # a qualidade sai na unidade da máquina; com peças e kg no mesmo período, pelas peças
+        unidade = KG if kg and not pecas else PC
+        qtd = kg if unidade == KG else pecas
         par = parado.get(mid, {})
         planejado = max(0.0, janela_s - par.get("planejada", 0))
         indisponivel = min(planejado, par.get("parada", 0) + par.get("setup", 0))
         produzindo = planejado - indisponivel
         ref = _percentil(ciclos.get(mid, []), 0.2)
-        ideal, estimado = 0.0, False
+        ideal, estimado, sem_ritmo = 0.0, False, False
         for g in grupos:
+            if g["unidade"] == KG:
+                t = nominal.tempo_ideal_s(g["pecas"], None, None, KG)    # vazão nominal: Fase 2
+                if t is None:
+                    sem_ritmo = True
+                else:
+                    ideal += t
+                continue
             ciclo_s = g["ciclo_s"]
             if not ciclo_s:
                 ciclo_s, estimado = (ref / 1000 if ref else None), True
             if ciclo_s:
-                ideal += g["pecas"] / max(1, g["cav"]) * ciclo_s
-        ref_q = min(refugo.get(mid, 0) or 0, pecas)
+                ideal += nominal.tempo_ideal_s(g["pecas"], ciclo_s, g["cav"])
+        ref_q = min(refugo[unidade].get(mid, 0) or 0, qtd)
+        if unidade == KG:
+            ref_q = unidades.arredondar(ref_q, KG)
         disp = produzindo / planejado if planejado else None
         perf = min(1.0, ideal / produzindo) if produzindo and ideal else None
-        qual = (pecas - ref_q) / pecas if pecas else None
+        qual = (qtd - ref_q) / qtd if qtd else None
         valor = disp * perf * qual if None not in (disp, perf, qual) else None
         item = {
             "id": mid, "codigo": m["codigo"], "nome": m["nome"], "pecas": pecas, "refugo": ref_q,
+            "kg": kg, "unidade": unidade, "sigla": unidades.sigla(unidade), "quantidade": qtd,
+            "totais": unidades.totais({PC: pecas, KG: kg}),
             "planejado_s": round(planejado), "parado_s": round(indisponivel),
             "setup_s": round(par.get("setup", 0)), "planejada_s": round(par.get("planejada", 0)),
             "disponibilidade": disp, "performance": perf, "qualidade": qual, "oee": valor,
-            "ciclo_estimado": estimado and pecas > 0,
+            "ciclo_estimado": estimado and pecas > 0, "sem_ritmo_nominal": sem_ritmo and not ideal,
         }
         out.append(item)
-        if pecas > 0:
+        if pecas > 0 or kg > 0:
             soma["planejado"] += planejado
             soma["produzindo"] += produzindo
             soma["ideal"] += min(ideal, produzindo)
+            if not item["sem_ritmo_nominal"]:   # sem vazão nominal a performance é desconhecida, não 0%
+                soma["produzindo_com_ritmo"] += produzindo
+        if unidade == PC and pecas > 0:
             soma["pecas"] += pecas
             soma["refugo"] += ref_q
+        elif unidade == KG:
+            soma_kg["kg"] += kg
+            soma_kg["refugo"] += ref_q
+            soma_kg["produzindo"] += produzindo
     d = soma["produzindo"] / soma["planejado"] if soma["planejado"] else None
-    p = soma["ideal"] / soma["produzindo"] if soma["produzindo"] and soma["ideal"] else None
+    p = soma["ideal"] / soma["produzindo_com_ritmo"] if soma["produzindo_com_ritmo"] and soma["ideal"] else None
     q = (soma["pecas"] - soma["refugo"]) / soma["pecas"] if soma["pecas"] else None
+    if soma_kg["kg"]:
+        # peças e kg não se somam: a qualidade de cada unidade pesa pelo tempo produzindo das suas máquinas
+        q_kg = (soma_kg["kg"] - soma_kg["refugo"]) / soma_kg["kg"]
+        w_kg = soma_kg["produzindo"]
+        w_pc = soma["produzindo"] - w_kg
+        if q is None:
+            q = q_kg
+        elif w_pc + w_kg > 0:
+            q = (q * w_pc + q_kg * w_kg) / (w_pc + w_kg)
+    kg_total = unidades.arredondar(sum(i["kg"] for i in out), KG)
     return {
         "geral": {"disponibilidade": d, "performance": p, "qualidade": q,
                   "oee": d * p * q if None not in (d, p, q) else None,
                   "pecas": soma["pecas"], "refugo": soma["refugo"],
-                  "maquinas_com_producao": sum(1 for i in out if i["pecas"] > 0)},
+                  "kg": kg_total, "refugo_kg": unidades.arredondar(soma_kg["refugo"], KG),
+                  "totais": unidades.totais({PC: sum(i["pecas"] for i in out), KG: kg_total}),
+                  "maquinas_com_producao": sum(1 for i in out if i["pecas"] > 0 or i["kg"] > 0)},
         "maquinas": sorted(out, key=lambda i: (i["oee"] is None, -(i["oee"] or 0))),
     }
 

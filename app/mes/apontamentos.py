@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from app.cadastros import _normalize_codigo, list_codigos
-from app.mes import cadastros, eventos, lotes, ordens, tempo
+from app.mes import cadastros, eventos, lotes, ordens, tempo, unidades
 from app.mes.db import agora_ms, get_conn
 from app.mes.lotes import FIM_DOS_TEMPOS
 
@@ -63,7 +63,8 @@ def _resolver_ordem_maquina(c, dados: dict, ts_ms: int) -> tuple[int | None, dic
 
 # ------------------------------------------------------------------- refugo
 def apontar_refugo(dados: dict, usuario: str = "", origem: str = "manual") -> int:
-    quantidade = cadastros._inteiro(dados.get("quantidade"), "Quantidade", 1)
+    # formato já aqui; a regra (peça inteira ou kg com 3 casas) depende do produto da OP
+    cadastros._decimal(dados.get("quantidade"), "Quantidade", obrigatorio=True)
     ts_ms = _instante(dados.get("ts"), "O horário")
     observacao = cadastros._opcional(dados.get("observacao"), 300)
     with get_conn() as c:
@@ -84,6 +85,7 @@ def apontar_refugo(dados: dict, usuario: str = "", origem: str = "manual") -> in
             raise ValueError("Informe o motivo do refugo.")
 
         ordem_id, maquina = _resolver_ordem_maquina(c, dados, ts_ms)
+        quantidade = unidades.quantidade(dados.get("quantidade"), unidades.da_ordem(c, ordem_id), "Quantidade")
         lote_id = lotes.lote_para_refugo(c, maquina["id"], ordem_id, ts_ms)
         refugo_id = c.execute(
             "INSERT INTO refugos (maquina_id, ordem_id, lote_id, ts_ms, quantidade, motivo_id, observacao, "

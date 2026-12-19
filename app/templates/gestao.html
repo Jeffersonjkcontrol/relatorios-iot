@@ -277,7 +277,7 @@ const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 
 const PODE_CAD = PODE.cadastros && MODS.cadastros_mestres === 'ativo';
 const PODE_FICHA = PODE.cadastros && MODS.ficha_tecnica === 'ativo';
 const PODE_EST = PODE.estoque && MODS.estoque === 'ativo';
-const { jget, debounced } = window.app;
+const { jget, debounced, fmtQtd, fmtTotais } = window.app;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = (n, casas = 3) => n == null ? '—' : Number(n).toLocaleString('pt-BR', {maximumFractionDigits: casas});
@@ -328,10 +328,10 @@ async function pedidosAba() {
   $('tab-pedidos').innerHTML = lista.map((p, i) => `<tr${p.cancelado ? ' style="opacity:.55"' : ''}>
     <td><strong>${esc(p.numero)}</strong>${p.origem === 'erp' ? ' <span class="chip">ERP</span>' : ''}${p.ref_externa ? '<br><span class="hint">' + esc(p.ref_externa) + '</span>' : ''}</td>
     <td>${esc(p.cliente_nome)}</td>
-    <td>${p.itens.map(it => `<code>${esc(it.produto_codigo)}</code> ${num(it.quantidade, 0)}`).join('<br>')}</td>
+    <td>${p.itens.map(it => `<code>${esc(it.produto_codigo)}</code> ${fmtQtd(it.quantidade, it.unidade)}`).join('<br>')}</td>
     <td>${dataBR(p.data_pedido)}</td><td>${dataBR(p.data_entrega)}${chipsPrazo(p)}</td>
     <td>${p.previsao_ms ? quando(p.previsao_ms) : '—'}</td>
-    <td class="num">${num(p.total_entregue, 0)} / ${num(p.total, 0)}</td>
+    <td class="num">${(p.totais || []).length > 1 ? fmtTotais(p.totais_entregue) + ' / ' + fmtTotais(p.totais) : num(p.total_entregue) + ' / ' + num(p.total)}</td>
     <td>${chipSit(p.situacao)}</td>
     <td style="text-align:right;"><button class="btn-link" data-ped="${p.id}">abrir</button></td></tr>`).join('')
     || '<tr><td colspan="9" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum pedido neste filtro.</td></tr>';
@@ -339,8 +339,8 @@ async function pedidosAba() {
   if ($('filtro-pedidos').value === 'abertos' && !$('busca-pedidos').value) $('n-atrasados').textContent = lista.filter(p => p.atrasado).length || '';
   $('tab-carteira').innerHTML = cart.map(c => `<tr>
     <td><code>${esc(c.produto_codigo)}</code> ${esc(c.produto_descricao)}</td><td class="num">${c.pedidos}</td>
-    <td class="num">${num(c.a_entregar, 0)} ${esc(c.unidade)}</td><td class="num">${num(c.estoque, 0)}</td><td class="num">${num(c.em_ops, 0)}</td>
-    <td class="num">${c.falta > 0 ? `<span class="chip chip-alerta">${num(c.falta, 0)}</span>` : '<span class="chip chip-ok">coberto</span>'}</td>
+    <td class="num">${num(c.a_entregar)} ${esc(c.unidade)}</td><td class="num">${num(c.estoque)}</td><td class="num">${num(c.em_ops)}</td>
+    <td class="num">${c.falta > 0 ? `<span class="chip chip-alerta">${num(c.falta)}</span>` : '<span class="chip chip-ok">coberto</span>'}</td>
     <td>${dataBR(c.prazo)}${c.atrasado ? ' <span class="chip chip-critico">atrasado</span>' : ''}</td></tr>`).join('')
     || '<tr><td colspan="7" class="hint" style="padding:var(--space-4); text-align:center;">Nada a entregar.</td></tr>';
 }
@@ -404,33 +404,33 @@ async function verPedido(id) {
   const ativo = !p.cancelado;
   $('pv-itens').innerHTML = p.itens.map((it, i) => `<tr>
     <td><code>${esc(it.produto_codigo)}</code> ${esc(it.produto_descricao)}</td>
-    <td class="num">${num(it.quantidade, 0)} ${esc(it.unidade)}</td><td class="num">${num(it.em_ops, 0)}</td>
-    <td class="num">${num(it.produzido, 0)}</td><td class="num">${num(it.entregue, 0)}</td>
+    <td class="num">${num(it.quantidade)} ${esc(it.unidade)}</td><td class="num">${num(it.em_ops)}</td>
+    <td class="num">${num(it.produzido)}</td><td class="num">${num(it.entregue)}</td>
     <td>${dataBR(it.prazo)}${chipsPrazo(it)}</td><td>${it.previsao_ms ? quando(it.previsao_ms) : '—'}</td><td>${chipSit(it.situacao)}</td>
-    <td style="text-align:right; white-space:nowrap;">${ativo && PODE_OP && it.sugestao_op > 0 ? `<button class="btn-link" data-gop="${i}" title="Abre OP com o que falta (${num(it.sugestao_op, 0)})">gerar OP</button> ` : ''}${ativo && PODE_PED && it.a_entregar > 0 ? `<button class="btn-link" data-ent="${i}">entregar</button>` : ''}</td></tr>`).join('');
+    <td style="text-align:right; white-space:nowrap;">${ativo && PODE_OP && it.sugestao_op > 0 ? `<button class="btn-link" data-gop="${i}" title="Abre OP com o que falta (${num(it.sugestao_op)})">gerar OP</button> ` : ''}${ativo && PODE_PED && it.a_entregar > 0 ? `<button class="btn-link" data-ent="${i}">entregar</button>` : ''}</td></tr>`).join('');
   const ops = p.itens.flatMap(it => it.ops.map(o => ({...o, produto: it.produto_codigo})));
   const ents = p.itens.flatMap(it => (it.entregas || []).map(e => ({...e, produto: it.produto_codigo, unidade: it.unidade})));
   $('pv-detalhe').innerHTML =
     `<h3 style="margin:var(--space-3) 0 var(--space-2); font-size:var(--fs-md);">Ordens de produção</h3>` +
     (ops.length ? '<table class="moldes-table"><thead><tr><th>OP</th><th>Produto</th><th>Máquina</th><th>Status</th><th class="num">Boas / planejado</th><th>Previsão</th></tr></thead><tbody>' +
       ops.map(o => `<tr><td><strong>${esc(o.numero)}</strong></td><td><code>${esc(o.produto)}</code></td><td>${esc(o.maquina_nome || '—')}</td><td>${esc(o.status_rotulo)}</td>
-        <td class="num">${num(Math.max(0, o.qtd_produzida - o.qtd_refugo), 0)} / ${num(o.quantidade, 0)}</td><td>${o.previsao_ms ? quando(o.previsao_ms) : '—'}</td></tr>`).join('') + '</tbody></table>'
+        <td class="num">${num(Math.max(0, o.qtd_produzida - o.qtd_refugo))} / ${num(o.quantidade)}</td><td>${o.previsao_ms ? quando(o.previsao_ms) : '—'}</td></tr>`).join('') + '</tbody></table>'
       : '<p class="hint">Nenhuma OP aberta para este pedido ainda.</p>') +
     `<h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Entregas</h3>` +
     (ents.length ? '<table class="moldes-table"><thead><tr><th>Quando</th><th>Produto</th><th class="num">Quantidade</th><th>Documento</th><th>Quem</th><th></th></tr></thead><tbody>' +
-      ents.map(e => `<tr><td>${quando(e.ts_ms)}</td><td><code>${esc(e.produto)}</code></td><td class="num">${num(e.quantidade, 0)} ${esc(e.unidade)}</td><td>${esc(e.documento)}</td><td>${esc(e.usuario)}</td>
+      ents.map(e => `<tr><td>${quando(e.ts_ms)}</td><td><code>${esc(e.produto)}</code></td><td class="num">${num(e.quantidade)} ${esc(e.unidade)}</td><td>${esc(e.documento)}</td><td>${esc(e.usuario)}</td>
         <td style="text-align:right;">${e.romaneio_id ? '<span class="hint">pelo romaneio</span>' : PODE_PED ? `<button class="btn-link" data-estent="${e.id}">estornar</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
       : '<p class="hint">Nada entregue ainda.</p>');
   document.querySelectorAll('[data-gop]').forEach(b => b.onclick = async () => {
     const it = p.itens[b.dataset.gop];
-    const v = prompt(`Quantidade da OP de ${it.produto_codigo} (falta ${num(it.sugestao_op, 0)}). A máquina se escolhe depois, no PCP.`, it.sugestao_op);
+    const v = prompt(`Quantidade da OP de ${it.produto_codigo} (falta ${num(it.sugestao_op)}). A máquina se escolhe depois, no PCP.`, it.sugestao_op);
     if (v === null) return;
     try { const r = await envia(`/api/mes/pedidos/itens/${it.id}/op`, {quantidade: v.replace(',', '.')}); verPedido(p.id); pedidosAba(); }
     catch (e) { $('pv-erro').textContent = e.message; }
   });
   document.querySelectorAll('[data-ent]').forEach(b => b.onclick = async () => {
     const it = p.itens[b.dataset.ent];
-    const v = prompt(`Quantidade entregue de ${it.produto_codigo} (falta ${num(it.a_entregar, 0)})${MODS.estoque === 'ativo' ? ' — dá baixa no estoque de acabado' : ''}:`, it.a_entregar);
+    const v = prompt(`Quantidade entregue de ${it.produto_codigo} (falta ${num(it.a_entregar)})${MODS.estoque === 'ativo' ? ' — dá baixa no estoque de acabado' : ''}:`, it.a_entregar);
     if (v === null) return;
     const doc = prompt('Nº da nota fiscal ou romaneio (opcional):', '');
     if (doc === null) return;
@@ -608,7 +608,7 @@ async function saldos() {
     return `<tr><td><code>${esc(s.codigo)}</code></td><td>${esc(s.descricao)}${s.fornecedor ? '<br><span class="hint">' + esc(s.fornecedor) + '</span>' : ''}${s.cliente ? '<br><span class="hint">' + esc(s.cliente) + '</span>' : ''}</td>
       <td>${s.item_tipo === 'mp' ? esc(TIPOS_MP[s.tipo] || s.tipo) : 'Acabado'}</td>
       <td class="num"><strong>${num(s.saldo)}</strong> ${un}</td><td class="num">${s.minimo != null ? num(s.minimo) + ' ' + un : '—'}</td>
-      <td class="num">${s.item_tipo === 'mp' ? num(s.empenhado) + ' ' + un : (s.a_produzir ? num(s.a_produzir, 0) + ' ' + un : '—')}</td>
+      <td class="num">${s.item_tipo === 'mp' ? num(s.empenhado) + ' ' + un : (s.a_produzir ? num(s.a_produzir) + ' ' + un : '—')}</td>
       <td class="num">${s.disponivel != null ? num(s.disponivel) + ' ' + un : '—'}</td>
       <td><span class="chip ${cls}">${txt}</span></td>
       <td style="text-align:right; white-space:nowrap;">${s.item_tipo === 'mp' ? `<button class="btn-link" data-lotes="${i}">lotes</button> ` : ''}<button class="btn-link" data-hist="${i}">histórico</button>${(PODE_EST || (PODE.cadastros && MODS.estoque === 'ativo')) ? ` <button class="btn-link" data-min="${i}">mínimo</button>` : ''}</td></tr>`;
@@ -649,7 +649,7 @@ if ($('aba-estoque')) {
     const o = ops.find(x => x.numero.toLowerCase() === numero.toLowerCase()) || ops[0];
     if (!o) { $('op-consumo-msg').textContent = 'OP não encontrada.'; return; }
     const d = await jget('/api/mes/estoque/op/' + o.id);
-    $('op-consumo').innerHTML = `<p class="hint">OP <strong>${esc(o.numero)}</strong> · ${num(d.ordem.quantidade, 0)} planejadas · ${num(d.ordem.qtd_produzida, 0)} produzidas · ${num(d.ordem.qtd_refugo, 0)} refugo · acabado lançado no estoque: <strong>${num(d.acabado_lancado, 0)}</strong>${d.ficha_congelada ? ' · ficha congelada na OP' : ' · ficha atual do produto (a OP ainda não produziu)'}</p>` +
+    $('op-consumo').innerHTML = `<p class="hint">OP <strong>${esc(o.numero)}</strong> · ${num(d.ordem.quantidade)} planejadas · ${num(d.ordem.qtd_produzida)} produzidas · ${num(d.ordem.qtd_refugo)} refugo · acabado lançado no estoque: <strong>${num(d.acabado_lancado)}</strong>${d.ficha_congelada ? ' · ficha congelada na OP' : ' · ficha atual do produto (a OP ainda não produziu)'}</p>` +
       (d.itens.length ? '<table class="moldes-table"><thead><tr><th>Matéria-prima</th><th class="num">Por peça</th><th class="num">Perda</th><th class="num">Previsto (OP inteira)</th><th class="num">Consumido até agora</th></tr></thead><tbody>' +
       d.itens.map(i => `<tr><td><code>${esc(i.mp_codigo)}</code> ${esc(i.mp_descricao)}</td><td class="num">${num(i.por_peca, 6)} ${esc(i.unidade)}</td><td class="num">${num(i.perda_pct, 1)}%</td>
         <td class="num">${num(i.previsto)} ${esc(i.unidade)}</td><td class="num"><strong>${num(i.consumido)}</strong> ${esc(i.unidade)}</td></tr>`).join('') + '</tbody></table>'

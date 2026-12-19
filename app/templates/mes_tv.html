@@ -76,6 +76,9 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = n => Number(n || 0).toLocaleString('pt-BR');
+  // kg (extrusão) aparece com a sigla; peças, só o número — nunca somados
+  const kg = n => Number(n || 0).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' kg';
+  const qtd = (n, un) => un === 'KG' ? kg(n) : num(n);
   const ROTULO = {produzindo: 'Produzindo', parada: 'Parada', ociosa: 'Ociosa', sem_dados: 'Sem dados'};
   const ORDEM = {parada: 0, ociosa: 1, produzindo: 2, sem_dados: 3};
   let maquinas = [], pagina = 0, prefixo = '';
@@ -110,7 +113,7 @@
         <div class="meio">${meio}</div>
         ${op && op.pct != null ? `<div class="barra"><i style="width:${op.pct}%"></i></div>` : ''}
         <div class="base"><span class="ciclo">${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<small> s</small></span>
-          <span class="pecas"><b>${num(m.pecas_dia)}</b> hoje${op ? `<br>OP <b>${num(op.boas)}</b>${op.quantidade ? ' / ' + num(op.quantidade) : ''}` : ''}</span></div></div></div>`;
+          <span class="pecas"><b>${m.kg_dia && !m.pecas_dia ? kg(m.kg_dia) : num(m.pecas_dia)}</b> hoje${op ? `<br>OP <b>${qtd(op.boas, op.unidade)}</b>${op.quantidade ? ' / ' + qtd(op.quantidade, op.unidade) : ''}` : ''}</span></div></div></div>`;
     }).join('');
     $('pagina').textContent = paginas > 1 ? `Tela ${pagina + 1} de ${paginas}` : '';
   }
@@ -124,7 +127,9 @@
       prefixo = prefixoComum(maquinas.map(m => m.nome));
       $('titulo').textContent = prefixo ? 'Fábrica · ' + prefixo.trim() : 'Fábrica';
       $('k-prod').textContent = d.maquinas.produzindo; $('k-par').textContent = d.maquinas.parada;
-      $('k-oci').textContent = d.maquinas.ociosa; $('k-pecas').textContent = num(d.oee.pecas);
+      $('k-oci').textContent = d.maquinas.ociosa;
+      $('k-pecas').textContent = d.oee.kg ? (d.oee.pecas ? num(d.oee.pecas) + ' pç · ' : '') + kg(d.oee.kg) : num(d.oee.pecas);
+      $('k-pecas').nextElementSibling.textContent = d.oee.kg ? 'Produção hoje' : 'Peças hoje';
       $('k-oee').textContent = d.oee.oee == null ? '—' : Math.round(d.oee.oee * 100) + '%';
       $('atualizado').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR');
       $('aviso').textContent = '';

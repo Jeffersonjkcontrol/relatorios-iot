@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from app.mes import tempo
+from app.mes import tempo, unidades
 from app.mes.db import agora_ms, get_conn
 from app.mes.molde_ctx import MoldeCtx
 
@@ -212,12 +212,15 @@ def obter_produto_por_codigo(codigo: str) -> dict | None:
 
 
 def _salvar_produto_base(dados: dict, produto_id: int | None = None, origem: str = "manual") -> int:
+    atual: dict = {}
     if produto_id is not None:       # campo que não veio continua como estava (tela/ERP parciais)
         atual = obter_produto(produto_id) or {}
         dados = {**{k: atual.get(k) for k in ("unidade", "peso_g", "cliente", "ativo")}, **dados}
     codigo = _texto(dados.get("codigo"), "Código", 1, 40)
     descricao = _texto(dados.get("descricao"), "Descrição", 2)
     unidade = _opcional(dados.get("unidade") or "PC", 6).upper() or "PC"
+    if atual and unidades.tipo(unidade) != unidades.tipo(atual.get("unidade")):
+        _travar_troca_de_unidade(produto_id, atual.get("unidade"))
     peso = _decimal(dados.get("peso_g"), "Peso (g)", 0)
     cliente = _opcional(dados.get("cliente"), 80)
     ativo = _bool(dados.get("ativo", 1))
@@ -243,9 +246,25 @@ def _salvar_produto_base(dados: dict, produto_id: int | None = None, origem: str
         raise ValueError(f"Já existe um produto com o código '{codigo}'.")
 
 
+def _travar_troca_de_unidade(produto_id: int, antes: str | None) -> None:
+    """Peça ↔ kg muda o significado de tudo o que já foi lançado no produto."""
+    with get_conn() as c:
+        usos = [nome for nome, sql in (
+            ("ordens de produção", "SELECT 1 FROM ordens WHERE produto_id = ? LIMIT 1"),
+            ("pedidos", "SELECT 1 FROM pedido_itens WHERE produto_id = ? LIMIT 1"),
+            ("estoque", "SELECT 1 FROM estoque_movimentos WHERE item_tipo = 'produto' AND item_id = ? LIMIT 1"),
+            ("ficha técnica", "SELECT 1 FROM ficha_itens WHERE produto_id = ? LIMIT 1"),
+        ) if c.execute(sql, (produto_id,)).fetchone()]
+    if usos:
+        lista = usos[0] if len(usos) == 1 else ", ".join(usos[:-1]) + " e " + usos[-1]
+        raise ValueError(f"A unidade não pode mudar: o produto já tem {lista} lançados em "
+                         f"{unidades.info(antes)['nome']}. Cadastre um produto novo para a outra unidade.")
+
+
 def salvar_produto(dados: dict, produto_id: int | None = None, origem: str = "manual") -> int:
     """Cria/atualiza o produto. Ciclo padrão e cavidades são opcionais e servem
-    de padrão para as OPs desse produto (base da Performance no OEE)."""
+    de padrão para as OPs desse produto (base da Performance no OEE). A unidade (PC
+    ou KG) define como as quantidades do produto são contadas — ver `unidades.py`."""
     ciclo = _decimal(dados.get("ciclo_padrao_s"), "Ciclo padrão (s)", 0.1)
     cav = _inteiro(dados.get("cavidades"), "Cavidades", 1, 128, obrigatorio=False)
     minimo = _decimal(dados.get("estoque_minimo"), "Estoque mínimo", 0)
@@ -261,7 +280,8 @@ def salvar_produto(dados: dict, produto_id: int | None = None, origem: str = "ma
     return pid
 
 
-def garantir_produto(codigo: str, descricao: str = "", origem: str = "erp", cliente: str = "") -> int:
+def garantir_produto(codigo: str, descricao: str = "", origem: str = "erp", cliente: str = "",
+                     unidade: str = "") -> int:
     """Devolve o id do produto com esse código, criando-o se não existir.
 
     Usado pela integração: o ERP manda a OP com o item e o MES não deve recusar
@@ -271,7 +291,7 @@ def garantir_produto(codigo: str, descricao: str = "", origem: str = "erp", clie
     if existente:
         return existente["id"]
     return salvar_produto(
-        {"codigo": codigo, "descricao": descricao or codigo, "cliente": cliente}, origem=origem
+        {"codigo": codigo, "descricao": descricao or codigo, "cliente": cliente, "unidade": unidade}, origem=origem
     )
 
 

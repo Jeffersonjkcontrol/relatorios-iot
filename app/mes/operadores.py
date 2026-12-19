@@ -23,13 +23,14 @@ import sqlite3
 from datetime import date
 
 from app.cadastros import _normalize_codigo, resolve_map
-from app.mes import cadastros, tempo
+from app.mes import cadastros, tempo, unidades
 from app.mes.cadastros import _opcional
 from app.mes.db import agora_ms, get_conn
 from app.mes.producao import _legenda, descrever_motivo
 
 HORA_MS = 3600 * 1000
 TETO_MS = 12 * HORA_MS            # período no posto nunca passa disso
+_TIPO = unidades.sql_tipo("pr")    # PC/KG da linha, pelo produto da OP
 ANTECIPA_MS = HORA_MS             # batida até 1 h antes do turno conta para ele
 VENCE_EM_DIAS = 30
 
@@ -94,22 +95,32 @@ def periodos(c: sqlite3.Connection, ini_ms: int, ate_ms: int, turnos: list[tempo
 
 
 def _medir(c: sqlite3.Connection, p: dict, legenda: dict) -> None:
-    """Acrescenta peças, refugo, paradas e tempo-padrão ao período."""
+    """Acrescenta peças, kg, refugo, paradas e tempo-padrão ao período.
+
+    Tempo-padrão = o tempo ideal do `ritmo.py` (peças ÷ cavidades × ciclo padrão),
+    somado aqui dentro do SQL. Kg não entra no desempenho enquanto não houver vazão
+    nominal (Fase 2 da extrusão) e nunca se soma às peças."""
     mid, s, e = p["maquina_id"], p["inicio"], p["fim"]
-    k = c.execute("""
-        SELECT COALESCE(SUM(x.pecas), 0) AS pecas,
+    k = c.execute(f"""
+        SELECT COALESCE(SUM(CASE WHEN x.un = 'PC' THEN x.pecas END), 0) AS pecas,
+               COALESCE(SUM(CASE WHEN x.un = 'KG' THEN x.pecas END), 0) AS kg,
                SUM(CASE WHEN x.ciclo_s IS NOT NULL THEN x.pecas * x.ciclo_s / x.cav END) AS padrao_s,
-               COALESCE(SUM(CASE WHEN x.ciclo_s IS NULL THEN x.pecas END), 0) AS sem_padrao
-        FROM (SELECT k.pecas, MAX(1, COALESCE(o.cavidades, m.cavidades, pr.cavidades, q.cavidades_padrao, 1)) AS cav,
-                     COALESCE(o.ciclo_padrao_s, m.ciclo_padrao_s, pr.ciclo_padrao_s) AS ciclo_s
+               COALESCE(SUM(CASE WHEN x.ciclo_s IS NULL AND x.un = 'PC' THEN x.pecas END), 0) AS sem_padrao
+        FROM (SELECT k.pecas, {_TIPO} AS un,
+                     MAX(1, COALESCE(o.cavidades, m.cavidades, pr.cavidades, q.cavidades_padrao, 1)) AS cav,
+                     CASE WHEN {_TIPO} = 'PC'
+                          THEN COALESCE(o.ciclo_padrao_s, m.ciclo_padrao_s, pr.ciclo_padrao_s) END AS ciclo_s
               FROM contagens k JOIN maquinas q ON q.id = k.maquina_id
               LEFT JOIN ordens o ON o.id = k.ordem_id
               LEFT JOIN produtos pr ON pr.id = o.produto_id
               LEFT JOIN moldes m ON m.id = COALESCE(o.molde_id, k.molde_id)
               WHERE k.maquina_id = ? AND k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0) x""",
         (mid, s, e)).fetchone()
-    refugo = c.execute("SELECT COALESCE(SUM(quantidade), 0) FROM refugos WHERE maquina_id = ? AND ts_ms >= ? "
-                       "AND ts_ms < ?", (mid, s, e)).fetchone()[0]
+    refugo, refugo_kg = c.execute(
+        f"SELECT COALESCE(SUM(CASE WHEN {_TIPO} = 'PC' THEN r.quantidade END), 0), "
+        f"COALESCE(SUM(CASE WHEN {_TIPO} = 'KG' THEN r.quantidade END), 0) FROM refugos r "
+        f"LEFT JOIN ordens o ON o.id = r.ordem_id LEFT JOIN produtos pr ON pr.id = o.produto_id "
+        f"WHERE r.maquina_id = ? AND r.ts_ms >= ? AND r.ts_ms < ?", (mid, s, e)).fetchone()
     parado, n = 0.0, 0
     for r in c.execute("SELECT inicio_ms, COALESCE(fim_ms, ?) AS fim_ms, motivo_codigo FROM paradas "
                        "WHERE maquina_id = ? AND inicio_ms < ? AND COALESCE(fim_ms, ?) > ?", (e, mid, e, e, s)):
@@ -120,9 +131,14 @@ def _medir(c: sqlite3.Connection, p: dict, legenda: dict) -> None:
     ops = [r[0] for r in c.execute(
         "SELECT DISTINCT o.numero FROM contagens k JOIN ordens o ON o.id = k.ordem_id WHERE k.maquina_id = ? "
         "AND k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0", (mid, s, e))]
+    kg = round(k["kg"] or 0, 3)
+    posto = (e - s) / 1000
+    so_kg = kg > 0 and not k["pecas"]      # posto só em kg: fora de peças/h e do desempenho (sem vazão nominal)
     p.update(pecas=int(k["pecas"] or 0), refugo=min(int(refugo or 0), int(k["pecas"] or 0)),
+             kg=kg, refugo_kg=min(round(refugo_kg or 0, 3), kg),
              padrao_s=float(k["padrao_s"] or 0), sem_padrao=int(k["sem_padrao"] or 0),
-             posto_s=(e - s) / 1000, parado_s=parado, paradas=n, ordens=ops)
+             posto_s=posto, parado_s=parado, paradas=n, ordens=ops,
+             posto_kg_s=posto if so_kg else 0.0, parado_kg_s=parado if so_kg else 0.0)
 
 
 # ------------------------------------------------------------------ habilitação
@@ -199,12 +215,13 @@ def _habilitado_fn(c: sqlite3.Connection):
 
 # ------------------------------------------------------------------- relatório
 def _vazio() -> dict:
-    return {"pecas": 0, "refugo": 0, "padrao_s": 0.0, "sem_padrao": 0, "posto_s": 0.0, "parado_s": 0.0,
-            "paradas": 0, "periodos": 0, "sem_habilitacao": 0}
+    return {"pecas": 0, "refugo": 0, "kg": 0.0, "refugo_kg": 0.0, "padrao_s": 0.0, "sem_padrao": 0, "posto_s": 0.0, "parado_s": 0.0,
+            "posto_kg_s": 0.0, "parado_kg_s": 0.0, "paradas": 0, "periodos": 0, "sem_habilitacao": 0}
 
 
 def _somar(ag: dict, p: dict) -> None:
-    for k in ("pecas", "refugo", "padrao_s", "sem_padrao", "posto_s", "parado_s", "paradas"):
+    for k in ("pecas", "refugo", "kg", "refugo_kg", "padrao_s", "sem_padrao", "posto_s", "parado_s",
+              "posto_kg_s", "parado_kg_s", "paradas"):
         ag[k] += p[k]
     ag["periodos"] += 1
     if p.get("habilitado") is False:
@@ -212,13 +229,18 @@ def _somar(ag: dict, p: dict) -> None:
 
 
 def _indicadores(ag: dict) -> dict:
-    pecas, util = ag["pecas"], ag["posto_s"] - ag["parado_s"]
+    # o tempo em máquina que só fez kg não tem ritmo nominal: fica fora de peças/h e do desempenho
+    posto_pc = ag["posto_s"] - ag.get("posto_kg_s", 0.0)
+    pecas, util = ag["pecas"], posto_pc - (ag["parado_s"] - ag.get("parado_kg_s", 0.0))
     com_padrao = pecas - ag["sem_padrao"]
     desemp = ag["padrao_s"] / util if util > 0 and ag["padrao_s"] else None
     return {**ag, "padrao_s": round(ag["padrao_s"]), "posto_s": round(ag["posto_s"]),
-            "parado_s": round(ag["parado_s"]), "boas": pecas - ag["refugo"],
+            "parado_s": round(ag["parado_s"]), "posto_kg_s": round(ag.get("posto_kg_s", 0.0)),
+            "parado_kg_s": round(ag.get("parado_kg_s", 0.0)), "boas": pecas - ag["refugo"],
+            "kg": round(ag["kg"], 3), "refugo_kg": round(ag["refugo_kg"], 3),
+            "boas_kg": round(ag["kg"] - ag["refugo_kg"], 3),
             "refugo_pct": round(ag["refugo"] / pecas * 100, 2) if pecas else None,
-            "pecas_hora": round(pecas / (ag["posto_s"] / 3600), 1) if ag["posto_s"] >= 60 else None,
+            "pecas_hora": round(pecas / (posto_pc / 3600), 1) if posto_pc >= 60 else None,
             "desempenho": round(desemp, 4) if desemp is not None else None,
             "desempenho_parcial": desemp is not None and pecas > 0 and com_padrao < pecas}
 
@@ -242,9 +264,12 @@ def relatorio(ini_ms: int, fim_ms: int, maquina_id: int | None = None, funcionar
         filtro, args = "", [ini_ms, ate]
         if maquina_id:
             filtro, args = " AND k.maquina_id = ?", args + [maquina_id]
-        total_pecas = c.execute(f"SELECT COALESCE(SUM(k.pecas), 0) FROM contagens k JOIN maquinas q ON "
-                                f"q.id = k.maquina_id WHERE q.ativo = 1 AND k.ref_ms >= ? AND k.ref_ms < ? "
-                                f"AND k.pecas > 0{filtro}", args).fetchone()[0]
+        total_pecas, total_kg = c.execute(
+            f"SELECT COALESCE(SUM(CASE WHEN {_TIPO} = 'PC' THEN k.pecas END), 0), "
+            f"COALESCE(SUM(CASE WHEN {_TIPO} = 'KG' THEN k.pecas END), 0) FROM contagens k JOIN maquinas q ON "
+            f"q.id = k.maquina_id LEFT JOIN ordens o ON o.id = k.ordem_id LEFT JOIN produtos pr ON "
+            f"pr.id = o.produto_id WHERE q.ativo = 1 AND k.ref_ms >= ? AND k.ref_ms < ? "
+            f"AND k.pecas > 0{filtro}", args).fetchone()
 
     ops: dict[str, dict] = {}
     for p in lista:
@@ -271,12 +296,13 @@ def relatorio(ini_ms: int, fim_ms: int, maquina_id: int | None = None, funcionar
         _somar(tot, p)
     return {
         "geral": {**_indicadores(tot), "operadores": len(operadores), "pecas_total": int(total_pecas),
-                  "pecas_sem_operador": max(0, int(total_pecas) - com_op),
+                  "pecas_sem_operador": max(0, int(total_pecas) - com_op), "kg_total": round(total_kg, 3),
+                  "totais": unidades.totais({unidades.PC: int(total_pecas), unidades.KG: total_kg}),
                   "cobertura_pct": round(com_op / total_pecas * 100, 1) if total_pecas else None,
                   "checa_habilitacao": _tem_habilitacao()},
         "operadores": operadores,
         "periodos": [{**{k: p[k] for k in ("maquina_id", "codigo", "inicio", "fim", "aberto", "dia", "habilitado",
-                                            "pecas", "refugo", "paradas", "ordens")},
+                                            "pecas", "refugo", "kg", "refugo_kg", "paradas", "ordens")},
                       "maquina": maqs.get(p["maquina_id"], {}).get("nome", "?"),
                       "operador": nomes.get(p["codigo"]) or p["codigo"],
                       "posto_s": round(p["posto_s"]), "parado_s": round(p["parado_s"]),
@@ -315,17 +341,23 @@ def agora_nas_maquinas() -> dict:
             "habilitacoes_vencendo": vencendo, "checa_habilitacao": habilitado("", 0, dia) is not None}
 
 
+def _br(n: float) -> str:
+    """Decimal no CSV: 1250,5 (sem zeros sobrando)."""
+    return f"{n:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
 def csv_relatorio(rel: dict) -> str:
     import csv
     import io
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow(["codigo", "operador", "maquinas", "horas_no_posto", "horas_paradas", "pecas", "refugo", "boas",
-                "refugo_pct", "pecas_hora", "desempenho_pct"])
+                "refugo_pct", "pecas_hora", "desempenho_pct", "kg", "refugo_kg"])
     for o in rel["operadores"]:
         w.writerow([o["codigo"], o["nome"], o["maquinas"], f"{o['posto_s'] / 3600:.2f}".replace(".", ","),
                     f"{o['parado_s'] / 3600:.2f}".replace(".", ","), o["pecas"], o["refugo"], o["boas"],
                     "" if o["refugo_pct"] is None else str(o["refugo_pct"]).replace(".", ","),
                     "" if o["pecas_hora"] is None else str(o["pecas_hora"]).replace(".", ","),
-                    "" if o["desempenho"] is None else f"{o['desempenho'] * 100:.1f}".replace(".", ",")])
+                    "" if o["desempenho"] is None else f"{o['desempenho'] * 100:.1f}".replace(".", ","),
+                    _br(o["kg"]), _br(o["refugo_kg"])])
     return buf.getvalue()

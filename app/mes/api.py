@@ -69,7 +69,9 @@ def obter_ordem(numero: str, info: dict = Depends(chave)):
 def enviar_ordens(corpo=Body(...), info: dict = Depends(chave_escrita)):
     """Aceita uma ordem ou uma lista. Campos: numero*, produto_codigo*, quantidade*,
     produto_descricao, maquina, molde_codigo, ciclo_padrao_s, cavidades,
-    data_inicio_prev, data_fim_prev, cliente, pedido, observacao, ref_externa, liberar.
+    data_inicio_prev, data_fim_prev, cliente, pedido, observacao, ref_externa, liberar,
+    produto_unidade (PC ou KG, só para produto novo). A quantidade está na unidade do
+    produto: peças inteiras ou kg com até 3 casas.
     Produto montado com peças de vários moldes: moldes = [{molde_codigo, maquina,
     pecas_por_conjunto}, ...] (2 ou mais) — a OP passa a contar conjuntos completos."""
     itens = corpo if isinstance(corpo, list) else [corpo]

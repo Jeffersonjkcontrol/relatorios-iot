@@ -48,7 +48,7 @@
     <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Itens dos pedidos do cliente</h3>
     <div class="table-wrap"><table class="moldes-table"><thead><tr>
       <th></th><th>Pedido</th><th>Produto</th><th class="num">A expedir</th><th class="num">Estoque</th><th class="num">Quantidade</th>
-      <th class="num" title="Peças por caixa/volume — fica gravado no produto">Pç/volume</th><th class="num">Volumes</th><th class="num">Peso (kg)</th>
+      <th class="num" title="Peças (ou kg, se o produto é em kg) por caixa/volume — fica gravado no produto">Pç/volume</th><th class="num">Volumes</th><th class="num">Peso (kg)</th>
     </tr></thead><tbody id="rom-itens"></tbody></table></div>
     <p class="hint" id="rom-vazio"></p>
     <label style="margin-top:var(--space-3);">Observação<input name="observacao" maxlength="500"></label>
@@ -123,8 +123,8 @@ async function pendentesTabela() {
         <td style="text-align:right;">${PODE_EXP ? `<button class="btn-link" data-montar="${esc(p.cliente_codigo || p.cliente_nome)}">montar romaneio</button>` : ''}</td></tr>`;
     }
     return cab + `<tr><td>${esc(p.pedido_numero)}</td><td><code>${esc(p.produto_codigo)}</code> ${esc(p.produto_descricao)}</td>
-      <td class="num">${num(p.livre, 0)} ${esc(p.unidade)}</td>
-      <td class="num" style="color:${p.estoque < p.livre ? 'var(--danger-text)' : 'inherit'}">${num(p.estoque, 0)}</td>
+      <td class="num">${num(p.livre)} ${esc(p.unidade)}</td>
+      <td class="num" style="color:${p.estoque < p.livre ? 'var(--danger-text)' : 'inherit'}">${num(p.estoque)}</td>
       <td>${dataBR(p.prazo)}${p.atrasado ? ' <span class="chip chip-critico">atrasado</span>' : ''}</td>
       <td>${p.pronto ? '<span class="chip chip-ok">pronto</span>' : `<span class="chip">${SIT_IT[p.situacao] || esc(p.situacao)}</span>`}</td></tr>`;
   }).join('') || '<tr><td colspan="6" class="hint" style="padding:var(--space-4); text-align:center;">Nada esperando expedição.</td></tr>';
@@ -173,12 +173,12 @@ function desenharItens(linhas, marcarPedido, novo) {
   $('rom-itens').innerHTML = linhas.map(l => {
     const sel = l.sel || (novo && (marcarPedido ? l.pedido_id === marcarPedido : l.estoque > 0));
     const qtd = l.qtd ?? Math.max(0, Math.min(l.livre, l.estoque > 0 ? l.estoque : l.livre));
-    return `<tr data-pi="${l.pedido_item_id}" data-pesog="${l.peso_g || ''}">
+    return `<tr data-pi="${l.pedido_item_id}" data-pesog="${l.unidade === 'KG' ? 1000 : (l.peso_g || '')}">
       <td><input type="checkbox" class="ri-sel" ${sel ? 'checked' : ''}></td>
       <td>${esc(l.pedido_numero)}</td><td><code>${esc(l.produto_codigo)}</code> ${esc(l.produto_descricao)}</td>
-      <td class="num">${num(l.livre, 0)} ${esc(l.unidade)}</td><td class="num">${num(l.estoque, 0)}</td>
+      <td class="num">${num(l.livre, l.unidade === 'KG' ? 3 : 0)} ${esc(l.unidade)}</td><td class="num">${num(l.estoque, l.unidade === 'KG' ? 3 : 0)}</td>
       <td class="num"><input class="ri-qtd" type="number" step="any" min="0" value="${qtd}" style="max-width:110px;"></td>
-      <td class="num"><input class="ri-ppv" type="number" step="1" min="1" value="${l.pecas_por_volume ?? ''}" style="max-width:90px;"></td>
+      <td class="num"><input class="ri-ppv" type="number" step="${l.unidade === 'KG' ? 'any' : '1'}" min="${l.unidade === 'KG' ? '0.001' : '1'}" value="${l.pecas_por_volume ?? ''}" style="max-width:90px;"${l.unidade === 'KG' ? ' title="kg por volume"' : ''}></td>
       <td class="num"><input class="ri-vol" type="number" step="1" min="0" value="${l.volumes ?? ''}" style="max-width:80px;"></td>
       <td class="num"><input class="ri-peso" type="number" step="any" min="0" value="${l.peso_kg ?? ''}" style="max-width:90px;" title="Vazio = quantidade × peso da peça"></td></tr>`;
   }).join('');
@@ -235,13 +235,13 @@ async function verRomaneio(id) {
     (r.documento ? ' · <strong>' + esc(r.documento) + '</strong>' : '') + (r.observacao ? '<br>' + esc(r.observacao) : '');
   $('rv-itens').innerHTML = r.itens.map((it, k) => `<tr>
     <td>${esc(it.pedido_numero)}</td><td><code>${esc(it.produto_codigo)}</code> ${esc(it.produto_descricao)}</td>
-    <td class="num">${num(it.quantidade, 0)} ${esc(it.unidade)}</td><td class="num">${num(it.volumes, 0)}</td>
+    <td class="num">${num(it.quantidade)} ${esc(it.unidade)}</td><td class="num">${num(it.volumes, 0)}</td>
     <td class="num">${it.peso_kg != null ? num(it.peso_kg, 2) : '—'}</td>
-    <td>${it.lotes.map(x => `<a href="/mes?lote=${encodeURIComponent(x.lote_codigo)}#rastreabilidade" target="_blank" class="chip" style="text-decoration:none;">${esc(x.lote_codigo)} · ${num(x.quantidade, 0)}</a>`).join(' ')}${it.sem_lote > 0 ? ` <span class="chip chip-alerta">sem lote ${num(it.sem_lote, 0)}</span>` : ''}</td>
+    <td>${it.lotes.map(x => `<a href="/mes?lote=${encodeURIComponent(x.lote_codigo)}#rastreabilidade" target="_blank" class="chip" style="text-decoration:none;">${esc(x.lote_codigo)} · ${num(x.quantidade)}</a>`).join(' ')}${it.sem_lote > 0 ? ` <span class="chip chip-alerta">sem lote ${num(it.sem_lote)}</span>` : ''}</td>
     <td>${aberto && PODE_EXP ? `<label class="check-inline"><input type="checkbox" data-conf="${it.id}" ${it.conferido ? 'checked' : ''}> ${it.conferido ? esc(it.conferido_por) : ''}</label>` : (it.conferido ? 'sim' : '—')}</td>
     <td style="text-align:right;">${aberto && PODE_EXP ? `<button class="btn-link" data-lotes="${k}">lotes</button>` : ''}</td></tr>`).join('');
   const faltaEst = r.itens.filter(i => aberto && i.estoque < i.quantidade);
-  $('rv-aviso').textContent = [r.sem_lote > 0 ? `${num(r.sem_lote, 0)} peça(s) sem lote de produção (rastreio incompleto).` : '',
+  $('rv-aviso').textContent = [r.sem_lote > 0 ? `${num(r.sem_lote)} peça(s) sem lote de produção (rastreio incompleto).` : '',
     faltaEst.length ? `Estoque de acabado menor que a carga em: ${faltaEst.map(i => i.produto_codigo).join(', ')} (a saída deixa o saldo negativo).` : ''].filter(Boolean).join(' ');
   document.querySelectorAll('[data-conf]').forEach(cb => cb.onchange = async () => {
     try { await envia(`/api/mes/romaneios/itens/${cb.dataset.conf}/conferir`, {sim: cb.checked}); verRomaneio(r.id); romaneiosTabela(); }
@@ -292,15 +292,15 @@ async function abrirLotes(it) {
   const d = itemLotes = await jget(`/api/mes/romaneios/itens/${it.id}/lotes`);
   $('rl-erro').textContent = '';
   $('rl-produto').textContent = `${it.produto_codigo} — ${it.pedido_numero}`;
-  $('rl-dica').textContent = `O item leva ${num(it.quantidade, 0)} ${it.unidade}. Livres = peças boas do lote que ainda não estão em outro romaneio. Os lotes das OPs deste pedido aparecem primeiro.`;
+  $('rl-dica').textContent = `O item leva ${num(it.quantidade)} ${it.unidade}. Livres = peças boas do lote que ainda não estão em outro romaneio. Os lotes das OPs deste pedido aparecem primeiro.`;
   $('rl-lotes').innerHTML = d.lotes.map(x => `<tr data-lote="${x.id}">
     <td><code>${esc(x.codigo)}</code>${x.do_pedido ? ' <span class="chip">deste pedido</span>' : ''}</td><td>${esc(x.ordem_numero || '')}</td>
-    <td>${esc(x.maquina_nome)}</td><td>${dataBR(x.dia)} · ${esc(x.turno_nome)}</td><td class="num">${num(x.disponivel, 0)}</td>
+    <td>${esc(x.maquina_nome)}</td><td>${dataBR(x.dia)} · ${esc(x.turno_nome)}</td><td class="num">${num(x.disponivel)}</td>
     <td class="num"><input class="rl-qtd" type="number" step="any" min="0" max="${x.disponivel}" value="${x.escolhido || ''}" style="max-width:100px;"></td></tr>`).join('')
     || '<tr><td colspan="6" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum lote de produção livre deste produto.</td></tr>';
   const soma = () => {
     const t = [...document.querySelectorAll('.rl-qtd')].reduce((s, i) => s + Number(i.value || 0), 0);
-    $('rl-soma').textContent = `Escolhido: ${num(t, 0)} de ${num(it.quantidade, 0)}` + (t < it.quantidade ? ` — ${num(it.quantidade - t, 0)} sem lote` : '');
+    $('rl-soma').textContent = `Escolhido: ${num(t)} de ${num(it.quantidade)}` + (t < it.quantidade ? ` — ${num(it.quantidade - t)} sem lote` : '');
   };
   document.querySelectorAll('.rl-qtd').forEach(i => i.oninput = soma); soma();
   $('rl-salvar').onclick = () => salvarLotes(it, {lotes: [...document.querySelectorAll('#rl-lotes tr[data-lote]')].map(tr => ({
@@ -322,12 +322,12 @@ $('form-rastrear').onsubmit = async ev => {
   catch (e) { $('rastreio').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
   const linhas = t.lotes.flatMap(l => (l.expedicoes.length ? l.expedicoes : [null]).map(e => `<tr>
     <td><a href="/mes?lote=${encodeURIComponent(l.codigo)}#rastreabilidade" target="_blank"><code>${esc(l.codigo)}</code></a></td>
-    <td>${esc(l.produto_codigo || '—')}</td><td>${esc(l.maquina_nome)} · ${dataBR(l.dia)}</td><td class="num">${num(l.boas, 0)}</td>
+    <td>${esc(l.produto_codigo || '—')}</td><td>${esc(l.maquina_nome)} · ${dataBR(l.dia)}</td><td class="num">${num(l.boas)}</td>
     <td>${e ? esc(e.cliente_nome) : '<span class="hint">ainda na fábrica</span>'}</td><td>${e ? esc(e.romaneio) + (e.documento ? ' · ' + esc(e.documento) : '') : ''}</td>
-    <td class="num">${e ? num(e.quantidade, 0) : num(l.na_fabrica, 0)}</td><td>${e ? (e.status === 'expedido' ? quando(e.expedido_ms) : '<span class="chip">em separação</span>') : ''}</td></tr>`)).join('');
+    <td class="num">${e ? num(e.quantidade) : num(l.na_fabrica)}</td><td>${e ? (e.status === 'expedido' ? quando(e.expedido_ms) : '<span class="chip">em separação</span>') : ''}</td></tr>`)).join('');
   $('rastreio').innerHTML = `<p><strong>${ORIGEM[t.origem.tipo]} ${esc(t.origem.codigo)}</strong>${t.origem.materias_primas ? ' (' + t.origem.materias_primas.map(esc).join(', ') + ')' : ''}:
-      ${t.lotes.length} lote(s) de produção · <strong>${num(t.expedido, 0)}</strong> peça(s) expedida(s) · ${num(t.na_fabrica, 0)} ainda na fábrica.
-      ${t.clientes.length ? '<br>Clientes: ' + t.clientes.map(c => `<span class="chip chip-alerta">${esc(c.cliente)} · ${num(c.quantidade, 0)}</span>`).join(' ') : ''}</p>` +
+      ${t.lotes.length} lote(s) de produção · <strong>${num(t.expedido)}</strong> peça(s) expedida(s) · ${num(t.na_fabrica)} ainda na fábrica.
+      ${t.clientes.length ? '<br>Clientes: ' + t.clientes.map(c => `<span class="chip chip-alerta">${esc(c.cliente)} · ${num(c.quantidade)}</span>`).join(' ') : ''}</p>` +
     (linhas ? `<div class="table-wrap"><table class="moldes-table"><thead><tr><th>Lote</th><th>Produto</th><th>Onde / quando</th><th class="num">Boas</th><th>Cliente</th><th>Romaneio / NF</th><th class="num">Peças</th><th>Saída</th></tr></thead><tbody>${linhas}</tbody></table></div>` : '');
 };
 

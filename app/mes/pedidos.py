@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from app.mes import eventos, ordens, parceiros, tempo
-from app.mes.cadastros import _decimal, _inteiro, _linhas, _opcional
+from app.mes import eventos, ordens, parceiros, tempo, unidades
+from app.mes.cadastros import _decimal, _linhas, _opcional
 from app.mes.db import agora_ms, get_conn
 
 SITUACOES = {"aberto": "Aberto", "em_producao": "Em produção", "pronto": "Pronto para entregar",
@@ -197,7 +197,9 @@ def gerar_op(item_id: int, dados: dict | None = None, usuario: str = "") -> int:
         item, pedido = _item_e_pedido(c, item_id)
     if pedido["cancelado"]:
         raise ValueError("Pedido cancelado.")
-    qtd = _inteiro(dados.get("quantidade") or int(item["sugestao_op"] + 0.999), "Quantidade", 1)
+    un = unidades.tipo(item.get("unidade"))
+    sugestao = round(item["sugestao_op"], 3) if un == unidades.KG else int(item["sugestao_op"] + 0.999)
+    qtd = unidades.quantidade(dados.get("quantidade") or sugestao, un, "Quantidade")
     oid = ordens.criar({"produto_id": item["produto_id"], "quantidade": qtd, "cliente": pedido["cliente_nome"],
                         "pedido": pedido["numero"], "data_fim_prev": item["prazo"],
                         "maquina_id": dados.get("maquina_id") or None,
@@ -347,6 +349,13 @@ def _montar(c: sqlite3.Connection, pedidos: list[dict], com_detalhe: bool = Fals
         p["previsao_ms"] = max(prev) if prev else None
         p["total"] = round(sum(i["quantidade"] for i in p["itens"]), 4)
         p["total_entregue"] = round(sum(i["entregue"] for i in p["itens"]), 4)
+        tot: dict[str, float] = {}
+        ent: dict[str, float] = {}               # peças e kg não se somam
+        for i in p["itens"]:
+            u = unidades.tipo(i["unidade"])
+            tot[u] = tot.get(u, 0) + i["quantidade"]
+            ent[u] = ent.get(u, 0) + i["entregue"]
+        p["totais"], p["totais_entregue"] = unidades.totais(tot), unidades.totais(ent)
     return pedidos
 
 

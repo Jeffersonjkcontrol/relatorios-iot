@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from app.mes import ritmo as nominal
 from app.mes.db import agora_ms
 
 JANELA_RITMO_MS = 2 * 3600 * 1000     # produção real das últimas 2 h
@@ -36,11 +37,12 @@ def prever(c: sqlite3.Connection, ordens: list[dict], agora: int | None = None) 
             horas = max(agora - min(ini, agora - 15 * 60 * 1000), 15 * 60 * 1000) / 3600000
             if pecas >= MIN_PECAS_RITMO:
                 pecas_h, base = pecas / horas, "real"
-        if pecas_h is None and o.get("ciclo_efetivo_s"):
-            pecas_h, base = 3600 / o["ciclo_efetivo_s"] * (o.get("cavidades_efetivas") or 1), "teorico"
+        if pecas_h is None:
+            pecas_h = nominal.por_hora(o.get("ciclo_efetivo_s"), o.get("cavidades_efetivas"), o.get("unidade"))
+            base = "teorico"
         if not pecas_h:
             continue
-        o["ritmo_h"] = round(pecas_h)
+        o["ritmo_h"] = nominal.arredondar_h(pecas_h, o.get("unidade"))
         o["previsao_base"] = base
         o["previsao_ms"] = int(agora + o["restante"] / pecas_h * 3600000)
         _marcar_atraso(o)
@@ -75,9 +77,9 @@ def _prever_conjuntos(c: sqlite3.Connection, ops: list[dict], agora: int) -> Non
                 horas = max(agora - min(ini, agora - 15 * 60 * 1000), 15 * 60 * 1000) / 3600000
                 if pecas >= MIN_PECAS_RITMO:
                     pecas_h, base = pecas / horas, "real"
-            if pecas_h is None and l.get("ciclo_s"):
-                pecas_h, base = 3600 / l["ciclo_s"] * (l.get("cavidades") or 1), "teorico"
-            l["ritmo_h"], l["previsao_base"] = (round(pecas_h), base) if pecas_h else (None, None)
+            if pecas_h is None:
+                pecas_h, base = nominal.por_hora(l.get("ciclo_s"), l.get("cavidades")), "teorico"
+            l["ritmo_h"], l["previsao_base"] = (nominal.arredondar_h(pecas_h), base) if pecas_h else (None, None)
             if not l.get("restante_pecas"):
                 continue                         # esta peça já fechou a quantidade
             if not pecas_h:
@@ -89,7 +91,7 @@ def _prever_conjuntos(c: sqlite3.Connection, ops: list[dict], agora: int) -> Non
             conj_h = conj if conj_h is None else min(conj_h, conj)
             bases.add(base)
         if fim:
-            o["previsao_ms"], o["ritmo_h"] = fim, round(conj_h)
+            o["previsao_ms"], o["ritmo_h"] = fim, nominal.arredondar_h(conj_h)
             o["previsao_base"] = "teorico" if "teorico" in bases else "real"
             _marcar_atraso(o)
 

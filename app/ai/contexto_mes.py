@@ -34,7 +34,7 @@ ESCOPO = {
 }
 
 CONCEITOS = {
-    NUCLEO: """- OP (ordem de produção): produto, quantidade e máquina. Situações: planejada → liberada → em produção ⇄ pausada → concluída (ou cancelada). Boas = produzidas − refugo. OP de conjunto: vários moldes/máquinas fazem as peças de um mesmo produto.
+    NUCLEO: """- OP (ordem de produção): produto, quantidade e máquina. Situações: planejada → liberada → em produção ⇄ pausada → concluída (ou cancelada). Boas = produzidas − refugo. A quantidade está na unidade do produto: peças (inteiras) ou kg (até 3 casas, campo unidade = kg); peças e kg nunca se somam — os totais vêm separados (pecas, kg). OP de conjunto: vários moldes/máquinas fazem as peças de um mesmo produto.
 - Previsão de término: pelo ritmo real da última hora; sem produção recente, pelo ciclo padrão e cavidades (teórico). "Termina depois da entrega" = vai atrasar; "entrega vencida" = a data já passou.
 - OEE = Disponibilidade × Performance × Qualidade. Tempo programado = período − paradas planejadas. Disponibilidade = (programado − paradas − setup) ÷ programado. Performance = tempo teórico das peças feitas (peças ÷ cavidades × ciclo padrão) ÷ tempo rodando (máx. 100%). Qualidade = boas ÷ total. Máquina sem produção no período fica fora do consolidado. Ao analisar, aponte o componente mais baixo (o gargalo).
 - Paradas: o MES detecta pela máquina; o motivo vem do cartão RFID do motivo batido na máquina ou é apontado na tela. Classes: parada, setup (troca de molde/ajuste) e planejada (não conta na disponibilidade). "Sem motivo apontado" com % baixo de apontamento é problema de disciplina — vale destacar.

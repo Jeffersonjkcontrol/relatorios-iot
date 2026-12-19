@@ -258,6 +258,7 @@ def _resumo_op(o: dict, insp: dict | None = None, hoje: str | None = None) -> di
         "produto": " – ".join(x for x in (o.get("produto_codigo"), o.get("produto_descricao")) if x) or None,
         "molde": o.get("molde_codigo"), "maquina": o.get("exec_maquinas") or o.get("maquina_nome"),
         "quantidade": o.get("quantidade"), "boas": o.get("qtd_boas"), "refugo": o.get("qtd_refugo"),
+        "unidade": "kg" if o.get("unidade") == "KG" else None,      # sem o campo = peças
         "restante": o.get("restante"), "pct_concluido": o.get("pct"),
         "cliente": o.get("cliente"), "pedido": o.get("pedido"), "entrega_prevista": _data_br(prazo),
         "iniciada_ms": o.get("iniciada_ms"), "concluida_ms": o.get("concluida_ms"),
@@ -322,7 +323,7 @@ def t_maquinas_agora(user, maquina: str = "") -> dict:
     maqs = []
     for e in estados:
         d = {"maquina": f'{e["codigo"]} – {e["nome"]}', "situacao": STATUS_MAQUINA.get(e["status"], e["status"]),
-             "pecas_hoje": e.get("pecas_dia"), "ultimo_ciclo_s": e.get("ciclo_s"),
+             "pecas_hoje": e.get("pecas_dia"), "kg_hoje": e.get("kg_dia") or None, "ultimo_ciclo_s": e.get("ciclo_s"),
              "ultimo_ciclo_ms": e.get("ultimo_ciclo_ms"), "operador": e.get("operador")}
         p = e.get("parada")
         if p:
@@ -350,7 +351,8 @@ def t_oee(user, periodo: str = "", inicio: str = "", fim: str = "", maquina: str
     par = producao.paradas(p["ini_ms"], p["fim_ms"], _mid(m), limite=0)
     maqs = [{"maquina": f'{x["codigo"]} – {x["nome"]}', "oee": x.get("oee"),
              "disponibilidade": x.get("disponibilidade"), "performance": x.get("performance"),
-             "qualidade": x.get("qualidade"), "pecas": x.get("pecas"), "refugo": x.get("refugo"),
+             "qualidade": x.get("qualidade"), "pecas": x.get("pecas"), "kg": x.get("kg") or None,
+             "refugo": x.get("refugo"), "unidade_do_refugo": "kg" if x.get("unidade") == "KG" else None,
              "tempo_programado_s": x.get("planejado_s"), "parado_s": x.get("parado_s"), "setup_s": x.get("setup_s"),
              "parada_planejada_s": x.get("planejada_s"),
              "ciclo_padrao_estimado": True if x.get("ciclo_estimado") else None}

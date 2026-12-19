@@ -89,6 +89,27 @@ Estados: planejada → liberada → em produção ⇄ pausada → concluída (ou
 - OP pausada que não volta à máquina em 7 dias é encerrada sozinha (`auto_concluir_dias`).
 - Cartão batido de novo reabre uma OP concluída.
 
+### Unidade: peças ou kg
+
+A quantidade da OP — e do refugo, lote, pedido, estoque e romaneio — está na
+**unidade do produto** (Configurações → Produtos → Unidade):
+
+- **Peças (PC)**, o padrão: número inteiro, como sempre. Outro texto vindo do ERP
+  (UN, CX…) também conta como peça.
+- **Quilos (KG)**: até 3 casas decimais ("1.250,5 kg"); o custo sai por kg, a
+  expedição em kg por volume e o peso do item no romaneio é a própria quantidade.
+- **Peças e kg nunca se somam**: com os dois na fábrica, a produção aparece por
+  unidade ("12.340 pç · 3.420,5 kg"). Fábrica só com peças vê as telas como antes.
+- A unidade trava depois que o produto tem OP, pedido, estoque ou ficha técnica —
+  para a outra unidade, cadastre outro produto.
+- OP de conjunto conta peças: produto em kg não pode ter vários moldes.
+- Produto em kg ainda não tem vazão nominal (kg/h): a previsão usa só o ritmo real,
+  o PCP e os custos avisam "sem vazão nominal" e a performance do OEE fica vazia. O
+  tempo dessa máquina fica fora da performance da fábrica e do desempenho e peças/h
+  do operador — performance desconhecida não conta como 0%. A contagem automática
+  das máquinas continua em peças; o kg medido entra com o módulo Extrusão
+  (`docs/PLANO_EXTRUSAO.md`).
+
 ### Molde da OP
 
 No formulário da OP (Nova OP / editar), o campo **Molde** lista primeiro os moldes
@@ -645,7 +666,9 @@ numero;produto_codigo;produto_descricao;quantidade;maquina;ciclo_padrao_s;data_f
 ```
 
 Obrigatórias: `numero`, `produto_codigo`, `quantidade`. Aceita também `molde_codigo`,
-`cavidades`, `data_inicio_prev`, `pedido`, `observacao`. Reimportar o mesmo arquivo não duplica.
+`cavidades`, `data_inicio_prev`, `pedido`, `observacao` e `produto_unidade` (PC ou KG;
+também `unidade` ou `un` — só vale para produto novo). Quantidade em kg aceita
+decimal ("1500,75"). Reimportar o mesmo arquivo não duplica.
 
 ### API `/api/v1`
 
@@ -658,7 +681,7 @@ Documentação interativa em `/docs` (com login).
 | GET | `/api/v1/status` | situação da coleta |
 | POST | `/api/v1/ordens` | cria/atualiza uma OP ou uma lista, pelo número |
 | GET | `/api/v1/ordens?status=em_producao` | lista OPs |
-| GET | `/api/v1/ordens/{numero}` | uma OP com a produção contada |
+| GET | `/api/v1/ordens/{numero}` | uma OP com a produção contada; `unidade` = PC ou KG (quantidades em kg com até 3 casas) |
 | GET | `/api/v1/apontamentos?desde=&ate=&ordem=` | produção por lote (últimas 24 h se sem datas) |
 | GET | `/api/v1/paradas?desde=&ate=` | paradas com motivo |
 | GET | `/api/v1/lotes/{codigo}` | genealogia do lote |
@@ -727,6 +750,8 @@ app/mes/
   tempo.py             fuso, dia fabril, turnos
   cadastros.py         máquinas, produtos, moldes, matérias-primas, turnos, refugo
   ordens.py            OPs: estados, execuções, auditoria
+  unidades.py          peça × kg: validação, arredondamento, formato, totais por unidade
+  ritmo.py             ritmo nominal (peças ou kg por hora) e tempo ideal — conta única
   conjunto.py          OP de vários moldes (ordem_moldes): conjuntos completos
   lotes.py             atribuição de produção a OP e lote
   ingestao.py          pontos da plataforma -> ciclos, contagens, paradas
@@ -753,6 +778,9 @@ app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
 - **Totais** (`ordens.qtd_*`, `lotes.pecas`) são sempre recalculados a partir dos
   fatos, nunca incrementados.
 - **Ingestão idempotente**: reprocessar os mesmos pontos não duplica nada.
+- **Unidade**: campos `pecas*` e `refugo` dos totais são só peças; kg vem em `kg*`,
+  `refugo_kg` e `totais` (lista por unidade). Nunca somar os dois. Ritmo nominal só
+  por `ritmo.py`.
 - **Testes**: `python_runtime\python.exe -m pip install -r requirements-dev.txt`,
   depois `python_runtime\python.exe -m pytest tests -q`. Não tocam na plataforma
   nem no banco real.

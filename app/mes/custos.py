@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from app.mes import config, ordens
+from app.mes import config, ordens, unidades
+from app.mes import ritmo as nominal
 from app.mes.cadastros import _decimal
 from app.mes.db import agora_ms, get_conn
 
@@ -60,14 +61,15 @@ def _calcular(c: sqlite3.Connection, o: dict, custo_maq: dict[int, tuple[str, fl
     if isinstance(maq_plan, sqlite3.Row):
         maq_plan = maq_plan[0]
     hora_std = (custo_maq.get(maq_plan, ("", None))[1] if maq_plan else None) or hora_padrao
-    ritmo = 3600 / o["ciclo_efetivo_s"] * (o["cavidades_efetivas"] or 1) if o.get("ciclo_efetivo_s") else None
+    unidade = o.get("unidade") or unidades.PC
+    ritmo = nominal.por_hora(o.get("ciclo_efetivo_s"), o["cavidades_efetivas"], unidade)
     maq_std = None
     if o.get("linhas"):
         # conjunto: soma, peça a peça, a hora da máquina dela × tempo das peças de 1 conjunto
         maq_std = 0.0
         for l in o["linhas"]:
             hora_l = (custo_maq.get(l["maquina_id"], ("", None))[1] if l["maquina_id"] else None) or hora_padrao
-            ritmo_l = 3600 / l["ciclo_s"] * (l["cavidades"] or 1) if l.get("ciclo_s") else None
+            ritmo_l = nominal.por_hora(l.get("ciclo_s"), l["cavidades"])
             if not ritmo_l:
                 faltando.append(f"ciclo padrão do molde {l['molde_codigo']}")
                 maq_std = None
@@ -78,7 +80,7 @@ def _calcular(c: sqlite3.Connection, o: dict, custo_maq: dict[int, tuple[str, fl
                 break
             maq_std += hora_l * l["pecas_por_conjunto"] / ritmo_l
     elif not ritmo:
-        faltando.append("ciclo padrão")
+        faltando.append(nominal.falta(unidade))
     elif hora_std is None:
         faltando.append("custo da hora-máquina")
     else:
@@ -86,7 +88,7 @@ def _calcular(c: sqlite3.Connection, o: dict, custo_maq: dict[int, tuple[str, fl
     padrao_peca = round(mp_std + (maq_std or 0), 6)
     # ---------------- real: matéria-prima
     produzida, refugo = o["qtd_produzida"] or 0, o["qtd_refugo"] or 0
-    boas = max(0, produzida - refugo)
+    boas = unidades.arredondar(max(0, produzida - refugo), unidade)
     linhas_mp = []
     consumo = c.execute(
         "SELECT e.item_id AS mp_id, e.lote_mp_id, -SUM(e.quantidade) AS qtd, m.codigo, m.descricao, m.unidade, "
@@ -134,7 +136,7 @@ def _calcular(c: sqlite3.Connection, o: dict, custo_maq: dict[int, tuple[str, fl
         "status_rotulo": ordens.ROTULOS.get(o["status"], o["status"]),
         "produto_id": o["produto_id"], "produto_codigo": o["produto_codigo"], "produto": o["produto_descricao"],
         "cliente": o["cliente"], "pedido": o["pedido"], "quantidade": o["quantidade"],
-        "produzida": produzida, "refugo": refugo, "boas": boas, "horas": round(horas, 2),
+        "unidade": unidade, "sigla": unidades.sigla(unidade), "produzida": produzida, "refugo": refugo, "boas": boas, "horas": round(horas, 2),
         "concluida_ms": o["concluida_ms"], "iniciada_ms": o["iniciada_ms"],
         "mp_real": round(mp_real, 2), "maquina_real": round(maq_real, 2), "total_real": round(total, 2),
         "real_peca": round(real_peca, 6) if real_peca is not None else None,
@@ -153,7 +155,7 @@ def _calcular(c: sqlite3.Connection, o: dict, custo_maq: dict[int, tuple[str, fl
                          "por_peca": m["quantidade"], "perda_pct": m["perda_pct"], "custo_unitario": m["custo_unitario"],
                          "valor_peca": round(m["quantidade"] * (1 + (m["perda_pct"] or 0) / 100) * m["custo_unitario"], 6)
                          if m["custo_unitario"] is not None else None} for m in mats]
-        out["ritmo_h"] = round(ritmo) if ritmo else None
+        out["ritmo_h"] = nominal.arredondar_h(ritmo, unidade)
         out["custo_hora_padrao"] = hora_std
     return out
 
@@ -185,7 +187,8 @@ def listar(dias: int = 30, busca: str = "", agora: int | None = None) -> dict:
         if x["status"] != "concluida" or not x["boas"]:
             continue
         p = por.setdefault(x["produto_id"], {"produto_id": x["produto_id"], "produto_codigo": x["produto_codigo"],
-                                             "produto": x["produto"], "ops": 0, "boas": 0, "total_real": 0.0,
+                                             "produto": x["produto"], "unidade": x["unidade"],
+                                             "sigla": x["sigla"], "ops": 0, "boas": 0, "total_real": 0.0,
                                              "padrao_peca": x["padrao_peca"], "refugo_valor": 0.0, "completo": True})
         p["ops"] += 1
         p["boas"] += x["boas"]

@@ -48,7 +48,7 @@
   <div id="co-mps"></div>
   <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Hora-máquina</h3>
   <div id="co-maq"></div>
-  <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Custo-padrão por peça</h3>
+  <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Custo-padrão por <span id="co-un">peça</span></h3>
   <div id="co-padrao"></div>
   <div class="actions"><span style="flex:1"></span><button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
 </dialog>
@@ -60,6 +60,10 @@
 const PODE_CUSTO = PODE.custos && MODS.custos === 'ativo';
 document.querySelectorAll('.pode-custo').forEach(el => el.hidden = !PODE_CUSTO);
 const peca = n => brl(n, 4);
+// produto em kg: quantidades com 3 casas e custo por kg (o resto continua por peça)
+const KG = un => un === 'KG';
+const qtdUn = (n, un) => KG(un) ? num(n, 3) + ' kg' : num(n, 0);
+const porUn = (n, un) => n == null || !KG(un) ? peca(n) : peca(n) + '/kg';
 const FONTE = {lote: 'preço do lote', 'padrão': 'custo-padrão', ficha: 'ficha (sem baixa)'};
 function chipVar(v) {
   if (v == null) return '—';
@@ -77,17 +81,17 @@ async function tabela() {
   $('tab-custos').innerHTML = custosDados.ordens.map(x => `<tr>
     <td><strong>${esc(x.numero)}</strong>${x.cliente ? '<br><span class="hint">' + esc(x.cliente) + '</span>' : ''}</td>
     <td><code>${esc(x.produto_codigo)}</code> ${esc(x.produto)}</td><td>${esc(x.status_rotulo)}</td>
-    <td class="num">${num(x.boas, 0)}</td><td class="num">${num(x.horas, 1)}</td>
+    <td class="num">${qtdUn(x.boas, x.unidade)}</td><td class="num">${num(x.horas, 1)}</td>
     <td class="num">${brl(x.mp_real)}${x.mp_teorico ? ' <span class="chip" title="Sem baixa no estoque: produzidas × ficha">ficha</span>' : ''}</td>
     <td class="num">${brl(x.maquina_real)}</td><td class="num"><strong>${brl(x.total_real)}</strong></td>
-    <td class="num">${peca(x.real_peca)}</td><td class="num">${peca(x.padrao_peca)}</td>
+    <td class="num">${porUn(x.real_peca, x.unidade)}</td><td class="num">${porUn(x.padrao_peca, x.unidade)}</td>
     <td class="num">${chipVar(x.variacao_pct)}${incompleto(x)}</td>
     <td style="text-align:right;"><button class="btn-link" data-cop="${x.ordem_id}">ver</button></td></tr>`).join('')
     || '<tr><td colspan="12" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma OP produzida no período.</td></tr>';
   document.querySelectorAll('[data-cop]').forEach(b => b.onclick = () => verCusto(Number(b.dataset.cop)));
   $('tab-custos-prod').innerHTML = custosDados.produtos.map(p => `<tr>
-    <td><code>${esc(p.produto_codigo)}</code> ${esc(p.produto)}</td><td class="num">${p.ops}</td><td class="num">${num(p.boas, 0)}</td>
-    <td class="num">${brl(p.total_real)}</td><td class="num"><strong>${peca(p.real_peca)}</strong></td><td class="num">${peca(p.padrao_peca)}</td>
+    <td><code>${esc(p.produto_codigo)}</code> ${esc(p.produto)}</td><td class="num">${p.ops}</td><td class="num">${qtdUn(p.boas, p.unidade)}</td>
+    <td class="num">${brl(p.total_real)}</td><td class="num"><strong>${porUn(p.real_peca, p.unidade)}</strong></td><td class="num">${porUn(p.padrao_peca, p.unidade)}</td>
     <td class="num">${chipVar(p.variacao_pct)}${p.completo ? '' : ' <span class="chip chip-alerta">incompleto</span>'}</td><td class="num">${brl(p.refugo_valor)}</td></tr>`).join('')
     || '<tr><td colspan="8" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma OP concluída no período.</td></tr>';
 }
@@ -97,10 +101,12 @@ $('busca-custos').oninput = debounced(tabela, 300);
 async function verCusto(id) {
   const d = await jget('/api/mes/custos/ordens/' + id);
   $('co-numero').textContent = d.numero;
-  $('co-info').innerHTML = `<code>${esc(d.produto_codigo)}</code> ${esc(d.produto)} · ${esc(d.status_rotulo)} · ${num(d.produzida, 0)} produzidas, ${num(d.refugo, 0)} refugo, <strong>${num(d.boas, 0)} boas</strong>` +
+  $('co-info').innerHTML = `<code>${esc(d.produto_codigo)}</code> ${esc(d.produto)} · ${esc(d.status_rotulo)} · ${qtdUn(d.produzida, d.unidade)} produzidas, ${qtdUn(d.refugo, d.unidade)} refugo, <strong>${qtdUn(d.boas, d.unidade)} boas</strong>` +
     (d.faltando.length ? `<br><span class="chip chip-alerta">incompleto</span> falta: ${esc(d.faltando.join(', '))}` : '');
   const st = (lbl, val) => `<div class="stat"><span class="lbl">${lbl}</span><span class="val">${val}</span></div>`;
-  $('co-kpis').innerHTML = st('Total real', brl(d.total_real)) + st('Real por peça boa', peca(d.real_peca)) + st('Padrão por peça', peca(d.padrao_peca)) +
+  const un = KG(d.unidade) ? 'kg' : 'peça';
+  $('co-un').textContent = un;
+  $('co-kpis').innerHTML = st('Total real', brl(d.total_real)) + st(KG(d.unidade) ? 'Real por kg bom' : 'Real por peça boa', peca(d.real_peca)) + st('Padrão por ' + un, peca(d.padrao_peca)) +
     st('Variação', chipVar(d.variacao_pct)) + st('Refugo custou', brl(d.refugo_valor));
   $('co-mps').innerHTML = d.materiais.length ? '<table class="moldes-table"><thead><tr><th>Matéria-prima</th><th>Lote</th><th class="num">Quantidade</th><th class="num">Custo unit.</th><th>Origem do custo</th><th class="num">Valor</th></tr></thead><tbody>' +
     d.materiais.map(m => `<tr><td><code>${esc(m.mp_codigo)}</code> ${esc(m.mp_descricao)}</td><td>${esc(m.lote)}</td><td class="num">${num(m.quantidade)} ${esc(m.unidade)}</td>
@@ -109,10 +115,10 @@ async function verCusto(id) {
   $('co-maq').innerHTML = d.maquinas.length ? '<table class="moldes-table"><thead><tr><th>Máquina</th><th class="num">Horas</th><th class="num">R$/h</th><th class="num">Valor</th></tr></thead><tbody>' +
     d.maquinas.map(m => `<tr><td>${esc(m.maquina)}</td><td class="num">${num(m.horas, 2)}</td><td class="num">${brl(m.custo_hora)}</td><td class="num">${brl(m.valor)}</td></tr>`).join('') + '</tbody></table>'
     : '<p class="hint">A OP ainda não rodou.</p>';
-  $('co-padrao').innerHTML = '<table class="moldes-table"><thead><tr><th>Item</th><th class="num">Por peça</th><th class="num">Custo unit.</th><th class="num">Valor por peça</th></tr></thead><tbody>' +
+  $('co-padrao').innerHTML = `<table class="moldes-table"><thead><tr><th>Item</th><th class="num">Por ${un}</th><th class="num">Custo unit.</th><th class="num">Valor por ${un}</th></tr></thead><tbody>` +
     d.ficha.map(m => `<tr><td><code>${esc(m.mp_codigo)}</code> ${esc(m.mp_descricao)}${m.perda_pct ? ` (+${num(m.perda_pct, 1)}% perda)` : ''}</td><td class="num">${num(m.por_peca, 6)} ${esc(m.unidade)}</td>
       <td class="num">${brl(m.custo_unitario, 4)}</td><td class="num">${peca(m.valor_peca)}</td></tr>`).join('') +
-    `<tr><td>Hora-máquina ${d.ritmo_h ? `(${num(d.ritmo_h, 0)} peças/h)` : '(sem ciclo padrão)'}</td><td></td><td class="num">${brl(d.custo_hora_padrao)}/h</td><td class="num">${peca(d.padrao_maquina_peca)}</td></tr>` +
+    `<tr><td>Hora-máquina ${d.ritmo_h ? `(${KG(d.unidade) ? num(d.ritmo_h, 1) + ' kg' : num(d.ritmo_h, 0) + ' peças'}/h)` : KG(d.unidade) ? '(sem vazão nominal)' : '(sem ciclo padrão)'}</td><td></td><td class="num">${brl(d.custo_hora_padrao)}/h</td><td class="num">${peca(d.padrao_maquina_peca)}</td></tr>` +
     `<tr><td><strong>Total</strong></td><td></td><td></td><td class="num"><strong>${peca(d.padrao_peca)}</strong></td></tr></tbody></table>`;
   $('dlg-custo-op').showModal();
 }

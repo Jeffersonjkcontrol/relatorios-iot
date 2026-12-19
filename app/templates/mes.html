@@ -291,11 +291,13 @@ const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 
 const PODE = {{ pode | tojson }};
 const QUALIDADE = '{{ mod_qualidade }}';   // ativo | leitura | desligado
 const ESTOQUE_VISIVEL = {{ 'true' if (modulos.modulos|selectattr('id', 'equalto', 'estoque')|first).estado != 'desligado' and (pode.cadastros or pode.estoque or pode.op_planejar) else 'false' }};
-const { jget } = window.app;
+const { jget, fmtQtd, fmtTotais, temKg } = window.app;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => Number(n || 0).toLocaleString('pt-BR');
 const pct = v => v == null ? '—' : (v * 100).toFixed(1).replace('.', ',') + '%';
+// peças e kg lado a lado, nunca somados (só kg: só o kg; só peças: o número, como sempre)
+const pcKg = (pecas, kg) => kg && !pecas ? fmtQtd(kg, 'KG') : num(pecas) + (kg ? ' pç · ' + fmtQtd(kg, 'KG') : '');
 const hora = ms => ms ? new Date(ms).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '—';
 function dur(s) {
   if (s == null) return '—';
@@ -334,7 +336,7 @@ async function geral() {
   const m = r.maquinas, o = r.oee;
   $('kpis').innerHTML =
     stat('Produzindo', `${m.produzindo} de ${r.total_maquinas}`) + stat('Paradas', m.parada) + stat('Ociosas', m.ociosa) +
-    stat('Peças no período', num(o.pecas)) + stat('OEE', pct(o.oee)) + stat('OPs em produção', r.ops_em_producao) +
+    stat(temKg(o.totais) ? 'Produção no período' : 'Peças no período', fmtTotais(o.totais)) + stat('OEE', pct(o.oee)) + stat('OPs em produção', r.ops_em_producao) +
     stat('Paradas com motivo', r.paradas.pct_apontadas == null ? '—' : String(r.paradas.pct_apontadas).replace('.', ',') + '%');
   $('mes-sub').textContent = r.periodo.rotulo + ' · ' + r.total_maquinas + ' máquinas';
   grade();
@@ -384,7 +386,7 @@ function grade() {
         <div class="live-card-label">${op ? 'OP ' + esc(op.numero) : 'sem OP'}</div></div>
         <span class="live-status-badge live-${LIVE[m.status]}">${ROTULO[m.status]}</span></div>
       <div class="live-card-val">${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<span class="live-card-unit">s</span></div>
-      <div class="live-card-meta"><span>${num(m.pecas_dia)} peças hoje</span><span>${op ? num(op.boas) + (op.quantidade ? ' / ' + num(op.quantidade) : '') : ''}</span></div>
+      <div class="live-card-meta"><span>${temKg(m.producao_dia) ? fmtTotais(m.producao_dia) : num(m.pecas_dia) + ' peças'} hoje</span><span>${op ? fmtQtd(op.boas, op.unidade) + (op.quantidade ? ' / ' + fmtQtd(op.quantidade, op.unidade) : '') : ''}</span></div>
       ${barra}
       <div class="live-card-foot">${p ? `Parada há ${dur(p.duracao_s)} — <strong>${esc(p.nome)}</strong><br>` : ''}
         ${op && op.produto ? esc(op.produto) + '<br>' : ''}
@@ -400,16 +402,19 @@ document.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => {
 /* ---------------- produção ---------------- */
 async function producao() {
   const d = await jget('/api/mes/producao?' + q());
-  const horas = d.por_hora, max = Math.max(1, ...horas.map(h => h.pecas));
+  // o gráfico é de uma unidade só: peças; kg quando o período só teve kg (o outro vai na dica)
+  const soKg = d.por_hora.some(h => h.kg) && !d.por_hora.some(h => h.pecas);
+  const val = h => soKg ? h.kg : h.pecas, rot = n => soKg ? fmtQtd(n, 'KG') : num(n);
+  const horas = d.por_hora, max = Math.max(soKg ? 0.001 : 1, ...horas.map(val));
   const passo = Math.ceil(horas.length / 24);
   $('graf-horas').innerHTML = horas.length ? horas.map((h, i) =>
-    `<div class="barra" title="${new Date(h.hora_ms).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}: ${num(h.pecas)} peças">
-       <span class="barra-v">${h.pecas === max ? num(h.pecas) : ''}</span>
-       <i style="height:${h.pecas / max * 100}%"></i>
+    `<div class="barra" title="${new Date(h.hora_ms).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}: ${soKg ? fmtQtd(h.kg, 'KG') : num(h.pecas) + ' peças' + (h.kg ? ' · ' + fmtQtd(h.kg, 'KG') : '')}">
+       <span class="barra-v">${val(h) === max ? rot(val(h)) : ''}</span>
+       <i style="height:${val(h) / max * 100}%"></i>
        <span class="barra-x">${i % passo === 0 ? h.rotulo.slice(0, 2) + 'h' : ''}</span></div>`).join('')
     : '<p class="hint">Sem produção no período.</p>';
   $('tab-maquinas').innerHTML = d.por_maquina.map(m => `<tr><td><strong>${esc(m.nome)}</strong></td>
-    <td class="num">${num(m.pecas)}</td><td class="num">${m.ciclo_medio_s == null ? '—' : String(m.ciclo_medio_s).replace('.', ',') + ' s'}</td>
+    <td class="num">${pcKg(m.pecas, m.kg)}</td><td class="num">${m.ciclo_medio_s == null ? '—' : String(m.ciclo_medio_s).replace('.', ',') + ' s'}</td>
     <td class="num">${num(m.leituras)}</td></tr>`).join('');
 }
 
@@ -446,11 +451,11 @@ async function oee() {
   const d = await jget('/api/mes/oee?' + q()), g = d.geral;
   $('oee-kpis').innerHTML = stat('OEE', pct(g.oee)) + stat('Disponibilidade', pct(g.disponibilidade)) +
     stat('Performance', pct(g.performance)) + stat('Qualidade', pct(g.qualidade)) +
-    stat('Peças', num(g.pecas)) + stat('Máquinas com produção', g.maquinas_com_producao);
+    stat(temKg(g.totais) ? 'Produção' : 'Peças', fmtTotais(g.totais)) + stat('Máquinas com produção', g.maquinas_com_producao);
   $('tab-oee').innerHTML = d.maquinas.map(m => `<tr><td><strong>${esc(m.nome)}</strong></td>
     <td class="num"><strong>${pct(m.oee)}</strong></td><td class="num">${pct(m.disponibilidade)}</td>
-    <td class="num">${pct(m.performance)}${m.ciclo_estimado ? ' *' : ''}</td><td class="num">${pct(m.qualidade)}</td>
-    <td class="num">${num(m.pecas)}</td><td class="num">${dur(m.parado_s)}</td></tr>`).join('');
+    <td class="num">${pct(m.performance)}${m.ciclo_estimado ? ' *' : ''}${m.sem_ritmo_nominal ? ' <span class="hint" title="Sem vazão nominal (kg/h) cadastrada: a performance do kg chega com o módulo Extrusão">sem vazão</span>' : ''}</td><td class="num">${pct(m.qualidade)}</td>
+    <td class="num">${pcKg(m.pecas, m.kg)}</td><td class="num">${dur(m.parado_s)}</td></tr>`).join('');
 }
 
 /* ---------------- ordens ---------------- */
@@ -461,8 +466,8 @@ async function ordensAba() {
   $('tab-ordens').innerHTML = d.ordens.map(o => `<tr>
     <td><strong>${esc(o.numero)}</strong>${o.inspecao && o.inspecao.atrasada ? ' <span class="chip chip-alerta" title="Plano: a cada ' + o.inspecao.intervalo_min + ' min">inspeção atrasada</span>' : ''}</td>
     <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : '<span class="chip chip-alerta">sem cadastro</span>'}${o.conjunto ? ` <span class="chip" title="Produto completo feito com ${o.linhas.length} moldes">conjunto · ${o.linhas.length} moldes</span>` : ''}</td>
-    <td>${celMaquinaOp(o)}</td><td class="num"${o.conjunto ? ' title="conjuntos completos com peças boas"' : ''}>${num(o.qtd_boas)}</td>
-    <td class="num">${o.quantidade ? num(o.quantidade) : '—'}</td>
+    <td>${celMaquinaOp(o)}</td><td class="num"${o.conjunto ? ' title="conjuntos completos com peças boas"' : ''}>${fmtQtd(o.qtd_boas, o.unidade)}</td>
+    <td class="num">${o.quantidade ? fmtQtd(o.quantidade, o.unidade) : '—'}</td>
     <td>${o.pct == null ? '' : `<div class="prog" title="${o.pct}%"><i style="width:${o.pct}%"></i></div>`}</td>
     <td>${previsaoOp(o)}</td>
     <td>${esc(o.origem_rotulo)}</td>
@@ -473,7 +478,8 @@ async function ordensAba() {
 }
 function previsaoOp(o) {
   if (!o.previsao_ms) return o.status === 'em_producao' && o.restante ? '<span class="hint">sem ritmo ainda</span>' : '';
-  const titulo = `${num(o.ritmo_h)} peças/h — ${o.previsao_base === 'real' ? 'ritmo real das últimas 2 h' : 'pelo ciclo padrão (sem produção recente)'}`;
+  const kg = o.unidade === 'KG';
+  const titulo = `${kg ? fmtQtd(o.ritmo_h, 'KG') : num(o.ritmo_h) + ' peças'}/h — ${o.previsao_base === 'real' ? 'ritmo real das últimas 2 h' : (kg ? 'pela vazão nominal' : 'pelo ciclo padrão') + ' (sem produção recente)'}`;
   return `<span title="${titulo}">${hora(o.previsao_ms)}</span>${o.previsao_base === 'teorico' ? ' <span class="chip">teórico</span>' : ''}${o.atrasada ? ' <span class="chip chip-critico">depois da entrega</span>' : ''}`;
 }
 function celMaquinaOp(o) {
@@ -517,6 +523,7 @@ async function abrirOp(o) {
   if (o) for (const k of ['numero', 'produto_codigo', 'ciclo_padrao_s', 'cavidades', 'data_fim_prev', 'cliente', 'pedido'])
     f[k].value = o[k] ?? '';
   if (o && o.quantidade) f.quantidade.value = o.quantidade;
+  passoQuantidade();
   f.molde_id.innerHTML = opcoesMolde(o && o.molde_id);
   $('op-linhas').innerHTML = (o && o.conjunto ? o.linhas : []).map(linhaConjunto).join('');
   $('op-eh-conjunto').checked = !!(o && o.conjunto);
@@ -576,7 +583,13 @@ async function sugerirConjunto() {
 }
 $('op-eh-conjunto').onchange = modoConjunto;
 $('form-op').molde_id.onchange = dicaMolde;
-$('form-op').produto_codigo.onchange = () => sugerirConjunto().catch(() => {});
+$('form-op').produto_codigo.onchange = () => { passoQuantidade(); sugerirConjunto().catch(() => {}); };
+// quantidade na unidade do produto: kg aceita 3 casas; peça, inteiro
+function passoQuantidade() {
+  const p = produtoDoForm(), kg = !!p && String(p.unidade || '').toUpperCase() === 'KG', q = $('form-op').quantidade;
+  q.step = kg ? '0.001' : '1'; q.min = kg ? '0.001' : '1';
+  q.closest('label').firstChild.textContent = kg ? 'Quantidade planejada (kg)' : 'Quantidade planejada';
+}
 $('op-add-linha').onclick = () => $('op-linhas').insertAdjacentHTML('beforeend', linhaConjunto({}));
 $('op-linhas').onclick = ev => { if (ev.target.matches('[data-rm-linha]')) ev.target.closest('tr').remove(); };
 async function acaoOp(acao, o) {
@@ -596,6 +609,10 @@ async function acaoOp(acao, o) {
   if (acao === 'refugo') {
     await carregarBase();
     $('form-ref').reset(); $('ref-erro').textContent = ''; $('ref-num').textContent = o.numero; $('form-ref').dataset.id = o.id;
+    const refQtd = $('form-ref').quantidade, refKg = o.unidade === 'KG';
+    refQtd.step = refKg ? '0.001' : '1'; refQtd.min = refKg ? '0.001' : '1';
+    refQtd.closest('label').firstChild.textContent = refKg ? 'Quantidade (kg)' : 'Quantidade';
+    $('form-ref').dataset.unidade = o.unidade || 'PC';
     $('form-ref').motivo_id.innerHTML = base.motivos_refugo.map(m => `<option value="${m.id}">${esc(m.descricao)}</option>`).join('');
     // conjunto: o refugo é de uma peça — a máquina diz qual
     const peca = $('form-ref').maquina_id, comPeca = o.conjunto && o.linhas.some(l => l.maquina_id);
@@ -614,7 +631,7 @@ async function acaoOp(acao, o) {
 async function listarRefugos(ordemId) {
   const lista = await jget('/api/mes/refugos?ordem_id=' + ordemId);
   $('ref-lista').innerHTML = lista.length ? '<table class="moldes-table"><thead><tr><th>Quando</th><th class="num">Qtd</th><th>Motivo</th><th>Quem</th></tr></thead><tbody>' +
-    lista.map(r => `<tr><td class="num">${hora(r.ts_ms)}</td><td class="num">${num(r.quantidade)}</td><td>${esc(r.motivo_descricao || '')}</td><td>${esc(r.usuario)}</td></tr>`).join('') +
+    lista.map(r => `<tr><td class="num">${hora(r.ts_ms)}</td><td class="num">${fmtQtd(r.quantidade, $('form-ref').dataset.unidade)}</td><td>${esc(r.motivo_descricao || '')}</td><td>${esc(r.usuario)}</td></tr>`).join('') +
     '</tbody></table>' : '<p class="hint">Nenhum refugo apontado nesta OP.</p>';
 }
 /* ---- matéria-prima abastecida na máquina da OP ---- */

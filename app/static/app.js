@@ -1,5 +1,5 @@
 // Codigo compartilhado entre todas as paginas
-// API publica: window.app.{currentPlatform, setPlatform, jget, setDatalist, debounced}
+// API publica: window.app.{currentPlatform, setPlatform, jget, setDatalist, debounced, fmtQtd, fmtTotais, temKg}
 
 (function () {
   const STORAGE_PLATFORM = 'relatorios_ubidots_platform';
@@ -122,6 +122,23 @@
     ).join('');
   }
 
+  /* Quantidade na unidade do produto (app/mes/unidades.py): peça inteira, kg com até
+     3 casas. Só o kg leva a sigla; peça continua só o número, como sempre foi (pç
+     aparece quando há peças e kg lado a lado). Peças e kg nunca se somam: os totais
+     chegam do servidor por unidade. */
+  const ehKg = un => String(un || '').toUpperCase() === 'KG';
+  function fmtQtd(n, un, sempreSigla = false) {
+    if (n == null) return '—';
+    const s = Number(n).toLocaleString('pt-BR', {maximumFractionDigits: ehKg(un) ? 3 : 0});
+    return ehKg(un) ? s + ' kg' : (sempreSigla ? s + ' pç' : s);
+  }
+  function fmtTotais(lista) {
+    const l = lista && lista.length ? lista : [{quantidade: 0, unidade: 'PC'}];
+    const misto = l.some(t => ehKg(t.unidade));
+    return l.map(t => fmtQtd(t.quantidade, t.unidade, misto)).join(' · ');
+  }
+  const temKg = lista => (lista || []).some(t => ehKg(t.unidade));
+
   function debounced(fn, ms = 400) {
     let t;
     return function (...args) {
@@ -138,6 +155,9 @@
     jget,
     setDatalist,
     debounced,
+    fmtQtd,
+    fmtTotais,
+    temKg,
     platformLabels: PLATFORM_LABELS,
   };
 

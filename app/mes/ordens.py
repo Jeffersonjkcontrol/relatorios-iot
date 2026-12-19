@@ -19,12 +19,15 @@ jeitos de uma execução nascer (coluna `origem`):
 OP cujo número aparece no cartão e ainda não existe aqui é criada na hora
 (origem 'chao'), sem produto nem quantidade; o ERP/PCP completa depois pelo
 mesmo número.
+
+A quantidade está na unidade do produto (`unidades.py`): peça é inteiro, kg aceita
+3 casas. OP sem produto conta peça.
 """
 from __future__ import annotations
 
 import sqlite3
 
-from app.mes import cadastros, conjunto, eventos, lotes, tempo
+from app.mes import cadastros, conjunto, eventos, lotes, tempo, unidades
 from app.mes.db import agora_ms, get_conn
 
 ESTADOS = ("planejada", "liberada", "em_producao", "pausada", "concluida", "cancelada")
@@ -38,7 +41,7 @@ TOLERANCIA_FUTURO_MS = 60_000
 
 _SQL = """
     SELECT o.*,
-           p.codigo AS produto_codigo, p.descricao AS produto_descricao,
+           p.codigo AS produto_codigo, p.descricao AS produto_descricao, p.unidade AS produto_unidade,
            p.ciclo_padrao_s AS produto_ciclo_s, p.cavidades AS produto_cavidades,
            m.codigo AS molde_codigo, m.descricao AS molde_descricao,
            m.cavidades AS molde_cavidades, m.ciclo_padrao_s AS molde_ciclo_s,
@@ -65,10 +68,15 @@ class OrdemNaoEncontrada(ValueError):
 # ------------------------------------------------------------------- leitura
 def _enriquecer(row: sqlite3.Row) -> dict:
     o = dict(row)
-    boas = max(0, o["qtd_produzida"] - o["qtd_refugo"])
+    un = o["unidade"] = unidades.tipo(o.get("produto_unidade"))
+    o["sigla"] = unidades.sigla(un)
+    boas = unidades.arredondar(max(0, o["qtd_produzida"] - o["qtd_refugo"]), un)
     o["qtd_boas"] = boas
+    if un == unidades.KG:                  # soma de decimais no SQLite: tira o ruído
+        o["qtd_produzida"] = round(o["qtd_produzida"], 3)
+        o["qtd_refugo"] = round(o["qtd_refugo"], 3)
     if o["quantidade"] > 0:
-        o["restante"] = max(0, o["quantidade"] - boas)
+        o["restante"] = unidades.arredondar(max(0, o["quantidade"] - boas), un)
         o["pct"] = round(min(100.0, boas / o["quantidade"] * 100), 1)
     else:                                   # quantidade ainda não informada
         o["restante"] = None
@@ -194,7 +202,7 @@ def payload(c: sqlite3.Connection, ordem_id: int) -> dict:
         "ref_externa": o["ref_externa"],
         "produto_codigo": o["produto_codigo"], "produto_descricao": o["produto_descricao"],
         "molde_codigo": o["molde_codigo"], "maquina": o["maquina_codigo"],
-        "quantidade": o["quantidade"], "qtd_produzida": o["qtd_produzida"],
+        "quantidade": o["quantidade"], "unidade": o["unidade"], "qtd_produzida": o["qtd_produzida"],
         "qtd_refugo": o["qtd_refugo"], "qtd_boas": o["qtd_boas"], "pct": o["pct"],
         "cliente": o["cliente"], "pedido": o["pedido"],
         "data_inicio_prev": o["data_inicio_prev"], "data_fim_prev": o["data_fim_prev"],
@@ -271,7 +279,7 @@ def _resolver_referencias(dados: dict, origem: str) -> dict:
                 raise ValueError(f"Produto '{codigo}' não cadastrado.")
             pid = cadastros.garantir_produto(
                 codigo, str(dados.get("produto_descricao") or ""), origem,
-                str(dados.get("cliente") or ""))
+                str(dados.get("cliente") or ""), str(dados.get("produto_unidade") or ""))
             produto = cadastros.obter_produto(pid)
     elif molde and molde.get("produto_id"):
         produto = cadastros.obter_produto(molde["produto_id"])
@@ -292,10 +300,10 @@ def _resolver_referencias(dados: dict, origem: str) -> dict:
     return out
 
 
-def _campos_comuns(dados: dict) -> dict:
+def _campos_comuns(dados: dict, unidade: str = unidades.PC) -> dict:
     out: dict = {}
     if "quantidade" in dados:
-        out["quantidade"] = cadastros._inteiro(dados["quantidade"], "Quantidade", 1)
+        out["quantidade"] = unidades.quantidade(dados["quantidade"], unidade, "Quantidade")
     if "cavidades" in dados:
         out["cavidades"] = cadastros._inteiro(dados["cavidades"], "Cavidades", 1, 128, obrigatorio=False)
     if "ciclo_padrao_s" in dados:
@@ -338,11 +346,14 @@ def _linhas_recebidas(dados: dict, origem: str) -> list[dict] | None:
     return conjunto.normalizar(dados["moldes"], origem)
 
 
-def _aplicar_linhas(refs: dict, campos: dict, linhas: list[dict] | None) -> list[dict]:
+def _aplicar_linhas(refs: dict, campos: dict, linhas: list[dict] | None,
+                   unidade: str = unidades.PC) -> list[dict]:
     """Molde/máquina da OP a partir das linhas. Devolve as linhas do conjunto (2+)
     ou [] — uma linha só vira OP normal com aquele molde."""
     if not linhas:
         return []
+    if len(linhas) > 1 and unidade == unidades.KG:
+        raise ValueError("OP de conjunto conta peças — o produto está em kg.")
     refs["molde_id"] = linhas[0]["molde_id"]
     if linhas[0]["maquina_id"]:
         refs["maquina_id"] = linhas[0]["maquina_id"]
@@ -359,8 +370,10 @@ def criar(dados: dict, usuario: str = "", origem: str = "manual") -> int:
     refs = _resolver_referencias(dados, origem)
     if not refs["produto_id"]:
         raise ValueError("Informe o produto da ordem.")
-    campos = _campos_comuns(dados)
-    linhas = _aplicar_linhas(refs, campos, linhas)
+    with get_conn() as c:
+        unidade = unidades.do_produto(c, refs["produto_id"])
+    campos = _campos_comuns(dados, unidade)
+    linhas = _aplicar_linhas(refs, campos, linhas, unidade)
     if not linhas:
         _aplicar_roteiro(refs)
     if "quantidade" not in campos:
@@ -419,10 +432,12 @@ def atualizar(ordem_id: int, dados: dict, usuario: str = "", origem: str = "manu
     refs_enviadas = any(k in dados for k in (
         "produto_id", "produto_codigo", "molde_id", "molde_codigo", "maquina_id", "maquina"))
     refs = _resolver_referencias(dados, origem) if refs_enviadas else {}
-    campos = _campos_comuns(dados)
     linhas = _linhas_recebidas(dados, origem)
     with get_conn() as c:
         o = _obter(c, ordem_id)
+        produto_novo = refs.get("produto_id") if any(k in dados for k in ("produto_id", "produto_codigo")) else None
+        unidade = unidades.do_produto(c, produto_novo) if produto_novo else o["unidade"]
+        campos = _campos_comuns(dados, unidade)
         if o["status"] in ("concluida", "cancelada"):
             raise ValueError(f"OP {o['numero']} está {o['status_rotulo'].lower()} — reabra para editar.")
         tem_producao = o["qtd_produzida"] > 0 or c.execute(
@@ -456,7 +471,7 @@ def atualizar(ordem_id: int, dados: dict, usuario: str = "", origem: str = "manu
         estrutura = None                       # nova lista de moldes do conjunto, se mudou
         if linhas is not None:
             r_linhas: dict = {}
-            novas = _aplicar_linhas(r_linhas, mudancas, linhas)
+            novas = _aplicar_linhas(r_linhas, mudancas, linhas, unidade)
             mudancas.update(r_linhas)
             if conjunto.assinatura(novas) != conjunto.assinatura(o["linhas"]):
                 estrutura = novas
@@ -834,7 +849,7 @@ def notificar_meta(c: sqlite3.Connection, ordem_ids) -> int:
     for ordem_id in set(ordem_ids):
         row = c.execute(
             "SELECT id FROM ordens WHERE id = ? AND meta_notificada = 0 AND quantidade > 0 "
-            "AND status IN ('em_producao', 'pausada') AND (qtd_produzida - qtd_refugo) >= quantidade",
+            "AND status IN ('em_producao', 'pausada') AND (qtd_produzida - qtd_refugo) >= quantidade - 0.0005",
             (ordem_id,)).fetchone()
         if not row:
             continue

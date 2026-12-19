@@ -1,0 +1,47 @@
+"""Ritmo nominal: quanto a máquina deveria produzir por hora, pelo cadastro.
+
+Uma regra só para OEE, previsão, PCP e custos:
+
+- peça (injetora): 3600 ÷ ciclo padrão × cavidades;
+- kg (extrusora): a vazão nominal (kg/h) do produto naquela extrusora. A vazão
+  chega na Fase 2 da extrusão; até lá não há referência para kg — as funções
+  devolvem None e cada tela mostra "sem vazão nominal", como já faz com "sem ciclo
+  padrão".
+
+A ordem das operações é a mesma das contas que existiam em cada lugar, para os
+números das injetoras não mudarem nem na última casa. A produção por operador soma
+o mesmo tempo ideal dentro do SQL (`operadores._medir`), com as mesmas regras.
+"""
+from __future__ import annotations
+
+from app.mes import unidades
+
+
+def por_hora(ciclo_s, cavidades=None, unidade=unidades.PC, vazao_h=None) -> float | None:
+    """Unidades por hora (peças/h ou kg/h); None = sem referência cadastrada."""
+    if unidades.tipo(unidade) == unidades.KG:
+        return vazao_h or None
+    if not ciclo_s:
+        return None
+    return 3600 / ciclo_s * (cavidades or 1)
+
+
+def tempo_ideal_s(quantidade, ciclo_s, cavidades=None, unidade=unidades.PC, vazao_h=None) -> float | None:
+    """Segundos que a quantidade levaria no ritmo nominal (base da Performance do OEE)."""
+    if unidades.tipo(unidade) == unidades.KG:
+        return quantidade / vazao_h * 3600 if vazao_h else None
+    if not ciclo_s:
+        return None
+    return quantidade / max(1, cavidades or 1) * ciclo_s
+
+
+def falta(unidade) -> str:
+    """O que falta cadastrar para existir o ritmo nominal."""
+    return "vazão nominal" if unidades.tipo(unidade) == unidades.KG else "ciclo padrão"
+
+
+def arredondar_h(valor, unidade=unidades.PC):
+    """Ritmo para mostrar: peças/h inteiro (como sempre foi); kg/h com 1 casa."""
+    if not valor:
+        return None
+    return round(valor, 1) if unidades.tipo(unidade) == unidades.KG else round(valor)

@@ -16,7 +16,8 @@ from __future__ import annotations
 from bisect import bisect_right
 from datetime import timedelta
 
-from app.mes import cadastros, config, ordens, previsao, tempo
+from app.mes import cadastros, config, ordens, previsao, tempo, unidades
+from app.mes import ritmo as nominal
 from app.mes.db import agora_ms, get_conn
 
 DIA_MS = 86_400_000
@@ -122,17 +123,19 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
 
     semana = (agora, agora + 7 * DIA_MS)
     disp_semana = cal.disponivel(*semana)
-    resultado, sem_maquina, atrasadas, sem_ciclo = [], [], 0, 0
+    resultado, sem_maquina, atrasadas, sem_ciclo, sem_vazao = [], [], 0, 0, 0
     for m in maquinas + [None]:
         mid = m["id"] if m else None
         fila = sorted(filas.get(mid, []), key=chave)
         cursor, anterior, barras, ocupado = agora, None, [], 0
         for o in fila:
+            unidade = o.get("unidade") or unidades.PC
             b = {"ordem_id": o["id"], "numero": o["numero"], "status": o["status"],
                  "rodando": o["_rodando_ms"] is not None, "peca": o.get("_peca"),
                  "produto": o["produto_descricao"] or o["produto_codigo"] or "",
                  "produto_codigo": o["produto_codigo"], "molde_codigo": o["molde_codigo"], "cliente": o["cliente"],
                  "pedido": o["pedido"], "quantidade": o["quantidade"], "boas": o["qtd_boas"],
+                 "unidade": unidade, "sigla": unidades.sigla(unidade),
                  "restante": o["restante"], "prazo": o["data_fim_prev"], "prioridade": o["prioridade"],
                  "ciclo_s": o["ciclo_efetivo_s"], "cavidades": o["cavidades_efetivas"],
                  "setup_ini_ms": None, "setup_fim_ms": None, "inicio_ms": None, "fim_ms": None,
@@ -146,11 +149,14 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
                 continue
             ritmo = o.get("ritmo_h") if b["rodando"] else None
             base = o.get("previsao_base") if ritmo else None
-            if not ritmo and o["ciclo_efetivo_s"]:
-                ritmo, base = 3600 / o["ciclo_efetivo_s"] * (o["cavidades_efetivas"] or 1), "teorico"
             if not ritmo:
-                b["aviso"] = "sem ciclo padrão"
-                sem_ciclo += 1
+                ritmo, base = nominal.por_hora(o["ciclo_efetivo_s"], o["cavidades_efetivas"], unidade), "teorico"
+            if not ritmo:
+                b["aviso"] = "sem " + nominal.falta(unidade)
+                if unidades.tipo(unidade) == unidades.KG:
+                    sem_vazao += 1
+                else:
+                    sem_ciclo += 1
                 continue
             identidade = o["molde_id"] or ("p", o["produto_id"])
             if anterior is not None and identidade != anterior and setup_ms and not b["rodando"]:
@@ -161,7 +167,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             b["inicio_ms"], b["fim_ms"] = cal.avancar(cursor, dur)
             if b["rodando"]:
                 b["inicio_ms"] = min(b["inicio_ms"], o["_rodando_ms"])
-            b["horas"], b["ritmo_h"], b["base"] = round(dur / HORA_MS, 2), round(ritmo), base
+            b["horas"], b["ritmo_h"], b["base"] = round(dur / HORA_MS, 2), nominal.arredondar_h(ritmo, unidade), base
             ocupado += cal.disponivel(max(cursor, semana[0]), min(b["fim_ms"], semana[1]))
             cursor, anterior = b["fim_ms"], identidade
             prazo = _prazo_ms(o["data_fim_prev"])
@@ -182,7 +188,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             "janelas": [list(j) for j in janelas_de_trabalho(agora, vista_fim, turnos)] if turnos else [],
             "maquinas": resultado, "sem_maquina": sem_maquina,
             "resumo": {"ops": sum(len(m["ops"]) for m in resultado) + len(sem_maquina), "atrasadas": atrasadas,
-                       "sem_maquina": len(sem_maquina), "sem_ciclo": sem_ciclo}}
+                       "sem_maquina": len(sem_maquina), "sem_ciclo": sem_ciclo, "sem_vazao": sem_vazao}}
 
 
 def _parte(o: dict, l: dict, rodando_ms: int | None) -> dict:
