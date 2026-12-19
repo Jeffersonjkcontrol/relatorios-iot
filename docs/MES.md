@@ -635,9 +635,71 @@ são os mesmos das injetoras. O plano completo, com as próximas fases, está em
 - Reprocessar a mesma janela não muda nada: os minutos são refeitos das leituras
   gravadas.
 
-Cadastrar vazões e parâmetros exige a permissão *Extrusão* (supervisor e técnico
-por padrão). Ainda não tem (próxima fase): pesagem e calibração do k pela tela,
-gráfico do dia, saúde da coleta e "rodando em vazio" pela corrente do motor.
+### Aba Extrusão: pesagem e calibração do k
+
+Em **Fábrica → Extrusão**:
+
+- **Agora nas extrusoras**: situação, rpm (e a corrente, quando coletada), kg/h
+  agora, kg no turno e no período, k vigente e a amostra para pesar.
+- **Pesagem** — o operador confere o k pesando um trecho do produto:
+  - **começar amostra** num corte e **terminar** no corte seguinte: a pesagem abre
+    com os dois horários e só falta o peso da balança (sem o tubete); ou
+  - **rolo já pesado**: os horários dos dois cortes e o peso.
+
+  O intervalo vai de 3 min a 24 h. O MES integra as rotações do motor no intervalo
+  e mostra o **k medido** (`kg pesado × 60 ÷ rotações`), o estimado com o k que
+  estava valendo e a diferença. Pesagem que termina antes de a coleta trazer as
+  leituras fica *aguardando* e fecha sozinha (em até 30 min, com o dado que
+  houver). Com menos de 95% do intervalo com leitura de rpm, o k medido sai como
+  pouco confiável e fica fora da tendência. **A pesagem nunca muda o k sozinha.**
+- **Aplicar o k** (permissão *Extrusão*): **Aplicar este k** na pesagem — só para o
+  produto da OP ou como padrão da extrusora —, com a opção de **refazer o kg da OP
+  desde o início dela** (OP em andamento). Sem marcar, o k novo vale dali em
+  diante. A troca entra no **histórico do k** com usuário e origem e sai no webhook
+  `extrusao.fator_aplicado`. Cadastrar a vazão à mão em Configurações → Extrusoras
+  também entra no histórico.
+- **Gráfico do dia** (por extrusora): rpm média com a faixa mínima–máxima, kg/h
+  contados, corrente do motor, paradas, OPs e pesagens; passe o mouse para ver os
+  valores de cada minuto.
+- **Histórico do k**: o k vigente no tempo, o k medido em cada pesagem e a
+  **tendência** (aparece com 3 pesagens confiáveis em 90 dias). Queda de 5% ou mais
+  em 7 dias ou mais vira alerta: com a mesma receita, costuma ser desgaste de rosca
+  e cilindro ou tela (filtro) entupindo, e com o módulo Manutenção a tela oferece
+  abrir uma OS de inspeção.
+- **Saúde da coleta**: % do período com leitura de rpm, intervalo entre leituras,
+  lacunas (mais de 90 s sem leitura não somam kg), reinícios e saltos do
+  totalizador, rpm × totalizador, tempo de rosca em vazio e pesado × estimado, com
+  avisos.
+- **Alertas** (também na Visão geral e na IA): extrusora sem k que já tem pesagem
+  para começar, pesagem 5% ou mais longe do estimado ainda não aplicada e queda do
+  k medido.
+
+**Rosca em vazio pela corrente do motor**: com a **carga mínima (A)** preenchida em
+Configurações → Extrusoras, o MES passa a coletar também a variável `corrente`
+(publicada junto com a rpm). Girando com a corrente abaixo da carga mínima (purga,
+falta de material), a rotação não soma kg e o tempo conta como parada. A corrente
+é coletada a partir do cadastro da carga mínima: o que já foi contado não muda.
+
+**No resto do MES**:
+
+- **Ordens**: ação **pesagem** nas OPs em kg de uma extrusora (em produção, pausada
+  ou concluída) e o selo "pesado ±x%" quando a OP tem pesagem comparável.
+- **Rastreabilidade**: o lote da extrusora mostra rpm média, kg/h produzindo, k
+  usado e as pesagens do período; quantidades em kg.
+- **Visão geral e TV**: kg/h agora (com k), kg no turno e o aviso "rosca em vazio".
+- **Configurações → Códigos de parada**: **Sugestões para extrusão** preenche a
+  lista de importação com paradas típicas (troca de tela, troca de matriz, purga,
+  quebra do produto...) nos próximos códigos livres, pulando os que as máquinas já
+  publicam. Confira com os cartões impressos antes de importar.
+- **API v1** (com o módulo): `GET /api/v1/extrusao/situacao`,
+  `GET|POST /api/v1/extrusao/vazoes` (pelo k ou pelo ponto "a ___ rpm faz ___
+  kg/h"), `GET|POST /api/v1/extrusao/pesagens` (ex.: da balança) e
+  `GET /api/v1/extrusao/historico-k`. Envio exige chave com escrita.
+- **IA**: extrusoras agora, pesagens, histórico do k e saúde da coleta.
+
+Cadastrar vazões e parâmetros e aplicar k exige a permissão *Extrusão*
+(supervisor e técnico por padrão); registrar pesagem e amostra, a permissão
+*Apontar*.
 
 ## 6i. Gravar cartões RFID
 

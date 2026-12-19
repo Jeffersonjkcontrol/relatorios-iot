@@ -345,14 +345,18 @@ def test_coleta_pede_a_cada_tipo_so_o_que_ele_usa(banco, maq):
     injetoras = [cadastros.obter_maquina_por_codigo(c) for c in ("inj01", "inj02")]
     # sem extrusora, a consulta à plataforma é a de antes (as variáveis da extrusora ficam de fora)
     assert coletor.variaveis_da_passada(injetoras, variaveis) == \
-        {p: lb for p, lb in variaveis.items() if p not in ("rpm", "rotacoes")}
+        {p: lb for p, lb in variaveis.items() if p not in ("rpm", "rotacoes", "corrente")}
     ext = extrusora()
     assert coletor.papeis_da_maquina(ext) == {"rpm", "op", "motivo", "funcionario", "qualidade"}
     assert set(coletor.variaveis_da_passada([ext], variaveis)) == {"rpm", "op", "motivo", "funcionario", "qualidade"}
     extrusao.configurar_maquina(ext["id"], {"extr_fonte": "rotacoes"})
     ext = cadastros.obter_maquina(ext["id"])
     assert "rotacoes" in coletor.papeis_da_maquina(ext)
-    assert coletor.variaveis_da_passada(injetoras + [ext], variaveis) == variaveis
+    assert coletor.variaveis_da_passada(injetoras + [ext], variaveis) == \
+        {p: lb for p, lb in variaveis.items() if p != "corrente"}
+    # a corrente do motor só com carga mínima (Fase 3: rosca em vazio)
+    extrusao.configurar_maquina(ext["id"], {"extr_carga_min": 8})
+    assert coletor.variaveis_da_passada(injetoras + [cadastros.obter_maquina(ext["id"])], variaveis) == variaveis
     # descoberta: dispositivo recém-cadastrado com rotação e sem ciclo vira extrusora (o editado, não)
     novo, editado = maquinas("ext02", "ext03")
     with banco.get_conn() as c:

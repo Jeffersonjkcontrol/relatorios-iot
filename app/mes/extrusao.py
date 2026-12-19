@@ -27,15 +27,21 @@ uma lacuna depois de leituras abaixo da mínima conta como parada. A série entr
 no tratamento de paradas das injetoras, sem o desconto do alerta (o instante já
 é o real). Abaixo da nominal e acima da mínima não é parada: é performance.
 
+Rosca em vazio (com `extr_carga_min`): na rotação mínima ou acima, mas com a
+corrente do motor abaixo da carga mínima — falta de material. Não soma kg e,
+passado o tempo de parada, é parada. A corrente vale até 90 s depois de lida;
+sem corrente, a leitura conta como com carga.
+
 Cartões (OP, motivo, operador, qualidade), execuções, lotes e webhooks são os
-mesmos das injetoras.
+mesmos das injetoras. Pesagens, aplicação do k e histórico: extrusao_calibracao.py.
 """
 from __future__ import annotations
 
+import bisect
 import sqlite3
 from dataclasses import dataclass
 
-from app.mes import cadastros, ordens, processo, tempo, unidades
+from app.mes import cadastros, eventos, ordens, processo, tempo, unidades
 from app.mes.db import agora_ms, get_conn
 from app.mes.ingestao import (JANELA_EVENTO_MS, PAPEIS_DE_SINAL, Opcoes, Ponto, Resumo, _gravar_sinais,
                               _ingerir_paradas, _numero, _ordenados, _Ops, associar_apontamentos,
@@ -53,7 +59,16 @@ RPM_MAX_PADRAO = 6000.0            # teto do salto do totalizador quando a máqu
 TIPOS = ("injetora", "extrusora")
 FONTES = ("rpm", "rotacoes")
 # Papéis coletados de uma extrusora (os de injeção — ciclo, contador, alerta... — não existem nela)
-PAPEIS = ("rpm", "rotacoes", "op", "motivo", "funcionario", "qualidade")
+PAPEIS = ("rpm", "rotacoes", "corrente", "op", "motivo", "funcionario", "qualidade")
+# Lista sugerida de códigos de parada da extrusão (Configurações → Códigos de parada): nome e tipo
+MOTIVOS_SUGERIDOS = (
+    ("Troca de tela (filtro)", "setup"), ("Troca de matriz", "setup"), ("Troca de cor / material", "setup"),
+    ("Purga / limpeza da rosca", "setup"), ("Aquecimento (partida a frio)", "setup"),
+    ("Setup de partida (ajuste do processo)", "setup"), ("Falta de material", "parada"),
+    ("Quebra do produto / balão", "parada"), ("Puxador / bobinador", "parada"),
+    ("Resfriamento / calibrador", "parada"), ("Manutenção mecânica", "parada"), ("Manutenção elétrica", "parada"),
+    ("Falta de energia", "parada"), ("Sem programação", "planejada"), ("Refeição / troca de turno", "planejada"),
+)
 
 
 def eh_extrusora(maquina) -> bool:
@@ -61,9 +76,11 @@ def eh_extrusora(maquina) -> bool:
 
 
 def papeis(maquina) -> tuple[str, ...]:
-    """O que coletar desta extrusora: a rpm sempre; o totalizador só se ele é a fonte do kg."""
-    fonte = dict(maquina).get("extr_fonte")
-    return tuple(p for p in PAPEIS if p != "rotacoes" or fonte == "rotacoes")
+    """O que coletar desta extrusora: a rpm sempre; o totalizador só se ele é a fonte do kg;
+    a corrente do motor só se há carga mínima (para saber quando a rosca gira em vazio)."""
+    m = dict(maquina)
+    return tuple(p for p in PAPEIS if (p != "rotacoes" or m.get("extr_fonte") == "rotacoes")
+                 and (p != "corrente" or m.get("extr_carga_min") is not None))
 
 
 @dataclass(frozen=True)
@@ -73,6 +90,7 @@ class Parametros:
     parada_ms: int
     rpm_max: float
     reducao: float | None
+    carga_min: float | None = None       # corrente (A) abaixo da qual a rosca gira em vazio
 
 
 def parametros(maquina) -> Parametros:
@@ -84,6 +102,7 @@ def parametros(maquina) -> Parametros:
         parada_ms=max(1, int(m.get("extr_parada_min_s") or PARADA_MIN_S_PADRAO)) * 1000,
         rpm_max=float(m.get("extr_rpm_max") or RPM_MAX_PADRAO),
         reducao=float(m["extr_reducao"]) if m.get("extr_reducao") else None,
+        carga_min=float(m["extr_carga_min"]) if m.get("extr_carga_min") is not None else None,
     )
 
 
@@ -143,10 +162,81 @@ def gravar_leituras(c: sqlite3.Connection, maquina_id: int, pontos: list[Ponto])
     return c.total_changes - antes
 
 
+def gravar_corrente(c: sqlite3.Connection, maquina_id: int, pontos: list[Ponto]) -> int:
+    """Corrente do motor (A), na mesma linha da rpm do mesmo instante (o firmware publica juntas)."""
+    linhas = [(maquina_id, p.ts_ms, v) for p in pontos if (v := _numero(p.valor)) is not None]
+    antes = c.total_changes
+    c.executemany(
+        "INSERT INTO extrusao_leituras (maquina_id, ts_ms, corrente) VALUES (?, ?, ?) "
+        "ON CONFLICT (maquina_id, ts_ms) DO UPDATE SET corrente = excluded.corrente WHERE corrente IS NULL", linhas)
+    return c.total_changes - antes
+
+
 def _leituras(c: sqlite3.Connection, maquina_id: int, ini_ms: int, fim_ms: int) -> list[tuple[int, float]]:
     return [(r[0], r[1]) for r in c.execute(
         "SELECT ts_ms, rpm FROM extrusao_leituras WHERE maquina_id = ? AND ts_ms >= ? AND ts_ms <= ? "
         "AND rpm IS NOT NULL ORDER BY ts_ms", (maquina_id, ini_ms, fim_ms))]
+
+
+def em_vazio(rpm: float | None, corrente: float | None, corrente_ms: int | None, ts_ms: int,
+             par: Parametros) -> bool:
+    """A rosca gira (rotação mínima ou acima) com o motor sem carga: falta de material."""
+    return (par.carga_min is not None and rpm is not None and corrente is not None and corrente_ms is not None
+            and ts_ms - corrente_ms <= LACUNA_MS and rpm >= par.rpm_min and corrente < par.carga_min)
+
+
+def _leituras_com_vazio(c: sqlite3.Connection, maquina_id: int, ini_ms: int, fim_ms: int,
+                        par: Parametros) -> list[tuple[int, float, bool]]:
+    """[(instante, rpm, em vazio)] — a corrente lida vale até 90 s (amostra e retém)."""
+    out: list[tuple[int, float, bool]] = []
+    corrente = corrente_ms = None
+    for ts, rpm, corr in c.execute(
+            "SELECT ts_ms, rpm, corrente FROM extrusao_leituras WHERE maquina_id = ? AND ts_ms >= ? "
+            "AND ts_ms <= ? ORDER BY ts_ms", (maquina_id, ini_ms - LACUNA_MS, fim_ms)):
+        if corr is not None:
+            corrente, corrente_ms = corr, ts
+        if rpm is None or ts < ini_ms:
+            continue
+        out.append((ts, rpm, em_vazio(rpm, corrente, corrente_ms, ts, par)))
+    return out
+
+
+def leituras_efetivas(c: sqlite3.Connection, maquina_id: int, ini_ms: int, fim_ms: int,
+                      par: Parametros) -> list[tuple[int, float]]:
+    """As leituras de rpm que valem para kg e paradas: em vazio contam como rotação zero."""
+    if par.carga_min is None:
+        return _leituras(c, maquina_id, ini_ms, fim_ms)
+    return [(ts, 0.0 if vazio else rpm) for ts, rpm, vazio in _leituras_com_vazio(c, maquina_id, ini_ms, fim_ms, par)]
+
+
+def trechos_vazio(c: sqlite3.Connection, maquina_id: int, ini_ms: int, fim_ms: int,
+                  par: Parametros) -> list[tuple[int, int]]:
+    """Intervalos [a, b) em que a rosca girou em vazio (cada leitura vale até a próxima, por até 90 s)."""
+    if par.carga_min is None:
+        return []
+    leit = _leituras_com_vazio(c, maquina_id, ini_ms - LACUNA_MS, fim_ms + LACUNA_MS, par)
+    out: list[tuple[int, int]] = []
+    for i, (ts, _rpm, vazio) in enumerate(leit):
+        if not vazio:
+            continue
+        b = min(leit[i + 1][0] if i + 1 < len(leit) else ts + LACUNA_MS, ts + LACUNA_MS)
+        if out and out[-1][1] >= ts:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((ts, b))
+    return out
+
+
+def fracao_em(trechos: list[tuple[int, int]], ini_ms: int, fim_ms: int) -> float:
+    """Fração de [ini, fim) coberta pelos trechos (ordenados, sem sobreposição)."""
+    if fim_ms <= ini_ms or not trechos:
+        return 0.0
+    i = bisect.bisect_right([b for _a, b in trechos], ini_ms)
+    soma = 0
+    while i < len(trechos) and trechos[i][0] < fim_ms:
+        soma += max(0, min(fim_ms, trechos[i][1]) - max(ini_ms, trechos[i][0]))
+        i += 1
+    return min(1.0, soma / (fim_ms - ini_ms))
 
 
 def integrar(leituras: list[tuple[int, float]], rpm_min: float,
@@ -187,7 +277,8 @@ def _recalcular_minutos(c: sqlite3.Connection, maquina_id: int, primeira_ms: int
     """Refaz, das leituras gravadas, os minutos que as leituras [primeira, última] tocam."""
     m_ini = (primeira_ms - LACUNA_MS) // MINUTO_MS * MINUTO_MS
     m_fim = (ultima_ms + LACUNA_MS) // MINUTO_MS * MINUTO_MS
-    calc = integrar(_leituras(c, maquina_id, m_ini - LACUNA_MS, m_fim + MINUTO_MS + LACUNA_MS), par.rpm_min)
+    calc = integrar(leituras_efetivas(c, maquina_id, m_ini - LACUNA_MS, m_fim + MINUTO_MS + LACUNA_MS, par),
+                    par.rpm_min)
     existentes = {r["ts_ms"]: r for r in c.execute(
         "SELECT id, ts_ms, ordem_id, lote_id, rotacoes, segundos, fator, pecas FROM contagens "
         "WHERE maquina_id = ? AND ts_ms > ? AND ts_ms <= ? AND contador IS NULL",
@@ -250,6 +341,9 @@ def _ingerir_totalizador(c: sqlite3.Connection, maquina, pontos: list[Ponto], pa
     ult = c.execute("SELECT ts_ms, contador FROM contagens WHERE maquina_id = ? AND contador IS NOT NULL "
                     "ORDER BY ts_ms DESC LIMIT 1", (mid,)).fetchone()
     ts_ant, val_ant = (ult["ts_ms"], ult["contador"]) if ult else (None, None)
+    # rosca em vazio: a parte do salto do totalizador que girou sem material não é produção
+    vazio = trechos_vazio(c, mid, min(p.ts_ms for p in pontos) - LACUNA_MS if ts_ant is None else ts_ant,
+                          max(p.ts_ms for p in pontos), par) if pontos and par.carga_min is not None else []
     for p in pontos:
         valor = _numero(p.valor)
         if valor is None or valor < 0:
@@ -258,6 +352,8 @@ def _ingerir_totalizador(c: sqlite3.Connection, maquina, pontos: list[Ponto], pa
             continue                       # já ingerido: a série é só-acréscimo
         intervalo_s = (p.ts_ms - ts_ant) / 1000 if ts_ant is not None else 0
         rot, anomalia = delta_rotacoes(val_ant, valor, intervalo_s, par.rpm_max)
+        if rot > 0 and vazio:
+            rot *= 1 - fracao_em(vazio, ts_ant, p.ts_ms)
         ref = instante_de_atribuicao(ts_ant, p.ts_ms)
         ordem_id = atrib.ordem_em(ref)
         fator = fatores.k(ordem_id) if rot > 0 else None
@@ -329,7 +425,8 @@ def _transicoes_da_passada(c: sqlite3.Connection, maquina_id: int, primeira_ms: 
     desde = primeira_ms - par.parada_ms - FOLGA_PARADAS_MS
     if ult:
         desde = max(desde, ult["ts_ms"] + 1)
-    return transicoes(_leituras(c, maquina_id, desde, FIM_DOS_TEMPOS), par.rpm_min, par.parada_ms, estado)
+    return transicoes(leituras_efetivas(c, maquina_id, desde, FIM_DOS_TEMPOS, par), par.rpm_min, par.parada_ms,
+                      estado)
 
 
 # --------------------------------------------------------------- orquestração
@@ -360,6 +457,7 @@ def processar(c: sqlite3.Connection, maquina: dict, series: dict[str, list[Ponto
     ops.sincronizar(ser["op"], [])
     rpm = ser["rpm"]
     gravar_leituras(c, mid, rpm)
+    gravar_corrente(c, mid, ser["corrente"])
     atrib = Atribuidor(c, maquina, turnos,
                        desde_ms=mais_antigo - par.parada_ms - FOLGA_PARADAS_MS - LACUNA_MS - MINUTO_MS)
     fatores = Fatores(c, mid)
@@ -382,6 +480,8 @@ def processar(c: sqlite3.Connection, maquina: dict, series: dict[str, list[Ponto
     for ordem_id, ts in ops.sairam.items():
         ordens.definir_status_apos_saida(c, ordem_id, opcoes.auto_concluir_na_troca,
                                          publicar=agora - ts <= JANELA_EVENTO_MS)
+    from app.mes import extrusao_calibracao     # pesagens esperando estas leituras
+    extrusao_calibracao.atualizar_pendentes(c, maquina, agora)
     resumo.kg = round(resumo.kg, 6)
     return resumo
 
@@ -448,7 +548,14 @@ def situacao(c: sqlite3.Connection, maquinas, agora: int) -> dict[int, dict]:
                         "ORDER BY ts_ms DESC LIMIT 1", (m["id"],)).fetchone()
         k = Fatores(c, m["id"]).k(abertas.get(m["id"]))
         rpm = ult["rpm"] if ult else None
-        produzindo = rpm is not None and rpm >= par.rpm_min
+        corrente, vazio = None, False
+        if par.carga_min is not None and ult:
+            cr = c.execute("SELECT ts_ms, corrente FROM extrusao_leituras WHERE maquina_id = ? AND ts_ms <= ? "
+                           "AND corrente IS NOT NULL ORDER BY ts_ms DESC LIMIT 1", (m["id"], ult["ts_ms"])).fetchone()
+            if cr:
+                corrente = round(cr["corrente"], 1)
+                vazio = em_vazio(rpm, cr["corrente"], cr["ts_ms"], ult["ts_ms"], par)
+        produzindo = rpm is not None and rpm >= par.rpm_min and not vazio
         out[m["id"]] = {
             "rpm": round(rpm, 1) if rpm is not None else None,
             "rpm_ms": ult["ts_ms"] if ult else None,
@@ -456,6 +563,7 @@ def situacao(c: sqlite3.Connection, maquinas, agora: int) -> dict[int, dict]:
             "recente": bool(ult) and agora - ult["ts_ms"] <= SEM_DADOS_MS,
             "acima_minima": produzindo,
             "rpm_min": par.rpm_min,
+            "vazio": vazio, "corrente": corrente, "carga_min": par.carga_min,
             "fonte": par.fonte,
             "k": k,
             "kg_h": round(k * rpm, 1) if k and produzindo else (0 if k else None),
@@ -538,12 +646,23 @@ def listar_vazoes(maquina_id: int | None = None) -> list[dict]:
             sql + " ORDER BY q.nome COLLATE NOCASE, v.produto_id IS NOT NULL, p.codigo", args)]
 
 
-def salvar_vazao(dados: dict, usuario: str = "") -> dict:
+ORIGENS_K = {"cadastro": "Cadastro", "calibracao": "Pesagem aplicada", "api": "API", "exclusao": "Vazão excluída"}
+
+
+def salvar_vazao(dados: dict, usuario: str = "", origem: str = "cadastro") -> dict:
     """Vazão de um produto numa extrusora (sem produto = o padrão da extrusora).
 
     Preenche-se pelo ponto de referência — "a ___ rpm faz ___ kg/h" — ou direto pelo
     k (com a rotação nominal, a vazão nominal sai de k × rpm). `aplicar_desde`
     (instante) refaz o kg já gravado desde então; sem ele, o k novo vale dali em diante."""
+    with get_conn() as c:
+        return gravar_vazao(c, dados, usuario, origem)
+
+
+def gravar_vazao(c: sqlite3.Connection, dados: dict, usuario: str = "", origem: str = "cadastro",
+                 calibracao_id: int | None = None) -> dict:
+    """`salvar_vazao` dentro da transação de quem chama (a pesagem aplicada usa a mesma).
+    Cada k novo vai para o histórico e gera o webhook extrusao.fator_aplicado."""
     try:
         maquina_id = int(dados.get("maquina_id"))
     except (TypeError, ValueError):
@@ -565,49 +684,71 @@ def salvar_vazao(dados: dict, usuario: str = "") -> dict:
     if desde not in (None, ""):
         desde_ms = int(desde) if str(desde).isdigit() else tempo.parse_local(str(desde))
     agora = agora_ms()
-    with get_conn() as c:
-        m = c.execute("SELECT * FROM maquinas WHERE id = ?", (maquina_id,)).fetchone()
-        if not m:
-            raise LookupError("Máquina não encontrada.")
-        if not eh_extrusora(m):
-            raise ValueError(f"A {m['nome']} não está cadastrada como extrusora.")
-        produto_id = None
-        codigo = str(dados.get("produto_codigo") or "").strip()
-        if dados.get("produto_id") or codigo:
-            p = (c.execute("SELECT id, codigo, unidade FROM produtos WHERE id = ?", (dados["produto_id"],))
-                 if dados.get("produto_id") else
-                 c.execute("SELECT id, codigo, unidade FROM produtos WHERE codigo = ?", (codigo,))).fetchone()
-            if not p:
-                raise ValueError(f"Produto '{dados.get('produto_id') or codigo}' não encontrado.")
-            if unidades.tipo(p["unidade"]) != unidades.KG:
-                raise ValueError(f"O produto {p['codigo']} está em peças — a extrusora produz em kg.")
-            produto_id = p["id"]
-        atual = c.execute("SELECT * FROM extrusao_vazoes WHERE maquina_id = ? AND COALESCE(produto_id, 0) = ?",
-                          (maquina_id, produto_id or 0)).fetchone()
-        if atual:
-            mudou_k = abs(atual["k"] - k) > 1e-12
-            c.execute("UPDATE extrusao_vazoes SET k = ?, rpm_nominal = ?, vazao_nominal_kg_h = ?, revisao = revisao + ?, "
-                      "atualizado_por = ?, atualizado_ms = ? WHERE id = ?",
-                      (k, rpm, round(kg_h, 3) if kg_h else None, 1 if mudou_k else 0, usuario, agora, atual["id"]))
-            vazao_id = atual["id"]
-        else:
-            vazao_id = c.execute(
-                "INSERT INTO extrusao_vazoes (maquina_id, produto_id, k, rpm_nominal, vazao_nominal_kg_h, "
-                "atualizado_por, atualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (maquina_id, produto_id, k, rpm, round(kg_h, 3) if kg_h else None, usuario, agora)).lastrowid
-        recalculo = None
-        if desde_ms is not None:
-            recalculo = recalcular_kg(c, m, vazao_id, desde_ms, cadastros.turnos_ativos())
-        out = dict(c.execute("SELECT * FROM extrusao_vazoes WHERE id = ?", (vazao_id,)).fetchone())
+    m = c.execute("SELECT * FROM maquinas WHERE id = ?", (maquina_id,)).fetchone()
+    if not m:
+        raise LookupError("Máquina não encontrada.")
+    if not eh_extrusora(m):
+        raise ValueError(f"A {m['nome']} não está cadastrada como extrusora.")
+    produto_id, produto_codigo = None, None
+    codigo = str(dados.get("produto_codigo") or "").strip()
+    if dados.get("produto_id") or codigo:
+        p = (c.execute("SELECT id, codigo, unidade FROM produtos WHERE id = ?", (dados["produto_id"],))
+             if dados.get("produto_id") else
+             c.execute("SELECT id, codigo, unidade FROM produtos WHERE codigo = ?", (codigo,))).fetchone()
+        if not p:
+            raise ValueError(f"Produto '{dados.get('produto_id') or codigo}' não encontrado.")
+        if unidades.tipo(p["unidade"]) != unidades.KG:
+            raise ValueError(f"O produto {p['codigo']} está em peças — a extrusora produz em kg.")
+        produto_id, produto_codigo = p["id"], p["codigo"]
+    atual = c.execute("SELECT * FROM extrusao_vazoes WHERE maquina_id = ? AND COALESCE(produto_id, 0) = ?",
+                      (maquina_id, produto_id or 0)).fetchone()
+    k_anterior = atual["k"] if atual else None
+    if atual:
+        mudou_k = abs(atual["k"] - k) > 1e-12
+        c.execute("UPDATE extrusao_vazoes SET k = ?, rpm_nominal = ?, vazao_nominal_kg_h = ?, revisao = revisao + ?, "
+                  "atualizado_por = ?, atualizado_ms = ? WHERE id = ?",
+                  (k, rpm, round(kg_h, 3) if kg_h else None, 1 if mudou_k else 0, usuario, agora, atual["id"]))
+        vazao_id = atual["id"]
+    else:
+        mudou_k = True
+        vazao_id = c.execute(
+            "INSERT INTO extrusao_vazoes (maquina_id, produto_id, k, rpm_nominal, vazao_nominal_kg_h, "
+            "atualizado_por, atualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (maquina_id, produto_id, k, rpm, round(kg_h, 3) if kg_h else None, usuario, agora)).lastrowid
+    recalculo = None
+    if desde_ms is not None:
+        recalculo = recalcular_kg(c, m, vazao_id, desde_ms, cadastros.turnos_ativos())
+    out = dict(c.execute("SELECT * FROM extrusao_vazoes WHERE id = ?", (vazao_id,)).fetchone())
     out["recalculo"] = recalculo
+    if mudou_k:
+        _registrar_k(c, m, produto_id, produto_codigo, k, k_anterior, origem, calibracao_id, usuario, agora,
+                     desde_ms, recalculo)
     return out
 
 
-def excluir_vazao(vazao_id: int) -> None:
+def _registrar_k(c: sqlite3.Connection, maquina, produto_id: int | None, produto_codigo: str | None,
+                 k: float | None, k_anterior: float | None, origem: str, calibracao_id: int | None,
+                 usuario: str, agora: int, desde_ms: int | None = None, recalculo: dict | None = None) -> None:
+    """Histórico do k (k None = vazão excluída) + webhook extrusao.fator_aplicado."""
+    c.execute("INSERT INTO extrusao_k_historico (maquina_id, produto_id, k, k_anterior, origem, calibracao_id, "
+              "usuario, criado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+              (maquina["id"], produto_id, k, k_anterior, origem, calibracao_id, usuario, agora))
+    eventos.publicar(c, "extrusao.fator_aplicado", {
+        "maquina": maquina["codigo"], "maquina_nome": maquina["nome"], "produto_codigo": produto_codigo,
+        "k": k, "k_anterior": k_anterior, "origem": origem, "calibracao_id": calibracao_id, "usuario": usuario,
+        "aplicar_desde_ms": desde_ms, "linhas_recalculadas": (recalculo or {}).get("linhas", 0)})
+
+
+def excluir_vazao(vazao_id: int, usuario: str = "") -> None:
     """O kg já gravado não muda (cada linha guarda o k que usou)."""
     with get_conn() as c:
-        if not c.execute("DELETE FROM extrusao_vazoes WHERE id = ?", (vazao_id,)).rowcount:
+        v = c.execute("SELECT v.*, p.codigo AS produto_codigo FROM extrusao_vazoes v "
+                      "LEFT JOIN produtos p ON p.id = v.produto_id WHERE v.id = ?", (vazao_id,)).fetchone()
+        if not v:
             raise LookupError("Vazão não encontrada.")
+        m = c.execute("SELECT * FROM maquinas WHERE id = ?", (v["maquina_id"],)).fetchone()
+        c.execute("DELETE FROM extrusao_vazoes WHERE id = ?", (vazao_id,))
+        _registrar_k(c, m, v["produto_id"], v["produto_codigo"], None, v["k"], "exclusao", None, usuario, agora_ms())
 
 
 def vazao_nominal(c: sqlite3.Connection, maquina_id: int, produto_id: int | None) -> float | None:

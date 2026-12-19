@@ -152,7 +152,8 @@ const manLocal = ms => { if (!ms) return ''; const d = new Date(ms); d.setMinute
 const manMs = v => v ? new Date(v).getTime() : null;
 const manQ = () => q() + ($('man-maquina').value ? '&maquina_id=' + $('man-maquina').value : '');
 
-async function manutencaoAba() {
+// cadastros da OS (máquinas, moldes, responsáveis): também para abrir OS de outra aba (ex.: Extrusão)
+async function manOpcoes() {
   if (!MAN.opcoes) {
     MAN.opcoes = await jget('/api/mes/manutencao/opcoes');
     const sel = $('man-maquina');
@@ -160,6 +161,10 @@ async function manutencaoAba() {
     $('man-dl-resp').innerHTML = MAN.opcoes.responsaveis.map(n => `<option value="${esc(n)}">`).join('');
     $('man-dl-causa').innerHTML = MAN.opcoes.causas.map(n => `<option value="${esc(n)}">`).join('');
   }
+  return MAN.opcoes;
+}
+async function manutencaoAba() {
+  await manOpcoes();
   const [d, mf] = await Promise.all([jget('/api/mes/manutencao/painel?' + manQ()), jget('/api/mes/manutencao/motivos-falha')]);
   MAN.painel = d; MAN.motivos = mf;
   if (MAN.lista === 'encerradas') MAN.encerradas = await jget('/api/mes/manutencao/os?situacao=encerradas&' + manQ());

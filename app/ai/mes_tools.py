@@ -870,3 +870,96 @@ def t_expedicao(user, filtro: str = "abertos", busca: str = "") -> dict:
 def t_recall(user, codigo: str) -> dict:
     from app.mes import expedicao
     return expedicao.rastrear(codigo.strip())
+
+
+# ------------------------------------------------------------------ extrusão
+@_ferramenta(
+    "extrusao_agora", "Extrusoras agora",
+    "Extrusoras agora: rpm do motor (e da rosca), kg/h, kg no turno e no dia, k (vazão específica) em uso, "
+    "rosca em vazio (corrente abaixo da carga mínima), OP, parada e amostra de pesagem em andamento; e as "
+    "vazões (k) cadastradas por extrusora e produto.", modulo="extrusao")
+def t_extrusao_agora(user) -> dict:
+    from app.mes import extrusao, extrusao_calibracao, producao
+    amostras = extrusao_calibracao.amostras()
+    maqs = []
+    for m in producao.estado_maquinas():
+        if m.get("tipo") != "extrusora":
+            continue
+        ex, a = m.get("extrusora") or {}, amostras.get(m["id"])
+        maqs.append({"maquina": m["nome"], "codigo": m["codigo"], "status": m["status"], "rpm": ex.get("rpm"),
+                     "rpm_rosca": ex.get("rpm_rosca"), "kg_h": ex.get("kg_h"), "k": ex.get("k"),
+                     "kg_turno": ex.get("kg_turno"), "turno": ex.get("turno"), "kg_dia": m.get("kg_dia"),
+                     "rosca_em_vazio": ex.get("vazio") or None, "corrente_a": ex.get("corrente"),
+                     "carga_minima_a": ex.get("carga_min"),
+                     "fonte_do_kg": "totalizador de rotações" if ex.get("fonte") == "rotacoes" else "rpm do inversor",
+                     "op": (m.get("op") or {}).get("numero"), "parada": (m.get("parada") or {}).get("nome"),
+                     "amostra": {"inicio_ms": a["ini_ms"], "fim_ms": a["fim_ms"], "por": a["usuario"],
+                                 "situacao": "esperando o peso" if a["fim_ms"] else "em andamento"} if a else None})
+    vazoes = [{"maquina": v["maquina_nome"], "produto": v["produto_codigo"] or "padrão da extrusora", "k": v["k"],
+               "rpm_nominal": v["rpm_nominal"], "vazao_nominal_kg_h": v["vazao_nominal_kg_h"], "revisao": v["revisao"],
+               "alterada_ms": v["atualizado_ms"], "por": v["atualizado_por"]} for v in extrusao.listar_vazoes()]
+    return {"extrusoras": maqs, "vazoes": vazoes,
+            "obs": None if maqs else "Nenhuma máquina ativa cadastrada como extrusora (Configurações → Extrusoras)."}
+
+
+@_ferramenta(
+    "extrusao_pesagens", "Pesagens da extrusão",
+    "Pesagens de calibração das extrusoras no período (balança × kg estimado pelo k no mesmo intervalo): k "
+    "medido, diferença %, cobertura de leitura de rpm (abaixo de 95% = pouco confiável), situação (aguardando a "
+    "coleta, medida, aplicada) e os alertas do k (k medido caindo = desgaste; pesagem longe do k em uso; "
+    "extrusora sem k).", {**P_PERIODO, **P_MAQUINA}, modulo="extrusao")
+def t_extrusao_pesagens(user, periodo: str = "", inicio: str = "", fim: str = "", maquina: str = "") -> dict:
+    from app.mes import extrusao_calibracao
+    p = _periodo(periodo, inicio, fim, padrao="30d")
+    m = _maquina(maquina)
+    lista = extrusao_calibracao.listar_pesagens(p["ini_ms"], p["fim_ms"], _mid(m), limite=200)
+    boas = [x for x in lista if x["confiavel"] and x["diferenca_pct"] is not None]
+    campos = ("maquina_nome", "ordem_numero", "produto_codigo", "ini_ms", "fim_ms", "kg_pesado", "kg_estimado",
+              "diferenca_pct", "k_medido", "rpm_media", "parado_s", "situacao", "origem", "usuario", "aplicada_por",
+              "observacao")
+    return {"periodo": p["texto"],
+            "resumo": {"pesagens": len(lista), "confiaveis": len(boas), "aguardando": sum(x["pendente"] for x in lista),
+                       "erro_medio_pct": round(sum(abs(x["diferenca_pct"]) for x in boas) / len(boas), 1) if boas else None},
+            "pesagens": [{**{k: x.get(k) for k in campos}, "k_usado": x["k_antes"],
+                          "cobertura_pct": round((x["cobertura"] or 0) * 100, 1), "confiavel": x["confiavel"]}
+                         for x in lista],
+            "alertas": [a["texto"] for a in extrusao_calibracao.alertas()]}
+
+
+@_ferramenta(
+    "extrusao_historico_k", "Histórico do k",
+    "Histórico da vazão específica k (kg/h por rpm do motor) de uma extrusora — o padrão dela ou o de um "
+    "produto: cada valor que vigorou (cadastro, pesagem aplicada, API, exclusão; quem e quando), os k medidos "
+    "nas pesagens e a tendência dos últimos 90 dias.",
+    {"maquina": {"type": "string", "description": "Código ou nome da extrusora"},
+     "produto": {"type": "string", "description": "Código do produto (vazio = k padrão da extrusora)"}},
+    ["maquina"], modulo="extrusao")
+def t_extrusao_historico_k(user, maquina: str, produto: str = "") -> dict:
+    from app.mes import cadastros, extrusao_calibracao
+    m = _maquina(maquina)
+    pid = None
+    if (produto or "").strip():
+        pr = cadastros.obter_produto_por_codigo(produto.strip())
+        if not pr:
+            raise ValueError(f"Produto '{produto}' não encontrado.")
+        pid = pr["id"]
+    h = extrusao_calibracao.historico_k(m["id"], pid)
+    return {"maquina": h["maquina"]["nome"], "produto": produto or "padrão da extrusora", "k_atual": h["k_atual"],
+            "usa_o_k_padrao": h["k_atual_do_padrao"] or None, "tendencia_90_dias": h["tendencia"],
+            "vigente": [{"k": v["k"] if v["k"] is not None else "vazão excluída", "k_anterior": v["k_anterior"],
+                         "origem": v["origem_nome"], "por": v["usuario"], "em_ms": v["criado_ms"]} for v in h["vigente"]],
+            "medidos": [{"fim_ms": x["fim_ms"], "k_medido": x["k_medido"], "kg_pesado": x["kg_pesado"],
+                         "diferenca_pct": x["diferenca_pct"], "confiavel": x["confiavel"],
+                         "aplicada": bool(x["aplicada"])} for x in h["medidos"]]}
+
+
+@_ferramenta(
+    "extrusao_saude", "Saúde da coleta (extrusão)",
+    "Saúde da coleta das extrusoras no período: % do tempo com leitura de rpm, intervalo entre leituras, "
+    "lacunas (mais de 90 s sem leitura não soma kg), reinícios e saltos do totalizador, rpm × totalizador, "
+    "tempo de rosca em vazio e pesado × estimado, com os avisos.", {**P_PERIODO, **P_MAQUINA}, modulo="extrusao")
+def t_extrusao_saude(user, periodo: str = "", inicio: str = "", fim: str = "", maquina: str = "") -> dict:
+    from app.mes import extrusao_painel
+    p = _periodo(periodo, inicio, fim, padrao="hoje")
+    m = _maquina(maquina)
+    return {"periodo": p["texto"], "extrusoras": extrusao_painel.saude(p["ini_ms"], p["fim_ms"], _mid(m))}

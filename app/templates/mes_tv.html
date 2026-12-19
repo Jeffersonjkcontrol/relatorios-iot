@@ -105,16 +105,23 @@
     $('grade').style.gridTemplateColumns = `repeat(${colunas}, 1fr)`;
     $('grade').style.gridTemplateRows = `repeat(${Math.ceil(cheia / colunas)}, 1fr)`;
     $('grade').innerHTML = lista.map(m => {
-      const op = m.op, p = m.parada;
+      const op = m.op, p = m.parada, ex = m.extrusora;
       const meio = p ? `<strong>${esc(p.nome)}</strong> · há ${dur(p.duracao_s)}`
+                     : ex && ex.vazio ? '<strong>Rosca em vazio</strong> (sem carga)'
                      : op ? `OP <strong>${esc(op.numero)}</strong>${op.produto ? ' · ' + esc(op.produto) : ''}` : 'sem OP';
+      // extrusora: kg/h em destaque (com k cadastrado; sem ele, a rpm) e o kg do turno
+      const comK = ex && ex.k != null && ex.rpm != null;
+      const grande = !ex ? `${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<small> s</small>`
+        : comK ? `${Number(ex.kg_h || 0).toLocaleString('pt-BR', {maximumFractionDigits: 0})}<small> kg/h</small>`
+        : `${ex.rpm == null ? '—' : num(Math.round(ex.rpm))}<small> rpm</small>`;
+      const total = ex && ex.turno ? `<b>${kg(ex.kg_turno)}</b> no turno${comK ? ` · ${num(Math.round(ex.rpm))} rpm` : ''}`
+        : `<b>${m.kg_dia && !m.pecas_dia ? kg(m.kg_dia) : num(m.pecas_dia)}</b> hoje`;
       return `<div class="maq ${m.status}"><div class="dentro">
         <div class="topo"><span class="nome">${esc(m.nome.slice(prefixo.length) || m.nome)}</span><span class="estado">${ROTULO[m.status]}</span></div>
         <div class="meio">${meio}</div>
         ${op && op.pct != null ? `<div class="barra"><i style="width:${op.pct}%"></i></div>` : ''}
-        <div class="base"><span class="ciclo">${m.extrusora ? `${m.extrusora.rpm == null ? '—' : num(Math.round(m.extrusora.rpm))}<small> rpm</small>`
-          : `${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<small> s</small>`}</span>
-          <span class="pecas"><b>${m.kg_dia && !m.pecas_dia ? kg(m.kg_dia) : num(m.pecas_dia)}</b> hoje${op ? `<br>OP <b>${qtd(op.boas, op.unidade)}</b>${op.quantidade ? ' / ' + qtd(op.quantidade, op.unidade) : ''}` : ''}</span></div></div></div>`;
+        <div class="base"><span class="ciclo">${grande}</span>
+          <span class="pecas">${total}${op ? `<br>OP <b>${qtd(op.boas, op.unidade)}</b>${op.quantidade ? ' / ' + qtd(op.quantidade, op.unidade) : ''}` : ''}</span></div></div></div>`;
     }).join('');
     $('pagina').textContent = paginas > 1 ? `Tela ${pagina + 1} de ${paginas}` : '';
   }

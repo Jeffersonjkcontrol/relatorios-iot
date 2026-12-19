@@ -62,8 +62,11 @@ def listar_parametros(so_ativos: bool = False) -> list[dict]:
 
 
 def _labels_reservados() -> set[str]:
+    """Labels que a coleta do MES já usa. A corrente do motor da extrusora fica livre: a mesma
+    variável pode ser um parâmetro com faixa na receita (na coleta do jkcontrol.online, cada
+    papel pede a sua série)."""
     from app.mes import config
-    return {v.lower() for v in config.variaveis().values()}
+    return {v.lower() for p, v in config.variaveis().items() if p != "corrente"}
 
 
 def salvar_parametro(dados: dict) -> int:

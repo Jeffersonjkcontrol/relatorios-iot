@@ -959,4 +959,43 @@ CREATE TABLE extrusao_calibracoes (
 CREATE INDEX ix_extrusao_calibracoes ON extrusao_calibracoes (maquina_id, criado_ms);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16]
+# Extrusão, Fase 3 (docs/PLANO_EXTRUSAO.md): pesagens que calibram o k, a amostra
+# cronometrada em andamento e o histórico de cada k que uma vazão teve.
+V17 = """
+-- Amostra começada no tablet da máquina ("começar" / "terminar"); uma por extrusora
+CREATE TABLE extrusao_amostras (
+    maquina_id INTEGER PRIMARY KEY REFERENCES maquinas(id) ON DELETE CASCADE,
+    ini_ms INTEGER NOT NULL,
+    fim_ms INTEGER,                                 -- NULL = ainda correndo; preenchido = esperando o peso
+    usuario TEXT NOT NULL DEFAULT '',
+    criado_ms INTEGER NOT NULL
+);
+
+ALTER TABLE extrusao_calibracoes ADD COLUMN rpm_media REAL;            -- rpm média produzindo no intervalo
+ALTER TABLE extrusao_calibracoes ADD COLUMN cobertura REAL;            -- fração do intervalo com leitura
+ALTER TABLE extrusao_calibracoes ADD COLUMN parado_s REAL;             -- abaixo da mínima ou em vazio
+ALTER TABLE extrusao_calibracoes ADD COLUMN pendente INTEGER NOT NULL DEFAULT 0;   -- 1 = esperando a coleta
+ALTER TABLE extrusao_calibracoes ADD COLUMN origem TEXT NOT NULL DEFAULT 'tela';  -- tela | amostra | api
+ALTER TABLE extrusao_calibracoes ADD COLUMN aplicada_por TEXT NOT NULL DEFAULT '';
+ALTER TABLE extrusao_calibracoes ADD COLUMN aplicada_ms INTEGER;
+ALTER TABLE extrusao_calibracoes ADD COLUMN vazao_id INTEGER;          -- a vazão que recebeu o k
+CREATE INDEX ix_extrusao_calibracoes_ordem ON extrusao_calibracoes (ordem_id);
+
+-- Cada k que uma vazão teve: cadastro, calibração aplicada, API ou exclusão (k NULL)
+CREATE TABLE extrusao_k_historico (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    maquina_id INTEGER NOT NULL REFERENCES maquinas(id) ON DELETE CASCADE,
+    produto_id INTEGER REFERENCES produtos(id) ON DELETE CASCADE,  -- NULL = padrão da extrusora
+    k REAL,
+    k_anterior REAL,
+    origem TEXT NOT NULL,                           -- cadastro | calibracao | api | exclusao
+    calibracao_id INTEGER REFERENCES extrusao_calibracoes(id) ON DELETE SET NULL,
+    usuario TEXT NOT NULL DEFAULT '',
+    criado_ms INTEGER NOT NULL
+);
+CREATE INDEX ix_extrusao_k_historico ON extrusao_k_historico (maquina_id, criado_ms);
+INSERT INTO extrusao_k_historico (maquina_id, produto_id, k, origem, usuario, criado_ms)
+    SELECT maquina_id, produto_id, k, 'cadastro', atualizado_por, atualizado_ms FROM extrusao_vazoes;
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17]

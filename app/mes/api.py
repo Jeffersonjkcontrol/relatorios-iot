@@ -9,8 +9,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app import cadastros as legenda
-from app.mes import cadastros, compras, custos, estatistica, estoque, expedicao, ficha, integracao, manutencao, \
-    mrp, operadores, ordens, parceiros, pedidos, processo, producao, rastreabilidade, tempo
+from app.mes import cadastros, compras, custos, estatistica, estoque, expedicao, extrusao, extrusao_calibracao, \
+    ficha, integracao, manutencao, mrp, operadores, ordens, parceiros, pedidos, processo, producao, rastreabilidade, tempo
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor
 from app.mes.db import agora_ms
@@ -527,3 +527,145 @@ def indicadores_manutencao(periodo: str = "30d", inicio: str = "", fim: str = ""
     _exigir("manutencao")
     p = _periodo_v1(periodo, inicio, fim)
     return {"periodo": p, **manutencao.indicadores(p["ini_ms"], p["fim_ms"])}
+
+
+# ------------------------------------------------------------------ extrusão
+def _extrusora_v1(codigo) -> dict:
+    """Máquina pelo código (a extrusora em si é conferida por quem usa)."""
+    codigo = str(codigo or "").strip()
+    if not codigo:
+        raise ValueError("Informe a máquina (código).")
+    m = cadastros.obter_maquina_por_codigo(codigo)
+    if not m:
+        raise ValueError(f"Máquina '{codigo}' não encontrada.")
+    return m
+
+
+def _iso(ms):
+    return tempo.ms_para_dt(ms).isoformat(timespec="seconds") if ms else None
+
+
+def _pesagem_v1(p: dict) -> dict:
+    return {"id": p["id"], "maquina": p["maquina_codigo"], "inicio": _iso(p["ini_ms"]), "fim": _iso(p["fim_ms"]),
+            "kg_pesado": p["kg_pesado"], "ordem": p["ordem_numero"], "produto": p["produto_codigo"],
+            "rotacoes": p["rotacoes"], "rpm_media": p["rpm_media"], "k_usado": p["k_antes"],
+            "kg_estimado": p["kg_estimado"], "k_medido": p["k_medido"], "diferenca_pct": p["diferenca_pct"],
+            "cobertura": p["cobertura"], "confiavel": p["confiavel"], "situacao": p["situacao"],
+            "aplicada_por": p["aplicada_por"] or None, "aplicada_em": _iso(p["aplicada_ms"]),
+            "origem": p["origem"], "usuario": p["usuario"], "observacao": p["observacao"]}
+
+
+@router.get("/extrusao/situacao", summary="Extrusoras agora: rpm, kg/h, kg no turno, k vigente e rosca em vazio")
+def situacao_extrusao(info: dict = Depends(chave)):
+    _exigir("extrusao")
+    out = []
+    for m in producao.estado_maquinas():
+        if m.get("tipo") != "extrusora":
+            continue
+        ex = m.get("extrusora") or {}
+        out.append({"maquina": m["codigo"], "nome": m["nome"], "status": m["status"], "rpm": ex.get("rpm"),
+                    "rpm_rosca": ex.get("rpm_rosca"), "kg_h": ex.get("kg_h"), "k": ex.get("k"),
+                    "kg_turno": ex.get("kg_turno"), "turno": ex.get("turno"), "kg_dia": m["kg_dia"],
+                    "rosca_em_vazio": bool(ex.get("vazio")), "corrente": ex.get("corrente"),
+                    "fonte": ex.get("fonte"), "ordem": (m.get("op") or {}).get("numero"),
+                    "parada": (m.get("parada") or {}).get("nome"), "leitura_em": _iso(ex.get("rpm_ms"))})
+    return out
+
+
+@router.get("/extrusao/vazoes", summary="Vazão específica (k) de cada extrusora e produto (sem produto = padrão)")
+def listar_vazoes_extrusao(maquina: str = "", info: dict = Depends(chave)):
+    _exigir("extrusao")
+    try:
+        mid = _extrusora_v1(maquina)["id"] if maquina else None
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return [{"maquina": v["maquina_codigo"], "produto": v["produto_codigo"], "k": v["k"],
+             "rpm_nominal": v["rpm_nominal"], "vazao_nominal_kg_h": v["vazao_nominal_kg_h"], "revisao": v["revisao"],
+             "atualizado_por": v["atualizado_por"], "atualizado_em": _iso(v["atualizado_ms"])}
+            for v in extrusao.listar_vazoes(mid)]
+
+
+@router.post("/extrusao/vazoes", summary="Grava a vazão (k) de extrusoras: pelo k ou pelo ponto 'a ___ rpm faz ___ kg/h'")
+def enviar_vazoes_extrusao(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Cada item: {maquina (código)*, produto? (código; vazio = padrão da extrusora), k? ou rpm_nominal +
+    vazao_nominal_kg_h, aplicar_desde? (data/hora: refaz o kg desde então; sem ela, vale daqui em diante)}.
+    Cada k novo entra no histórico e gera o evento extrusao.fator_aplicado."""
+    _exigir("extrusao", escrita=True)
+
+    def um(it: dict) -> dict:
+        m = _extrusora_v1(it.get("maquina"))
+        try:
+            v = extrusao.salvar_vazao({"maquina_id": m["id"], "produto_codigo": it.get("produto") or "",
+                                       **{k: it.get(k) for k in ("k", "rpm_nominal", "vazao_nominal_kg_h", "aplicar_desde")}},
+                                      f"api:{info['nome']}", origem="api")
+        except LookupError as e:
+            raise ValueError(str(e))
+        return {"maquina": m["codigo"], "produto": it.get("produto") or None, "k": v["k"], "revisao": v["revisao"],
+                "linhas_recalculadas": (v.get("recalculo") or {}).get("linhas", 0)}
+    return _lote_de_itens(corpo, um, "vazões de extrusora", info)
+
+
+@router.get("/extrusao/pesagens", summary="Pesagens de calibração: pesado × estimado e o k medido")
+def listar_pesagens_extrusao(periodo: str = "30d", inicio: str = "", fim: str = "", maquina: str = "",
+                             ordem: str = "", info: dict = Depends(chave)):
+    """Com `ordem` (número), todas as pesagens da OP (o período é ignorado)."""
+    _exigir("extrusao")
+    try:
+        mid = _extrusora_v1(maquina)["id"] if maquina else None
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if ordem:
+        o = ordens.obter_por_numero(ordem)
+        if not o:
+            raise HTTPException(status_code=404, detail=f"OP '{ordem}' não encontrada.")
+        return [_pesagem_v1(p) for p in extrusao_calibracao.listar_pesagens(maquina_id=mid, ordem_id=o["id"])]
+    p = _periodo_v1(periodo, inicio, fim)
+    return {"periodo": p, "pesagens": [_pesagem_v1(x) for x in
+                                        extrusao_calibracao.listar_pesagens(p["ini_ms"], p["fim_ms"], mid, limite=2000)]}
+
+
+@router.post("/extrusao/pesagens", summary="Envia pesagens de rolos (ex.: da balança): o MES mede as rotações e o k")
+def enviar_pesagens_extrusao(corpo=Body(...), info: dict = Depends(chave_escrita)):
+    """Cada item: {maquina (código)*, inicio*, fim* (data/hora dos cortes), kg*, ordem? (número, quando houver
+    mais de uma OP no intervalo), observacao?}. A pesagem não muda o k: quem tem a permissão Extrusão
+    confere e aplica na aba Extrusão. Sem a leitura do intervalo ainda, volta com situacao 'aguardando'."""
+    _exigir("extrusao", escrita=True)
+
+    def um(it: dict) -> dict:
+        m = _extrusora_v1(it.get("maquina"))
+        ordem_id = None
+        if it.get("ordem"):
+            o = ordens.obter_por_numero(str(it["ordem"]))
+            if not o:
+                raise ValueError(f"OP '{it['ordem']}' não encontrada.")
+            ordem_id = o["id"]
+        try:
+            p = extrusao_calibracao.registrar_pesagem(
+                {"maquina_id": m["id"], "ini": it.get("inicio"), "fim": it.get("fim"), "kg": it.get("kg"),
+                 "ordem_id": ordem_id, "observacao": it.get("observacao") or ""}, f"api:{info['nome']}", origem="api")
+        except LookupError as e:
+            raise ValueError(str(e))
+        return {k: v for k, v in _pesagem_v1(p).items() if k in (
+            "id", "maquina", "ordem", "kg_estimado", "k_usado", "k_medido", "diferenca_pct", "confiavel", "situacao")}
+    return _lote_de_itens(corpo, um, "pesagens de extrusora", info)
+
+
+@router.get("/extrusao/historico-k", summary="Cada k que a vazão teve e os k medidos nas pesagens, com a tendência")
+def historico_k_extrusao(maquina: str, produto: str = "", info: dict = Depends(chave)):
+    _exigir("extrusao")
+    try:
+        m = _extrusora_v1(maquina)
+        pid = None
+        if produto:
+            p = cadastros.obter_produto_por_codigo(produto)
+            if not p:
+                raise ValueError(f"Produto '{produto}' não encontrado.")
+            pid = p["id"]
+        h = extrusao_calibracao.historico_k(m["id"], pid)
+    except (LookupError, ValueError) as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"maquina": m["codigo"], "produto": produto or None, "k_atual": h["k_atual"],
+            "k_atual_do_padrao": h["k_atual_do_padrao"], "tendencia": h["tendencia"],
+            "vigente": [{"k": v["k"], "k_anterior": v["k_anterior"], "origem": v["origem"], "usuario": v["usuario"],
+                         "em": _iso(v["criado_ms"])} for v in h["vigente"]],
+            "medidos": [_pesagem_v1(x) for x in h["medidos"]]}

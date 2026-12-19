@@ -34,6 +34,7 @@ PADROES: dict[str, str] = {
     "var_reinicio": "reset_reason",  # causa do último reinício do dispositivo
     "var_rpm": "rpm",                # extrusora: rotação do motor lida do inversor
     "var_rotacoes": "rotacoes",      # extrusora: totalizador de rotações do motor
+    "var_corrente": "corrente",      # extrusora: corrente do motor (A) — rosca em vazio, com carga mínima
 
     # --- chaves do contexto que acompanha ciclo e contador ---
     "ctx_op": "op_rfid",             # nº da OP apontada no leitor da máquina
@@ -60,7 +61,7 @@ PAPEL_PARA_CONFIG: dict[str, str] = {
     "cavidade": "var_cavidade", "alerta": "var_alerta", "motivo": "var_motivo",
     "funcionario": "var_funcionario", "cod_fun": "var_cod_fun", "op": "var_op",
     "qualidade": "var_qualidade", "bloqueio": "var_bloqueio", "reinicio": "var_reinicio",
-    "rpm": "var_rpm", "rotacoes": "var_rotacoes",
+    "rpm": "var_rpm", "rotacoes": "var_rotacoes", "corrente": "var_corrente",
 }
 
 # Na ativação, se o label padrão não existir na conta, tenta estes (outros firmwares)
@@ -84,6 +85,7 @@ DESCRICOES: dict[str, str] = {
     "var_reinicio": "Reinício do dispositivo",
     "var_rpm": "Extrusora: rotação do motor (rpm)",
     "var_rotacoes": "Extrusora: totalizador de rotações",
+    "var_corrente": "Extrusora: corrente do motor (A)",
     "ciclos_por_publicacao": "Ciclos da máquina por leitura de ciclo publicada",
     "retencao_ciclos_dias": "Guardar leituras de ciclo por (dias; 0 = sempre)",
     "retencao_processo_dias": "Processo: guardar leituras automáticas por (dias; 0 = sempre)",

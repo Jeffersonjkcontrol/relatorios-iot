@@ -4,7 +4,10 @@ Proposta de 18/12/2026. **Fase 1 (quantidade com unidade) feita em 18/12/2026**:
 já aceita produto em kg (seções 5.2 e 5.3). **Fase 2 (extrusora no MES) feita em
 19/12/2026**: kg pela rotação, paradas, situação, vazões, OEE, descoberta e coleta por
 tipo — o que ficou está em "Como ficou (Fase 2)" nas seções 5.4 a 5.10, e o uso em
-`docs/MES.md` (seção 6h5). Próxima: Fase 3 (calibração e telas). Base: o MES atual
+`docs/MES.md` (seção 6h5). **Fase 3 (calibração e telas) feita em 19/12/2026**: aba
+Extrusão, pesagem, aplicar o k, histórico e tendência do k, saúde da coleta, rosca em
+vazio pela corrente, API v1, IA — em "Como ficou (Fase 3)" nas seções 5.4, 5.6, 5.8 e
+5.10. Próxima: Fase 4 (gestão fabril em kg). Base: o MES atual
 (`docs/MES.md`), o código em `app/mes/` e a API do jkcontrol.online (NEXUS CORE).
 
 ---
@@ -275,6 +278,7 @@ se faz com os ciclos).
   Parada que já vinha de antes do começo do histórico entra com `inicio_estimado`.
 - Ficam para a Fase 3: "rodando em vazio" pela `corrente` (a coluna
   `extr_carga_min` já existe) e a diferença rpm × totalizador na saúde da coleta.
+  (Feitos: ver abaixo.)
 - Limite conhecido: cartão de OP que chega depois que a coleta já passou daquele
   instante (fila do firmware sem rede) não reatribui os minutos já gravados; o
   remédio é iniciar a OP pela tela com o horário certo.
@@ -285,6 +289,13 @@ se faz com os ciclos).
   1.774 minutos, 11 paradas (10 com o motivo do cartão; a primeira já vinha de antes
   da coleta, com início estimado), cartão "Produzindo" com 1.111 rpm e 116,7 kg/h
   (= 1.111 × k 0,105) e o kg da OP igual à soma dos minutos.
+
+**Como ficou (Fase 3, 19/12/2026)** — rosca em vazio: o papel `corrente` só é pedido
+à plataforma para a extrusora com `extr_carga_min` preenchida (Configurações →
+Extrusoras, "Carga mínima (A)"); a corrente vai para a mesma linha da rpm em
+`extrusao_leituras`. Leitura com a corrente abaixo da carga mínima é "em vazio": não
+soma rotações nem kg (pela rpm e pelo totalizador) e o trecho conta como parada. É
+coletada a partir do cadastro da carga mínima — o que já foi contado não muda.
 
 ### 5.5 Coleta e jkcontrol.online
 
@@ -379,6 +390,37 @@ padrão da extrusora, e o "aplicar desde", que refaz o kg das linhas que usam aq
 vazão a partir do instante dado. Pesagem, calibrações (a tabela
 `extrusao_calibracoes` já existe) e histórico do k ficam para a Fase 3.
 
+**Como ficou (Fase 3, 19/12/2026)** — `app/mes/extrusao_calibracao.py` e migração V17:
+
+- **Pesagem**: amostra pelo servidor (`extrusao_amostras`, uma por extrusora; começar,
+  terminar, cancelar) ou início e fim digitados; 3 min a 24 h; até 100.000 kg. As
+  rotações saem das leituras gravadas em `extrusao_leituras` (a cada 10 s), não da
+  grade de 1 min e sem nova ida à plataforma; descontam lacunas e rosca em vazio.
+  Guarda rotações, rpm média, cobertura (fração do intervalo com leitura), tempo
+  parado, k usado (o vigente quando a pesagem foi registrada), estimado e k medido.
+  Pesagem cujas leituras ainda não chegaram fica `pendente` e é refeita a cada
+  passada da coleta;
+  depois de 30 min fecha com o dado que houver. Cobertura abaixo de 95% = pouco
+  confiável (fora da tendência e dos alertas). A OP da pesagem é a que rodou no
+  intervalo; intervalo com duas OPs de produtos diferentes é recusado.
+- **Aplicar**: só pela permissão *Extrusão*, nunca automático. Destino: produto da OP
+  ou padrão da extrusora; opção "refazer desde o início da OP" (OP em andamento ou
+  pausada; concluída não muda). Grava em `extrusao_vazoes` pelo mesmo caminho do
+  cadastro, com revisão, e o webhook `extrusao.fator_aplicado`.
+- **Histórico do k** (`extrusao_k_historico`): toda troca — cadastro, aplicação de
+  pesagem, API, exclusão — com origem, usuário e a pesagem que originou. A V17
+  semeia o histórico com as vazões que já existiam.
+- **Tendência**: reta (mínimos quadrados) do k medido no tempo, com as pesagens
+  confiáveis dos últimos 90 dias; aparece com 3 pesagens. Queda de 5% ou mais entre a
+  primeira e a última, cobrindo 7 dias ou mais, vira alerta (com o módulo Manutenção,
+  a tela oferece abrir OS de inspeção).
+- **Alertas**: queda do k, extrusora sem k que já tem pesagem confiável e última
+  pesagem 5% ou mais longe do estimado sem aplicar.
+- Conferido ao vivo em 19/12/2026 com a extrusora fictícia: rolo de 30 min pesado
+  (75,3 kg) deu k medido 0,14021 contra ≈ 0,138 do gabarito do simulador para aquele
+  produto (a tela entupindo e o lote mexem no k real); aplicado como padrão com
+  "refazer desde o início da OP", a OP em andamento passou a contar 850 kg.
+
 ### 5.7 OEE da extrusora
 
 - **Disponibilidade**: igual (paradas pela rotação, com a classe da legenda).
@@ -433,6 +475,20 @@ para a vazão estimada; Configurações → Extrusoras (tipo, parâmetros e vaz�
 Coleta MES com `rpm`, `rotacoes` e a retenção das leituras. O resto desta seção é da
 Fase 3.
 
+**Como ficou (Fase 3)** — `app/templates/_mes_extrusao.html` e
+`app/mes/extrusao_painel.py`: aba **Extrusão** com KPIs, "Agora nas extrusoras"
+(situação, rpm e corrente, kg/h agora, kg no turno e no período, k vigente, amostra),
+gráfico do dia em SVG sem biblioteca (rpm média com faixa mínima–máxima, kg/h,
+corrente, paradas, faixa das OPs, pesagens; baldes de 1 min até ~720 pontos; hover),
+pesagens do período, histórico do k (degraus do vigente, pontos medidos, tendência),
+saúde da coleta e o atalho para as vazões em Configurações. Visão geral: alerta da
+extrusão e cartão com "rosca em vazio", kg/h agora e kg no turno; TV com kg/h em
+destaque (rpm sem k); Ordens: ação *pesagem* e selo "pesado ±x%"; lote: rpm média,
+kg/h, k usado e pesagens; Códigos de parada: "Sugestões para extrusão" (15 paradas
+típicas nos próximos códigos livres, pulando os já publicados pelas máquinas).
+Corrigido de passagem: em Configurações, as variáveis do bloco `content` não chegavam
+ao bloco `scripts` do Jinja, e a tabela Extrusoras ficava sempre desabilitada.
+
 ### 5.9 Gestão fabril em kg
 
 - **Ficha técnica** por kg de produto, com ajudante de formulação em % (ex.: PEAD 96%
@@ -469,6 +525,16 @@ o módulo (máquina que já é extrusora continua contando); sem ele não dá pa
 configurar nem cadastrar vazões. Seção 6h5 no `docs/MES.md`. API v1, webhook, IA e
 manual ficam para a Fase 3.
 
+**Como ficou (Fase 3)**: API v1 `GET /extrusao/situacao`, `GET|POST /extrusao/vazoes`
+(item pelo `k` ou por `rpm_nominal` + `vazao_nominal_kg_h`, com `aplicar_desde`),
+`GET|POST /extrusao/pesagens` (por período, máquina ou OP; envio com `maquina`,
+`inicio`, `fim`, `kg`) e `GET /extrusao/historico-k`, todas exigindo o módulo; envio
+com chave de escrita. Webhook `extrusao.fator_aplicado`. IA: `extrusao_agora`,
+`extrusao_pesagens`, `extrusao_historico_k` e `extrusao_saude`, com os textos em
+`contexto_mes.py`. Rotas das telas em `app/mes/rotas_extrusao.py` (painel, gráfico,
+histórico do k, pesagens, aplicar, amostras, alertas, motivos sugeridos). Manual
+(Claude Docs) a atualizar.
+
 ---
 
 ## 6. Fases
@@ -478,7 +544,7 @@ manual ficam para a Fase 3.
 | **0 — Piloto de medição** (campo, em paralelo à Fase 1) | 1–2 extrusoras, 2–3 produtos; firmware com `rpm` a cada 10 s, `rotacoes` e `corrente`; 10+ pesagens cronometradas por produto em 3 rotações diferentes | sabemos se 1 k por produto basta (linearidade), o erro estimado × pesado e de quanto em quanto tempo recalibrar | firmware + campo |
 | **1 — Quantidade com unidade** (feita em 18/12/2026) | decimais e unidade em OP, refugo, lote, pedido, estoque, telas, CSV, PDF e API; totais por unidade; ritmo nominal numa função | os testes atuais passam e os números das injetoras (OEE, previsão, PCP, custos) ficam idênticos na base da Nitron; um produto em KG funciona de ponta a ponta | grande |
 | **2 — Extrusora no MES** (feita em 19/12/2026) | V16; tipo de máquina; rpm → kg e rotações → kg; paradas pela rotação; status; vazões (cadastro simples); OEE; descoberta e variáveis por tipo; cliente jkcontrol sem o corte de 5.000; módulo na licença | séries simuladas (lacunas, paradas, troca de OP, virada de turno) dão os kg e o OEE da conta à mão; reprocessar a janela não muda nada; a extrusora do piloto aparece produzindo | grande |
-| **3 — Calibração e telas** | aba Extrusão, pesagem, histórico do k, saúde da coleta, carga do motor, TV, genealogia, motivos sugeridos, IA, docs e manual | o operador pesa, o supervisor aplica o k pela tela e cada OP mostra estimado × pesado | média |
+| **3 — Calibração e telas** (feita em 19/12/2026) | aba Extrusão, pesagem, histórico do k, saúde da coleta, carga do motor, TV, genealogia, motivos sugeridos, IA, docs e manual | o operador pesa, o supervisor aplica o k pela tela e cada OP mostra estimado × pesado | média |
 | **4 — Gestão fabril em kg** | formulação em %, estoque, custos, PCP, pedidos e expedição conferidos em kg | um pedido em kg vai do PCP à expedição com baixa de MP pela formulação | média |
 | **5 — Opcionais, sob demanda** | balança no fechamento (rolo/fardo com etiqueta e peso real), OP em metros (peso linear g/m) e velocidade do puxador, dosador gravimétrico como fonte de kg, preventiva por horas de rosca/kg, coleta multiplataforma, rota em lote no NEXUS CORE, ordem de cores no PCP | — | por item |
 

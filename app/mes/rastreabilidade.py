@@ -89,6 +89,7 @@ def genealogia(codigo: str) -> dict | None:
         expedicoes = expedicao.expedicoes_do_lote(c, lote["id"])
         from app.mes import estatistica       # medidas das peças do lote (Controle estatístico)
         medicoes = estatistica.medicoes_do_lote(c, lote["id"])
+        extrusao_lote = _extrusao_do_lote(c, lote["id"], mid, ini, fim)
     refugos = apontamentos.listar_refugos(maquina_id=mid, ini_ms=ini, fim_ms=fim + 1)
     refugos = [r for r in refugos if r["lote_id"] == lote["id"]]
     par = producao.paradas(ini, fim, mid)
@@ -114,8 +115,24 @@ def genealogia(codigo: str) -> dict | None:
         "lote": lote, "ciclo": ciclo, "operadores": operadores, "qualidade": qualidade,
         "paradas": {"total": par["total"], "tempo_s": par["tempo_s"], "eventos": par["eventos"]},
         "refugos": refugos, "materia_prima": materia_prima, "outros_lotes_da_op": outros,
-        "expedicoes": expedicoes, "medicoes": medicoes,
+        "expedicoes": expedicoes, "medicoes": medicoes, "extrusao": extrusao_lote,
     }
+
+
+def _extrusao_do_lote(c, lote_id: int, maquina_id: int, ini_ms: int, fim_ms: int) -> dict | None:
+    """Lote de extrusora: rpm média, kg/h, o k que contou o kg e as pesagens do período."""
+    from app.mes import extrusao, extrusao_calibracao
+    m = c.execute("SELECT * FROM maquinas WHERE id = ?", (maquina_id,)).fetchone()
+    if not extrusao.eh_extrusora(m):
+        return None
+    rot, seg, kg, k_min, k_max, k_medio = c.execute(
+        "SELECT SUM(rotacoes), SUM(CASE WHEN pecas > 0 THEN segundos END), SUM(pecas), MIN(fator), MAX(fator), "
+        "SUM(fator * rotacoes) / NULLIF(SUM(CASE WHEN fator IS NOT NULL THEN rotacoes END), 0) "
+        "FROM contagens WHERE lote_id = ?", (lote_id,)).fetchone()
+    return {"rotacoes": round(rot or 0, 1), "rpm_media": round(rot * 60 / seg, 1) if rot and seg else None,
+            "kg_h": round(kg * 3600 / seg, 1) if kg and seg else None, "k_min": k_min, "k_max": k_max,
+            "k_medio": round(k_medio, 6) if k_medio else None,
+            "pesagens": extrusao_calibracao.pesagens_no_intervalo(c, maquina_id, ini_ms, fim_ms)}
 
 
 def etiqueta_pdf(codigo: str, url: str) -> bytes | None:

@@ -15,6 +15,9 @@
 {% set m_man = (modulos.modulos|selectattr('id', 'equalto', 'manutencao')|first).estado %}
 {% set ver_man = m_man != 'desligado' %}
 {% import '_mes_manutencao.html' as manutencao_ui %}
+{% set m_ext = (modulos.modulos|selectattr('id', 'equalto', 'extrusao')|first).estado %}
+{% set ver_ext = m_ext != 'desligado' %}
+{% import '_mes_extrusao.html' as extrusao_ui %}
 <div class="mes-wide"></div>
 <div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
   <div style="flex:1; min-width:260px;">
@@ -45,6 +48,7 @@
   {% if ver_proc %}<button class="tab" data-aba="processo">Processo</button>{% endif %}
   {% if ver_est %}<button class="tab" data-aba="estatistica">Controle estatístico</button>{% endif %}
   {% if ver_man %}<button class="tab" data-aba="manutencao">Manutenção</button>{% endif %}
+  {% if ver_ext %}<button class="tab" data-aba="extrusao">Extrusão</button>{% endif %}
   <button class="tab" data-aba="saude">Saúde da contagem</button>
   <a class="tab" href="/mes/tv" target="_blank" style="margin-left:auto; text-decoration:none; display:inline-flex; align-items:center;">Abrir tela de TV ↗</a>
 </div>
@@ -57,6 +61,7 @@
   <div class="card warnings" id="alerta-operador" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-processo" hidden style="margin-top:0;"></div>
   <div class="card warnings" id="alerta-estatistica" hidden style="margin-top:0;"></div>
+  {% if ver_ext %}<div class="card warnings" id="alerta-extrusao" hidden style="margin-top:0;"></div>{% endif %}
   <div class="stats-grid" id="kpis"></div>
   <div class="card" style="padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
     <span class="hint">Mostrar:</span>
@@ -151,7 +156,7 @@
     <h2 class="card-titulo">Lotes <span class="hint" id="r-n"></span></h2>
     <div class="table-wrap" style="max-height:520px;"><table class="moldes-table"><thead><tr>
       <th>Lote</th><th>OP</th><th>Produto</th><th>Máquina</th><th>Dia</th><th>Turno</th>
-      <th class="num">Peças</th><th class="num">Refugo</th>
+      <th class="num">Quantidade</th><th class="num">Refugo</th>
     </tr></thead><tbody id="tab-lotes"></tbody></table></div>
   </div>
 </section>
@@ -247,6 +252,7 @@
 {% if ver_proc %}{{ processo_ui.secao(m_proc == 'ativo') }}{% endif %}
 {% if ver_est %}{{ estatistica_ui.secao(m_est == 'ativo', ver_proc) }}{% endif %}
 {% if ver_man %}{{ manutencao_ui.secao(m_man == 'ativo') }}{% endif %}
+{% if ver_ext %}{{ extrusao_ui.secao(m_ext == 'ativo') }}{% endif %}
 
 <dialog id="dlg-mp" class="dlg">
   <form method="dialog" id="form-mp">
@@ -286,6 +292,9 @@
 {% set m_man = (modulos.modulos|selectattr('id', 'equalto', 'manutencao')|first).estado %}
 {% set ver_man = m_man != 'desligado' %}
 {% import '_mes_manutencao.html' as manutencao_ui %}
+{% set m_ext = (modulos.modulos|selectattr('id', 'equalto', 'extrusao')|first).estado %}
+{% set ver_ext = m_ext != 'desligado' %}
+{% import '_mes_extrusao.html' as extrusao_ui %}
 <script>
 const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 'false' }};
 const PODE = {{ pode | tojson }};
@@ -348,6 +357,7 @@ async function geral() {
   if (typeof alertasProcesso === 'function') alertasProcesso();
   if (typeof alertasEstatistica === 'function') alertasEstatistica();
   if (typeof alertasManutencao === 'function') alertasManutencao();
+  if (typeof alertasExtrusao === 'function') alertasExtrusao();
 }
 async function alertasEstoque() {
   if (!ESTOQUE_VISIVEL) return;
@@ -390,10 +400,20 @@ function grade() {
       <div class="live-card-meta"><span>${temKg(m.producao_dia) ? fmtTotais(m.producao_dia) : num(m.pecas_dia) + ' peças'} hoje</span><span>${op ? fmtQtd(op.boas, op.unidade) + (op.quantidade ? ' / ' + fmtQtd(op.quantidade, op.unidade) : '') : ''}</span></div>
       ${barra}
       <div class="live-card-foot">${p ? `Parada há ${dur(p.duracao_s)} — <strong>${esc(p.nome)}</strong><br>` : ''}
-        ${ex ? (ex.k == null ? '<span class="hint">sem vazão (k) cadastrada</span><br>' : ex.kg_h ? `<strong>${fmtQtd(ex.kg_h, 'KG')}/h</strong> agora<br>` : '') : ''}
+        ${ex ? rodapeExtrusora(ex) : ''}
         ${op && op.produto ? esc(op.produto) + '<br>' : ''}
         ${m.operador ? 'Operador: ' + esc(m.operador.nome || m.operador.codigo) : ''}</div></div>`;
   }).join('') || '<div class="live-loading">Nenhuma máquina nesse filtro.</div>';
+}
+// extrusora no cartão: rosca em vazio, kg/h agora, kg no turno e a rotação da rosca
+function rodapeExtrusora(ex) {
+  const l = [];
+  if (ex.vazio) l.push(`<span class="chip chip-alerta" title="Corrente abaixo da carga mínima: girando sem material">rosca em vazio</span>`);
+  if (ex.k == null) l.push('<span class="hint">sem vazão (k) cadastrada</span>');
+  else if (ex.kg_h) l.push(`<strong>${fmtQtd(ex.kg_h, 'KG')}/h</strong> agora`);
+  if (ex.kg_turno != null && ex.turno) l.push(`${fmtQtd(ex.kg_turno, 'KG')} no ${esc(ex.turno)}`);
+  if (ex.rpm_rosca != null) l.push(`rosca ${String(ex.rpm_rosca).replace('.', ',')} rpm`);
+  return l.map(x => x + '<br>').join('');
 }
 document.querySelectorAll('[data-filtro]').forEach(b => b.onclick = () => {
   filtro = b.dataset.filtro;
@@ -468,7 +488,7 @@ async function ordensAba() {
   $('tab-ordens').innerHTML = d.ordens.map(o => `<tr>
     <td><strong>${esc(o.numero)}</strong>${o.inspecao && o.inspecao.atrasada ? ' <span class="chip chip-alerta" title="Plano: a cada ' + o.inspecao.intervalo_min + ' min">inspeção atrasada</span>' : ''}</td>
     <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : '<span class="chip chip-alerta">sem cadastro</span>'}${o.conjunto ? ` <span class="chip" title="Produto completo feito com ${o.linhas.length} moldes">conjunto · ${o.linhas.length} moldes</span>` : ''}</td>
-    <td>${celMaquinaOp(o)}</td><td class="num"${o.conjunto ? ' title="conjuntos completos com peças boas"' : ''}>${fmtQtd(o.qtd_boas, o.unidade)}</td>
+    <td>${celMaquinaOp(o)}</td><td class="num"${o.conjunto ? ' title="conjuntos completos com peças boas"' : ''}>${fmtQtd(o.qtd_boas, o.unidade)}${chipPesagem(o)}</td>
     <td class="num">${o.quantidade ? fmtQtd(o.quantidade, o.unidade) : '—'}</td>
     <td>${o.pct == null ? '' : `<div class="prog" title="${o.pct}%"><i style="width:${o.pct}%"></i></div>`}</td>
     <td>${previsaoOp(o)}</td>
@@ -478,6 +498,8 @@ async function ordensAba() {
   ordensNaTela = Object.fromEntries(d.ordens.map(o => [o.id, o]));
   document.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => acaoOp(b.dataset.acao, ordensNaTela[b.dataset.id]));
 }
+// OP de extrusora com pesagem: a balança × o kg que o k contou no mesmo intervalo
+const chipPesagem = o => !o.pesagens ? '' : `<div class="hint" style="white-space:nowrap;" title="${o.pesagens.n} pesagem(ns): ${fmtQtd(o.pesagens.kg_pesado, 'KG')} na balança × ${fmtQtd(o.pesagens.kg_estimado, 'KG')} contados pelo k no mesmo intervalo">pesado ${o.pesagens.diferenca_pct > 0 ? '+' : ''}${String(o.pesagens.diferenca_pct).replace('.', ',')}%</div>`;
 function previsaoOp(o) {
   if (!o.previsao_ms) return o.status === 'em_producao' && o.restante ? '<span class="hint">sem ritmo ainda</span>' : '';
   const kg = o.unidade === 'KG';
@@ -505,6 +527,7 @@ function acoes(o) {
   if (PODE.op_executar && ['em_producao', 'pausada'].includes(st)) a.push(b('concluir', 'concluir'));
   if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('refugo', 'refugo'));
   if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('mp', 'matéria-prima'));
+  if (typeof abrirPesagem === 'function' && EXT_APONTA && o.extrusora_id && ['em_producao', 'pausada', 'concluida'].includes(st)) a.push(b('pesagem', 'pesagem'));
   if (QUALIDADE !== 'desligado' && ['em_producao', 'pausada', 'concluida'].includes(st)) a.push(b('inspecao', 'inspeção'));
   if (PODE.op_planejar && !['concluida', 'cancelada'].includes(st)) a.push(b('editar', o.cadastro_incompleto ? 'completar' : 'editar'));
   if (PODE.op_planejar && ['planejada', 'liberada'].includes(st)) a.push(b('cancelar', 'cancelar'));
@@ -625,6 +648,7 @@ async function acaoOp(acao, o) {
     return $('dlg-ref').showModal();
   }
   if (acao === 'mp') return abrirMp(o);
+  if (acao === 'pesagem') return abrirPesagem({ordem: o});
   if (acao === 'inspecao') return abrirInspecao(o);
   const pergunta = {concluir: 'Concluir', cancelar: 'Cancelar', pausar: 'Pausar'}[acao];
   if (pergunta && !confirm(`${pergunta} a OP ${o.numero}?`)) return;
@@ -775,7 +799,7 @@ async function lotes() {
     <td><a href="#" data-lote="${esc(l.codigo)}"><code>${esc(l.codigo)}</code></a></td>
     <td>${esc(l.ordem_numero || 'sem OP')}</td><td>${esc(l.produto_descricao || l.produto_codigo || '')}</td>
     <td>${esc(l.maquina_nome)}</td><td class="num">${l.dia.split('-').reverse().join('/')}</td><td>${esc(l.turno_nome)}</td>
-    <td class="num">${num(l.pecas)}</td><td class="num">${num(l.refugo)}</td></tr>`).join('')
+    <td class="num">${fmtQtd(l.pecas, l.lote_unidade)}</td><td class="num">${fmtQtd(l.refugo, l.lote_unidade)}</td></tr>`).join('')
     || '<tr><td colspan="8" class="hint" style="padding:var(--space-5); text-align:center;">Nenhum lote encontrado.</td></tr>';
   document.querySelectorAll('[data-lote]').forEach(a => a.onclick = ev => { ev.preventDefault(); abrirLote(a.dataset.lote); });
   const pedido = new URLSearchParams(location.search).get('lote');
@@ -785,7 +809,8 @@ async function abrirLote(codigo) {
   let g;
   try { g = await jget('/api/mes/lote?codigo=' + encodeURIComponent(codigo)); }
   catch (e) { $('r-detalhe').innerHTML = `<div class="card warnings">${esc(e.message)}</div>`; return; }
-  const l = g.lote, c = g.ciclo;
+  const l = g.lote, c = g.ciclo, ex = g.extrusao;     // extrusao: lote de extrusora (rpm, kg/h, k, pesagens)
+  const fmtK = v => Number(v).toLocaleString('pt-BR', {maximumFractionDigits: 5});
   const pessoas = g.operadores.map(p => `<li><strong>${esc(p.nome || 'Código ' + p.codigo)}</strong>
     <span class="hint">${p.ja_estava ? 'já estava na máquina' : 'cartão às ' + hora(p.desde_ms)}</span></li>`).join('');
   const quali = g.qualidade.map(q => `<li>${hora(q.ts_ms)} — <span class="chip ${q.codigo === 'aprovado' ? '' : 'chip-alerta'}">${esc(q.codigo)}</span></li>`).join('');
@@ -802,9 +827,11 @@ async function abrirLote(codigo) {
     <div class="stats-grid" style="margin-top:var(--space-3);">
       ${stat('Ordem de produção', esc(l.ordem_numero || 'sem OP'))}
       ${stat('Produto', esc(l.produto_descricao || l.produto_codigo || 'não informado'))}
-      ${stat('Peças boas', num(l.boas))}${stat('Refugo', num(l.refugo))}
-      ${stat('Ciclo médio', c ? String(c.medio_s).replace('.', ',') + ' s' : '—')}
-      ${stat('Ciclo mín. / máx.', c ? `${String(c.min_s).replace('.', ',')} / ${String(c.max_s).replace('.', ',')} s` : '—')}
+      ${stat(l.unidade === 'KG' ? 'Quantidade boa' : 'Peças boas', fmtQtd(l.boas, l.unidade))}${stat('Refugo', fmtQtd(l.refugo, l.unidade))}
+      ${ex ? stat('rpm média', ex.rpm_media == null ? '—' : num(ex.rpm_media)) + stat('kg/h produzindo', ex.kg_h == null ? '—' : fmtQtd(ex.kg_h, 'KG') + '/h')
+           + stat('k usado', ex.k_min == null ? '—' : ex.k_min === ex.k_max ? fmtK(ex.k_min) : `${fmtK(ex.k_min)} a ${fmtK(ex.k_max)}`)
+         : stat('Ciclo médio', c ? String(c.medio_s).replace('.', ',') + ' s' : '—')
+           + stat('Ciclo mín. / máx.', c ? `${String(c.min_s).replace('.', ',')} / ${String(c.max_s).replace('.', ',')} s` : '—')}
       ${stat('Paradas', g.paradas.total + ' · ' + dur(g.paradas.tempo_s))}
     </div>
     <div class="grid" style="margin-top:var(--space-4); align-items:start;">
@@ -812,6 +839,11 @@ async function abrirLote(codigo) {
       <div><h3 class="sub">Qualidade</h3>${quali ? `<ul class="config-list">${quali}</ul>` : vazio('Nenhum cartão da qualidade no período.')}</div>
       <div><h3 class="sub">Matéria-prima</h3>${mp ? `<ul class="config-list">${mp}</ul>` : vazio('Nenhum lote de matéria-prima apontado.')}</div>
     </div>
+    ${ex && ex.pesagens.length ? `<h3 class="sub" style="margin-top:var(--space-4);">Pesagens no período do lote</h3><table class="moldes-table"><thead><tr><th>Intervalo</th>
+      <th class="num">Pesado</th><th class="num">Estimado</th><th class="num">k medido</th><th>Quem</th></tr></thead><tbody>` + ex.pesagens.map(p => `<tr>
+      <td>${hora(p.ini_ms)} → ${hora(p.fim_ms)}</td><td class="num">${fmtQtd(p.kg_pesado, 'KG')}</td>
+      <td class="num">${p.kg_estimado == null ? '—' : fmtQtd(p.kg_estimado, 'KG')}${p.diferenca_pct == null ? '' : ` <span class="hint">(${p.diferenca_pct > 0 ? '+' : ''}${String(p.diferenca_pct).replace('.', ',')}%)</span>`}</td>
+      <td class="num">${p.k_medido == null ? '—' : fmtK(p.k_medido)}</td><td>${esc(p.usuario)}</td></tr>`).join('') + '</tbody></table>' : ''}
     <h3 class="sub" style="margin-top:var(--space-4);">Paradas durante o lote</h3>
     ${pars ? `<table class="moldes-table"><thead><tr><th>Início</th><th class="num">Duração</th><th>Motivo</th></tr></thead><tbody>${pars}</tbody></table>` : vazio('Sem paradas.')}
     ${(g.expedicoes || []).length ? `<h3 class="sub" style="margin-top:var(--space-4);">Para onde foi (romaneios)</h3><table class="moldes-table"><thead><tr><th>Romaneio</th><th>Cliente</th><th>Pedido</th><th class="num">Peças</th><th>Saída</th><th>NF</th></tr></thead><tbody>` +
@@ -823,7 +855,7 @@ async function abrirLote(codigo) {
         <td>${m.valores.map(f).join(' · ')}${m.fora_espec ? ` <span class="chip chip-critico">${m.fora_espec} fora</span>` : ''}</td><td class="num">${f(m.media)}</td>
         <td>${m.lie == null ? 'até ' + f(m.lse) : m.lse == null ? 'mín. ' + f(m.lie) : f(m.lie) + ' – ' + f(m.lse)}</td><td>${esc(m.usuario)}</td></tr>`; }).join('') + '</tbody></table>' : ''}
     ${g.outros_lotes_da_op.length ? `<h3 class="sub" style="margin-top:var(--space-4);">Outros lotes da mesma OP</h3><p>` +
-      g.outros_lotes_da_op.map(o => `<a href="#" data-lote="${esc(o.codigo)}" class="chip" style="text-decoration:none;">${esc(o.codigo)} · ${num(o.pecas)}</a>`).join(' ') + '</p>' : ''}
+      g.outros_lotes_da_op.map(o => `<a href="#" data-lote="${esc(o.codigo)}" class="chip" style="text-decoration:none;">${esc(o.codigo)} · ${fmtQtd(o.pecas, l.unidade)}</a>`).join(' ') + '</p>' : ''}
   </div>`;
   $('r-detalhe').querySelectorAll('[data-lote]').forEach(a => a.onclick = ev => { ev.preventDefault(); abrirLote(a.dataset.lote); });
   $('r-detalhe').scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -837,6 +869,7 @@ const ABAS = {geral, producao, paradas, oee, ordens: ordensAba, rastreabilidade:
 {% if ver_proc %}{{ processo_ui.script(m_proc == 'ativo') }}{% endif %}
 {% if ver_est %}{{ estatistica_ui.script(m_est == 'ativo') }}{% endif %}
 {% if ver_man %}{{ manutencao_ui.script(m_man == 'ativo') }}{% endif %}
+{% if ver_ext %}{{ extrusao_ui.script(m_ext == 'ativo') }}{% endif %}
 async function carregar() {
   try { await ABAS[aba](); } catch (e) { $('mes-aviso').innerHTML = `<div class="card warnings">${esc(e.message)}</div>`; }
 }

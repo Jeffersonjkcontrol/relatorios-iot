@@ -129,6 +129,7 @@
     <p class="config-desc">Cole uma linha por código, no formato <code>código;nome</code>{% if tipo == 'motivo' %} (opcional: <code>;tipo</code> — parada, setup, planejada ou producao){% endif %}. Pode copiar direto de uma planilha.</p>
     <textarea rows="5" data-imp="{{ tipo }}" placeholder="{{ '10;Troca de molde;setup' if tipo == 'motivo' else '38;Maria Souza' }}"></textarea>
     <div class="actions"><button type="button" class="btn-secondary" data-importar="{{ tipo }}">Importar</button>
+      {% if tipo == 'motivo' and mod_extr != 'desligado' %}<button type="button" class="btn-link" id="motivos-extrusao">Sugestões para extrusão</button>{% endif %}
       <span class="status" data-imp-msg="{{ tipo }}"></span></div>
   </div>
 </section>
@@ -314,10 +315,10 @@
     <p class="config-desc">Na extrusora a produção sai em kg pela rotação do motor — a rpm do inversor ou o totalizador de rotações do gateway: <strong>kg = k × rotações ÷ 60</strong>. Abaixo da rotação mínima por mais que o tempo de parada, é parada; entre a mínima e a nominal, é performance. Os cartões de OP, motivo e operador são os mesmos das injetoras.</p>
     <div class="table-wrap"><table class="moldes-table"><thead><tr>
       <th>Máquina</th><th>Tipo</th><th>De onde sai o kg</th><th class="num">Rotação mínima (rpm)</th><th class="num">Parada após (s)</th>
-      <th class="num">Rotação máxima (rpm)</th><th class="num">Redução motor ÷ rosca</th><th></th>
+      <th class="num">Rotação máxima (rpm)</th><th class="num">Redução motor ÷ rosca</th><th class="num">Carga mínima (A)</th><th></th>
     </tr></thead><tbody id="tab-extr-maq"></tbody></table></div>
     <p class="status" id="extr-maq-msg"></p>
-    <p class="hint">Máquina nova cujo dispositivo publica <code>rpm</code> ou <code>rotacoes</code> e não tem ciclo já entra como extrusora ao ativar a coleta. A rotação máxima é o teto do salto do totalizador (vazio = 6.000 rpm); a redução só mostra a rpm da rosca no painel.{% if mod_extr != 'ativo' %} <strong>Licença vencida: só consulta.</strong>{% endif %}</p>
+    <p class="hint">Máquina nova cujo dispositivo publica <code>rpm</code> ou <code>rotacoes</code> e não tem ciclo já entra como extrusora ao ativar a coleta. A rotação máxima é o teto do salto do totalizador (vazio = 6.000 rpm); a redução só mostra a rpm da rosca no painel. A carga mínima usa a corrente do motor (variável <code>corrente</code> do dispositivo, em A): girando com a corrente abaixo dela é rosca em vazio (purga, sem material) — não conta kg e vira parada; vazio = não usa a corrente.{% if mod_extr != 'ativo' %} <strong>Licença vencida: só consulta.</strong>{% endif %}</p>
   </div>
   <div class="card">
     <h2 class="card-titulo">Vazão específica (k) por produto</h2>
@@ -411,6 +412,9 @@
 {% endblock %}
 
 {% block scripts %}
+{# as variáveis do bloco content não chegam a este bloco: recalcula aqui #}
+{% set mod_cad = (modulos.modulos|selectattr('id', 'equalto', 'cadastros_mestres')|first).estado %}
+{% set mod_extr = (modulos.modulos|selectattr('id', 'equalto', 'extrusao')|first).estado %}
 <script>
   const { currentPlatform, setPlatform, jget } = window.app;
   const $ = id => document.getElementById(id);
@@ -503,6 +507,16 @@
       } catch (e) { msg.textContent = 'Erro: ' + e.message; }
     };
   });
+  // paradas típicas da extrusão: preenche a lista de importação com os próximos códigos livres
+  if ($('motivos-extrusao')) $('motivos-extrusao').onclick = async () => {
+    const msg = sel('imp-msg', 'motivo');
+    try {
+      const lista = await jget('/api/mes/extrusao/motivos-sugeridos');
+      if (!lista.length) { msg.textContent = 'Todos os motivos sugeridos já estão cadastrados.'; return; }
+      sel('imp', 'motivo').value = lista.map(s => `${s.codigo};${s.nome};${s.classe}`).join('\n');
+      msg.textContent = `${lista.length} sugestão(ões) na lista: confira os códigos com os cartões de motivo impressos, ajuste e clique em Importar.`;
+    } catch (e) { msg.textContent = 'Erro: ' + e.message; }
+  };
   document.querySelectorAll('[data-importar]').forEach(b => b.onclick = async () => {
     const tipo = b.dataset.importar, msg = sel('imp-msg', tipo);
     try {
@@ -766,8 +780,9 @@
         <td class="num">${inp('extr_rpm_min', m.extr_rpm_min, 80, d.padroes.extr_rpm_min)}</td>
         <td class="num">${inp('extr_parada_min_s', m.extr_parada_min_s, 80, d.padroes.extr_parada_min_s)}</td>
         <td class="num">${inp('extr_rpm_max', m.extr_rpm_max, 90, '')}</td><td class="num">${inp('extr_reducao', m.extr_reducao, 70, '')}</td>
+        <td class="num">${inp('extr_carga_min', m.extr_carga_min, 80, '')}</td>
         <td style="text-align:right;"><button class="btn-link" data-salvar-extr="${m.id}"${dis}>salvar</button></td></tr>`;
-    }).join('') || '<tr><td colspan="8" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma máquina ativa.</td></tr>';
+    }).join('') || '<tr><td colspan="9" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma máquina ativa.</td></tr>';
     document.querySelectorAll('#tab-extr-maq select[name=tipo]').forEach(s => s.onchange = () =>
       s.closest('tr').querySelectorAll('input, select[name=extr_fonte]').forEach(i => i.disabled = s.value !== 'extrusora' || !EXTR_ESCRITA));
     document.querySelectorAll('[data-salvar-extr]').forEach(b => b.onclick = async () => {

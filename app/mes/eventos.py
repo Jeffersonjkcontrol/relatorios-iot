@@ -33,6 +33,7 @@ EVENTOS: dict[str, str] = {
     "medicao.fora_de_controle": "Medida da peça com sinal de fora de controle ou fora da especificação (módulo Controle estatístico)",
     "manutencao.os_aberta": "Ordem de serviço de manutenção aberta (módulo Manutenção)",
     "manutencao.os_concluida": "Ordem de serviço de manutenção concluída: serviço, causa, peças e tempo de atendimento",
+    "extrusao.fator_aplicado": "Vazão específica (k) de uma extrusora mudou: cadastro, pesagem aplicada, API ou exclusão (módulo Extrusão)",
     "parada.iniciada": "Máquina parou",
     "parada.encerrada": "Máquina voltou a produzir",
 }

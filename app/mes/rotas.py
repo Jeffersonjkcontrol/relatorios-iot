@@ -138,6 +138,9 @@ def api_ordens(status: str = "", busca: str = "", incompletas: bool = False,
     resultado = ordens.listar(status=lista, busca=busca, incompletas=incompletas)
     with get_conn() as c:
         previsao.prever(c, resultado)
+        if modulos.liberado("extrusao"):         # OP numa extrusora: ação de pesagem e pesado × estimado
+            from app.mes import extrusao_calibracao
+            extrusao_calibracao.enriquecer_ordens(c, resultado)
     if modulos.liberado("qualidade"):
         insp = qualidade.situacao_ops()
         for o in resultado:

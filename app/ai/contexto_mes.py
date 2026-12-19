@@ -31,6 +31,7 @@ ESCOPO = {
     "mrp_compras": "MRP da matéria-prima e pedidos de compra",
     "custos": "Custo de produção padrão x real por OP e produto",
     "expedicao": "Expedição: romaneios, pendências e recall de lotes",
+    "extrusao": "Extrusoras: kg pela rotação do motor (k), pesagens de calibração, histórico do k e saúde da coleta",
 }
 
 CONCEITOS = {
@@ -53,6 +54,7 @@ CONCEITOS = {
     "mrp_compras": "- MRP: necessidade de matéria-prima das OPs e pedidos contra saldo + compras em aberto; ruptura = quando o projetado fica negativo; 'pedir até' desconta o prazo do fornecedor; sugestão arredondada no lote de compra.",
     "custos": "- Custos: padrão (ficha técnica + hora-máquina × ciclo) x real (matéria-prima pelo lote consumido + horas de máquina) por OP e produto; variação % positiva = custou mais que o padrão.",
     "expedicao": "- Expedição: romaneio por cliente com os lotes de produção (FIFO), conferência da separação e saída da carga (dá a entrega no pedido e a baixa no estoque). Recall: de um lote de MP, lote de produção ou OP até os clientes que receberam.",
+    "extrusao": "- Extrusão: a produção sai em kg pela rotação do motor: kg = k × rotações ÷ 60, com k = vazão específica (kg/h por rpm do motor) por extrusora e produto (sem produto = o padrão da extrusora). Abaixo da rotação mínima por mais que o tempo de parada, é parada; rosca em vazio (girando com a corrente do motor abaixo da carga mínima, ex.: purga) também não conta kg e vira parada; lacuna de leitura (mais de 90 s) não soma kg. Pesagem: pesa-se o que saiu num intervalo (rolo ou amostra cronometrada); o MES mede as rotações do intervalo e calcula o k medido = kg pesado × 60 ÷ rotações; diferença = pesado ÷ estimado − 1. A pesagem não muda o k sozinha: quem tem a permissão Extrusão aplica (vale dali em diante; na OP em andamento, pode refazer o kg desde o início dela). Com menos de 95% do intervalo com leitura de rpm, o k medido é pouco confiável. k medido caindo 5% ou mais em 7+ dias com a mesma receita costuma ser desgaste de rosca e cilindro ou tela (filtro) entupindo — vale abrir OS de inspeção.",
 }
 
 COMO_FAZER = {
@@ -75,6 +77,7 @@ COMO_FAZER = {
     "mrp_compras": "- Compras: menu Gestão → Compras (MRP, gerar pedido de compra pela sugestão, receber; permissão Compras).",
     "custos": "- Custos: menu Gestão → Custos (permissão Custos), com custo da matéria-prima e da hora-máquina.",
     "expedicao": "- Expedição: menu Gestão → Expedição (romaneio, conferência, saída, PDF do romaneio e etiquetas de volume; permissão Expedição).",
+    "extrusao": "- Extrusão: Fábrica → Extrusão (extrusoras agora, gráfico, pesagens, histórico do k, saúde da coleta). Pesagem (permissão Apontar): na linha da extrusora, 'começar amostra' → 'terminar' → 'informar o peso', ou 'rolo já pesado' com o horário dos dois cortes; também pela ação 'pesagem' da OP. Aplicar o k medido: 'aplicar' na pesagem (permissão Extrusão). Tipo da máquina, rotação mínima, carga mínima e vazões: Configurações → Extrusoras. Motivos de parada típicos da extrusão: Configurações → Códigos de parada → Sugestões para extrusão.",
 }
 
 EXEMPLOS = {
@@ -92,6 +95,7 @@ EXEMPLOS = {
     "mrp_compras": ["O que preciso comprar já?"],
     "custos": ["Quais OPs custaram mais que o padrão?"],
     "expedicao": ["O que está pronto para expedir?"],
+    "extrusao": ["As pesagens da extrusão batem com o kg contado?", "O k das extrusoras está caindo?"],
 }
 
 EXEMPLOS_IOT = ["Liste as injetoras do grupo injetoras", "Resumo do ciclo da inj82 nas últimas 24h",

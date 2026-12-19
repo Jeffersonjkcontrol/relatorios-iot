@@ -115,6 +115,15 @@ def estado_maquinas() -> list[dict]:
             " GROUP BY maquina_id) u ON u.maquina_id = s.maquina_id AND u.t = s.ts_ms "
             "WHERE s.variavel = 'funcionario'", (agora - 24 * HORA_MS,))}
         extrusoras = extrusao.situacao(c, maquinas, agora)
+        if extrusoras:                             # extrusora: kg no turno atual (cartão e TV)
+            dia_t, turno = tempo.classificar(agora, turnos)
+            ini_turno = tempo.janela_turno(dia_t, turno)[0] if turno else ini_dia
+            kg_turno = {r[0]: r[1] for r in c.execute(
+                "SELECT maquina_id, SUM(pecas) FROM contagens WHERE ref_ms >= ? AND rotacoes IS NOT NULL "
+                "GROUP BY maquina_id", (ini_turno,))}
+            for mid, ex in extrusoras.items():
+                ex["kg_turno"] = round(kg_turno.get(mid) or 0, 3)
+                ex["turno"] = turno.nome if turno else None
     for m in maquinas:
         mid = m["id"]
         ult, par, op = ultimos.get(mid), paradas.get(mid), ops.get(mid)
