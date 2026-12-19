@@ -938,7 +938,9 @@ app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
 - Extrusora: cartão de OP que chega depois que a coleta já passou daquele instante
   (fila do firmware sem rede) não leva para a OP nova os minutos já gravados.
   Corrija iniciando a OP pela tela com o horário certo (início retroativo).
-- Extrusora: rotação acima da mínima conta como produção mesmo sem material
-  (rodando em vazio); a detecção pela corrente do motor vem na próxima fase.
+- Extrusora: sem a carga mínima (A) cadastrada, ou sem a variável `corrente` no
+  dispositivo, rotação acima da mínima conta como produção mesmo sem material
+  (rodando em vazio). Com ela, a rosca em vazio não soma kg e, passado o tempo de
+  parada, vira parada (seção 6h5).
 - Uma plataforma por instalação: injetoras no Ubidots e extrusoras no
   jkcontrol.online na mesma fábrica ainda não dá.
