@@ -24,7 +24,7 @@ PADROES: dict[str, str] = {
     "var_contador": "injecao_hora",  # totalizador de peças
     "var_parada": "parada",          # 0/1
     "var_cavidade": "cavidade",      # cavidades configuradas no dispositivo
-    "var_alerta": "alertaparada",    # tempo sem injeção até sinalizar parada (ms)
+    "var_alerta": "alertaparada",    # tempo sem injeção até sinalizar parada (ms; abaixo de 1000 = segundos, como no firmware)
     "var_motivo": "maq_rfid",        # cartão de máquina: evento/motivo de parada
     "var_funcionario": "fun_rfid",   # cartão do operador
     "var_cod_fun": "",               # cartão cod_fun: fora de uso (deixe vazio)
@@ -32,6 +32,7 @@ PADROES: dict[str, str] = {
     "var_qualidade": "quali_rfid",   # cartão da qualidade (aprovado / reprovado)
     "var_bloqueio": "cont_bloq",     # 1 = contagem de peças bloqueada no dispositivo
     "var_reinicio": "reset_reason",  # causa do último reinício do dispositivo
+    "var_refugo": "refugo",          # refugo digitado na tela da máquina; contexto "unidade": peca | kilo
     "var_rpm": "rpm",                # extrusora: rotação do motor lida do inversor
     "var_rotacoes": "rotacoes",      # extrusora: totalizador de rotações do motor
     "var_corrente": "corrente",      # extrusora: corrente do motor (A) — rosca em vazio, com carga mínima
@@ -62,6 +63,7 @@ PAPEL_PARA_CONFIG: dict[str, str] = {
     "cavidade": "var_cavidade", "alerta": "var_alerta", "motivo": "var_motivo",
     "funcionario": "var_funcionario", "cod_fun": "var_cod_fun", "op": "var_op",
     "qualidade": "var_qualidade", "bloqueio": "var_bloqueio", "reinicio": "var_reinicio",
+    "refugo": "var_refugo",
     "rpm": "var_rpm", "rotacoes": "var_rotacoes", "corrente": "var_corrente",
 }
 
@@ -84,6 +86,7 @@ DESCRICOES: dict[str, str] = {
     "var_qualidade": "Cartão da qualidade",
     "var_bloqueio": "Contagem bloqueada",
     "var_reinicio": "Reinício do dispositivo",
+    "var_refugo": "Refugo apontado na máquina",
     "var_rpm": "Extrusora: rotação do motor (rpm)",
     "var_rotacoes": "Extrusora: totalizador de rotações",
     "var_corrente": "Extrusora: corrente do motor (A)",

@@ -35,13 +35,13 @@ from bisect import bisect_right
 from dataclasses import asdict, dataclass, field
 
 from app.cadastros import _normalize_codigo, codigos_da_classe
-from app.mes import cadastros, config, conjunto, eventos, molde_ctx, ordens, processo, tempo
+from app.mes import cadastros, config, conjunto, eventos, lotes, molde_ctx, ordens, processo, tempo, unidades
 from app.mes.db import agora_ms
 from app.mes.lotes import Atribuidor
 from app.transforms import get_transform
 
 PAPEIS = ("ciclo", "contador", "parada", "cavidade", "alerta", "motivo", "funcionario",
-          "cod_fun", "op", "qualidade", "bloqueio", "reinicio")
+          "cod_fun", "op", "qualidade", "bloqueio", "reinicio", "refugo")
 # Papéis de extrusora (app/mes/extrusao.py): rpm e o totalizador de rotações
 PAPEIS_EXTRUSORA = ("rpm", "rotacoes")
 # Papéis guardados como vieram (os demais viram fatos em tabelas próprias)
@@ -120,6 +120,7 @@ class Resumo:
     ops_iniciadas: int = 0
     reinicios_contador: int = 0
     saltos_descartados: int = 0
+    refugos: int = 0                      # apontados na tela da própria máquina
     kg: float = 0.0                       # extrusoras (as peças ficam em `pecas`)
     maquinas: int = 0
     erros: list[str] = field(default_factory=list)
@@ -140,6 +141,22 @@ def _numero(v) -> float | None:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
     return float(v)
+
+
+def alerta_em_ms(valor) -> int | None:
+    """Tempo de alerta de parada da plataforma em ms, lido como o firmware lê.
+
+    O firmware da jkcontrol.online (Display 43B) recebe segundos: valor abaixo de
+    1000 é segundos, de 1000 para cima é ms. O V12.23 do Ubidots sempre recebeu ms
+    (300000), que a regra mantém. Ler igual ao firmware põe o início da parada no
+    instante em que ele começou a contar."""
+    v = _numero(valor)
+    if v is None:
+        return None
+    ms = int(v)                          # o firmware recebe inteiro: corta as casas
+    if ms <= 0:
+        return None
+    return ms * 1000 if ms < 1000 else ms
 
 
 def _ordenados(pontos: list[Ponto] | None) -> list[Ponto]:
@@ -507,8 +524,8 @@ def _ingerir_paradas(c, maquina, pontos, opcoes, atrib, alerta: _Serie | None, r
                 elif sem_atraso:
                     inicio, estimado = max(p.ts_ms, fim_anterior + 1), 0
                 else:
-                    atraso = alerta.em(p.ts_ms)
-                    atraso = int(atraso) if atraso and 0 < atraso <= ALERTA_MAX_MS else opcoes.alerta_padrao_ms
+                    atraso = alerta_em_ms(alerta.em(p.ts_ms))
+                    atraso = atraso if atraso and atraso <= ALERTA_MAX_MS else opcoes.alerta_padrao_ms
                     # a máquina parou `atraso` antes de o dispositivo avisar
                     inicio, estimado = max(p.ts_ms - atraso, fim_anterior + 1), 0
                 c.execute(
@@ -616,6 +633,87 @@ def reassociar_tudo(dias: int = 90) -> int:
     return total
 
 
+# ------------------------------------------------------------------- refugo
+_UNIDADES_REFUGO = {"peca": unidades.PC, "peça": unidades.PC, "pc": unidades.PC, "pç": unidades.PC,
+                    "kilo": unidades.KG, "quilo": unidades.KG, "kg": unidades.KG}
+
+
+def refugo_na_unidade(valor: float, de: str, para: str, peso_g: float | None = None):
+    """Refugo na unidade da OP (`para`) a partir do que a máquina mandou (`valor` em `de`).
+
+    Peça é inteira (a parte decimal é descartada, como no apontamento pela tela);
+    kg tem 3 casas. Entre peça e kg só pelo peso da peça: sem ele, None."""
+    if de != para:
+        if not peso_g or peso_g <= 0:
+            return None
+        valor = round(valor * 1000 / peso_g) if para == unidades.PC else valor * peso_g / 1000
+    q = int(valor) if para == unidades.PC else round(valor, 3)
+    return q if q > 0 else None
+
+
+def _peso_da_peca(c: sqlite3.Connection, ordem_id: int | None) -> float | None:
+    if not ordem_id:
+        return None
+    row = c.execute("SELECT p.peso_g FROM ordens o JOIN produtos p ON p.id = o.produto_id WHERE o.id = ?",
+                    (ordem_id,)).fetchone()
+    return row[0] if row and row[0] and row[0] > 0 else None
+
+
+def _ingerir_refugos(c: sqlite3.Connection, maquina: dict, pontos: list[Ponto], atrib: Atribuidor,
+                     resumo: Resumo, agora: int) -> None:
+    """Refugo digitado na tela da própria máquina (firmware 43B): valor e o contexto
+    `unidade` ("peca" ou "kilo"). Vira apontamento de refugo da OP que estava na
+    máquina naquele instante, na unidade dela e sem motivo (a máquina não manda).
+
+    O ponto bruto entra antes em `sinais`, e só o que entrou agora vira apontamento:
+    reprocessar a mesma janela não duplica, e o apontamento que o gestor excluiu não
+    volta. Kg numa OP contada em peças (ou o contrário) se converte pelo peso da peça
+    do produto da OP; sem ele, o refugo não é lançado e o aviso vai para a coleta."""
+    mid = maquina["id"]
+    for p in pontos:
+        v = _numero(p.valor)
+        if v is None or v <= 0:
+            continue
+        ctx = p.contexto if isinstance(p.contexto, dict) else {}
+        un_txt = str(ctx.get("unidade") or "").strip().lower()
+        if not c.execute(
+                "INSERT OR IGNORE INTO sinais (maquina_id, variavel, ts_ms, valor, codigo, contexto) "
+                "VALUES (?, 'refugo', ?, ?, ?, ?)",
+                (mid, p.ts_ms, v, un_txt[:20] or None, json.dumps(ctx, ensure_ascii=False) if ctx else None),
+        ).rowcount:
+            continue                                     # já lançado numa passada anterior
+        ordem_id = atrib.ordem_em(p.ts_ms)
+        para = unidades.da_ordem(c, ordem_id, mid)
+        de = _UNIDADES_REFUGO.get(un_txt, para)          # sem unidade: vale a da OP
+        peso = _peso_da_peca(c, ordem_id) if de != para else None
+        qtd = refugo_na_unidade(v, de, para, peso)
+        if qtd is None:
+            if de != para:
+                quando = tempo.ms_para_dt(p.ts_ms).strftime("%d/%m %H:%M")
+                nome = unidades.info(para)["nome"]
+                falta = (f"a OP conta em {nome} e o produto dela não tem o peso da peça" if ordem_id
+                         else f"sem OP na máquina, não há peso da peça para converter em {nome}")
+                resumo.erros.append(f"{maquina['codigo']}: refugo de {unidades.fmt(v, de)} em {quando} "
+                                    f"não lançado: {falta}")
+            continue
+        obs = "Apontado na máquina"
+        if de != para:
+            obs += f": {unidades.fmt(v, de)} (peça de {f'{peso:g}'.replace('.', ',')} g)"
+        lote_id = lotes.lote_para_refugo(c, mid, ordem_id, p.ts_ms)
+        c.execute(
+            "INSERT INTO refugos (maquina_id, ordem_id, lote_id, ts_ms, quantidade, observacao, usuario, origem) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'máquina', 'dispositivo')", (mid, ordem_id, lote_id, p.ts_ms, qtd, obs))
+        atrib.lotes_tocados.add(lote_id)
+        atrib.ordens_tocadas.add(ordem_id)
+        resumo.refugos += 1
+        if agora - p.ts_ms <= JANELA_EVENTO_MS:
+            numero = (c.execute("SELECT numero FROM ordens WHERE id = ?", (ordem_id,)).fetchone()[0]
+                      if ordem_id else None)
+            eventos.publicar(c, "refugo.apontado", {
+                "ordem": numero, "maquina": maquina["codigo"], "quantidade": qtd, "motivo_id": None,
+                "ts": tempo.ms_para_dt(p.ts_ms).isoformat(timespec="seconds"), "origem": "dispositivo"})
+
+
 # ------------------------------------------------------------------ orquestração
 def processar_maquina(c: sqlite3.Connection, maquina: dict, series: dict[str, list[Ponto]],
                       opcoes: Opcoes, turnos: list[tempo.Turno], agora: int | None = None) -> Resumo:
@@ -658,6 +756,7 @@ def processar_maquina(c: sqlite3.Connection, maquina: dict, series: dict[str, li
         processo.ingerir(c, maquina, proc, agora, ciclos_de=ser["ciclo"][0].ts_ms if ser["ciclo"] else None)
     if ser["parada"] or ser["motivo"] or ser["funcionario"]:
         associar_apontamentos(c, mid, mais_antigo, agora, opcoes.codigos_liberacao)
+    _ingerir_refugos(c, maquina, ser["refugo"], atrib, resumo, agora)
 
     for molde_id, n in batidas.items():
         if round(n):

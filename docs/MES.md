@@ -40,6 +40,8 @@ a legenda dos cartões são configuráveis por empresa.
 | Cartão da OP | `op_rfid` | qual OP está rodando |
 | Cartão da qualidade | `quali_rfid` | aprovado / reprovado |
 | Cavidades | `cavidade` | peças por ciclo |
+| Tempo de alerta de parada | `alertaparada` | quanto recuar o início da parada (regra 3) |
+| Refugo apontado na máquina | `refugo` | refugo da OP; contexto `unidade`: `peca` ou `kilo` (seção 6c) |
 | Diagnóstico | `cont_bloq`, `reset_reason` | contagem bloqueada, reinícios |
 | Rotação do motor (extrusora) | `rpm` | kg, situação e paradas da extrusora (seção 6h5) |
 | Totalizador de rotações (extrusora) | `rotacoes` | kg da extrusora, quando é a fonte |
@@ -50,14 +52,21 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
 
 ### Três regras que explicam os números
 
-1. **As peças vêm do totalizador, não da contagem de ciclos.** O firmware publica
-   `ciclo` a cada 2 ciclos da máquina; contar leituras daria metade da produção.
+1. **As peças vêm do totalizador, não da contagem de ciclos.** O firmware da Nitron
+   no Ubidots (V12.23) publica `ciclo` a cada 2 ciclos da máquina; contar leituras
+   daria metade da produção. O da jkcontrol.online (Display 43B, desde a v2.2.2)
+   publica a cada injeção: nele, "Ciclos da máquina por leitura de ciclo publicada"
+   (Configurações → Coleta MES) vai para 1, senão a saúde da contagem acusa perda
+   que não existe.
 2. **Cada leitura do totalizador vale para o intervalo que ela cobre.** A leitura
    das 14:00 conta o que foi feito das 13:45 às 14:00, então pertence ao turno que
    terminou às 14:00 — não ao seguinte.
 3. **A parada começa quando a máquina parou, não quando o dispositivo avisou.** O
    firmware só publica `parada = 1` depois de 5 minutos sem injeção; o MES desconta
-   esse atraso (ajustável em `alerta_parada_s`).
+   esse atraso: o valor da variável `alertaparada` da máquina ou, sem ela,
+   `alerta_parada_s`. O `alertaparada` é lido como o firmware lê: abaixo de 1000 são
+   segundos (como a jkcontrol.online manda), de 1000 para cima, milissegundos (como no
+   V12.23 do Ubidots, 300000).
 
 ---
 
@@ -286,6 +295,15 @@ omitido para o número ficar legível de longe.
   na extrusora, pela vazão nominal do produto (kg/h). Avisa quando a previsão passa
   da entrega.
 - **Refugo** apontado pela tela exige motivo (pelo ERP continua opcional).
+- **Refugo digitado na própria máquina** (firmware com tela, variável `refugo`, valor
+  e contexto `unidade`: `peca` ou `kilo`): entra sozinho como refugo da OP que estava
+  rodando naquele instante (sem OP, da máquina), sem motivo e com "máquina" em quem
+  apontou. Vale para injetora e extrusora. Kg numa OP contada em peças (ou o
+  contrário) vira a unidade da OP pelo peso da peça do produto, e a observação
+  guarda a medida original. Sem o peso (ou sem OP para tirar o produto), o refugo
+  não é lançado: o valor fica guardado e o aviso aparece em Configurações → Coleta
+  MES, para cadastrar o peso e apontar à mão. Reprocessar a coleta não duplica, e o
+  refugo que o gestor excluir não volta.
 - Módulo **Manutenção** (licença): preventiva do molde a cada N batidas, alerta na
   visão geral a partir de 90% e botão "preventiva feita" (que também deixa a OS no
   histórico da aba Manutenção — ver 6h4).

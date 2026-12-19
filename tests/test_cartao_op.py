@@ -275,6 +275,23 @@ def test_atraso_do_alerta_de_parada(banco, maq):
                  maq["id"])[1]["inicio_ms"] == t(9, 40) + 1
 
 
+def test_alerta_de_parada_em_segundos_como_no_firmware(banco, maq):
+    # na jkcontrol.online o alerta vem em segundos (o firmware 43B converte valor < 1000)
+    ingerir(banco, maq, alerta=[C(t(7), 60)], parada=[C(t(9), 0), C(t(9, 30), 1), C(t(9, 40), 0)])
+    assert um(banco, "SELECT inicio_ms FROM paradas") == t(9, 29)
+
+
+def test_alerta_em_ms_segue_a_regra_do_firmware():
+    assert ingestao.alerta_em_ms(300000) == 300000      # V12.23 (Ubidots): sempre ms
+    assert ingestao.alerta_em_ms(1000) == 1000          # de 1000 para cima é ms
+    assert ingestao.alerta_em_ms(999) == 999000         # abaixo de 1000 é segundos
+    assert ingestao.alerta_em_ms(60) == 60000
+    assert ingestao.alerta_em_ms(2.9) == 2000           # o firmware recebe inteiro
+    assert ingestao.alerta_em_ms(0) is None and ingestao.alerta_em_ms(-5) is None
+    assert ingestao.alerta_em_ms(0.5) is None           # vira 0 no firmware: valor inválido
+    assert ingestao.alerta_em_ms(None) is None and ingestao.alerta_em_ms(True) is None
+
+
 def test_parada_herda_a_op_do_cartao(banco, maq):
     ingerir(banco, maq, op=[C(t(8), 1, op_rfid=A)], parada=[C(t(8, 10), 0), C(t(8, 40), 1), C(t(8, 50), 0)])
     assert um(banco, "SELECT ordem_id FROM paradas") == ordens.obter_por_numero(A)["id"]

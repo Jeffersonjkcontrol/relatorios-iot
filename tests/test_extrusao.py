@@ -347,8 +347,10 @@ def test_coleta_pede_a_cada_tipo_so_o_que_ele_usa(banco, maq):
     assert coletor.variaveis_da_passada(injetoras, variaveis) == \
         {p: lb for p, lb in variaveis.items() if p not in ("rpm", "rotacoes", "corrente")}
     ext = extrusora()
-    assert coletor.papeis_da_maquina(ext) == {"rpm", "op", "motivo", "funcionario", "qualidade"}
-    assert set(coletor.variaveis_da_passada([ext], variaveis)) == {"rpm", "op", "motivo", "funcionario", "qualidade"}
+    # o refugo digitado na tela da máquina vale para os dois tipos
+    assert coletor.papeis_da_maquina(ext) == {"rpm", "op", "motivo", "funcionario", "qualidade", "refugo"}
+    assert set(coletor.variaveis_da_passada([ext], variaveis)) == {"rpm", "op", "motivo", "funcionario",
+                                                                  "qualidade", "refugo"}
     extrusao.configurar_maquina(ext["id"], {"extr_fonte": "rotacoes"})
     ext = cadastros.obter_maquina(ext["id"])
     assert "rotacoes" in coletor.papeis_da_maquina(ext)

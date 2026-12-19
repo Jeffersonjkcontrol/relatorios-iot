@@ -44,8 +44,8 @@ from dataclasses import dataclass
 from app.mes import cadastros, eventos, ordens, processo, tempo, unidades
 from app.mes.db import agora_ms, get_conn
 from app.mes.ingestao import (JANELA_EVENTO_MS, PAPEIS_DE_SINAL, Opcoes, Ponto, Resumo, _gravar_sinais,
-                              _ingerir_paradas, _numero, _ordenados, _Ops, associar_apontamentos,
-                              instante_de_atribuicao)
+                              _ingerir_paradas, _ingerir_refugos, _numero, _ordenados, _Ops,
+                              associar_apontamentos, instante_de_atribuicao)
 from app.mes.lotes import FIM_DOS_TEMPOS, Atribuidor
 
 MINUTO_MS = 60_000
@@ -59,7 +59,7 @@ RPM_MAX_PADRAO = 6000.0            # teto do salto do totalizador quando a máqu
 TIPOS = ("injetora", "extrusora")
 FONTES = ("rpm", "rotacoes")
 # Papéis coletados de uma extrusora (os de injeção — ciclo, contador, alerta... — não existem nela)
-PAPEIS = ("rpm", "rotacoes", "corrente", "op", "motivo", "funcionario", "qualidade")
+PAPEIS = ("rpm", "rotacoes", "corrente", "op", "motivo", "funcionario", "qualidade", "refugo")
 # Lista sugerida de códigos de parada da extrusão (Configurações → Códigos de parada): nome e tipo
 MOTIVOS_SUGERIDOS = (
     ("Troca de tela (filtro)", "setup"), ("Troca de matriz", "setup"), ("Troca de cor / material", "setup"),
@@ -474,6 +474,7 @@ def processar(c: sqlite3.Connection, maquina: dict, series: dict[str, list[Ponto
         processo.ingerir(c, maquina, proc, agora)
     if trans or ser["motivo"] or ser["funcionario"]:
         associar_apontamentos(c, mid, mais_antigo, agora, opcoes.codigos_liberacao)
+    _ingerir_refugos(c, maquina, ser["refugo"], atrib, resumo, agora)
 
     atrib.finalizar()
     ordens.notificar_meta(c, atrib.ordens_tocadas | set(ops.sairam))
