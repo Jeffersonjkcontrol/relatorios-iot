@@ -3,8 +3,9 @@
 Uma regra só para OEE, previsão, PCP e custos:
 
 - peça (injetora): 3600 ÷ ciclo padrão × cavidades;
-- kg (extrusora): a vazão nominal (kg/h) do produto naquela extrusora. A vazão
-  chega na Fase 2 da extrusão; até lá não há referência para kg — as funções
+- kg (extrusora): a vazão nominal (kg/h) do produto naquela extrusora
+  (`extrusao.vazao_nominal`, cadastro de vazões). O OEE já a passa em `vazao_h`;
+  previsão, PCP e custos ainda não (fase 4 da extrusão). Sem vazão as funções
   devolvem None e cada tela mostra "sem vazão nominal", como já faz com "sem ciclo
   padrão".
 

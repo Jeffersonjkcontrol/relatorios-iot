@@ -55,6 +55,10 @@ CATALOGO: tuple[Modulo, ...] = (
            "especificação; medidas lançadas na inspeção da OP; cartas de média e amplitude ou de valores "
            "individuais, sinais de fora de controle com alerta e webhook, e capacidade (Cp, Cpk, Pp, Ppk).",
            "mes", depende=("qualidade",), disponivel=True),
+    Modulo("extrusao", "Extrusão", "Extrusoras no MES: produção em kg pela rotação do motor (rpm do inversor "
+           "ou totalizador de rotações) × vazão específica do produto; paradas e status pela rotação, OEE pela "
+           "vazão nominal e OP do cartão em kg. A coleta continua mesmo com a licença vencida.", "mes",
+           disponivel=True, perms=("extrusao",)),
     Modulo("energia", "Energia", "kWh por máquina, por peça e por OP (requer medidor).", "mes"),
     # ---- Gestão fabril
     Modulo("cadastros_mestres", "Cadastros mestres", "Clientes e fornecedores, ligados a produtos, "

@@ -32,6 +32,8 @@ PADROES: dict[str, str] = {
     "var_qualidade": "quali_rfid",   # cartão da qualidade (aprovado / reprovado)
     "var_bloqueio": "cont_bloq",     # 1 = contagem de peças bloqueada no dispositivo
     "var_reinicio": "reset_reason",  # causa do último reinício do dispositivo
+    "var_rpm": "rpm",                # extrusora: rotação do motor lida do inversor
+    "var_rotacoes": "rotacoes",      # extrusora: totalizador de rotações do motor
 
     # --- chaves do contexto que acompanha ciclo e contador ---
     "ctx_op": "op_rfid",             # nº da OP apontada no leitor da máquina
@@ -47,6 +49,7 @@ PADROES: dict[str, str] = {
     "ocioso_min": "3",               # sem ciclo há N minutos (e sem parada) = ociosa
     "retencao_ciclos_dias": "400",   # ciclos brutos mais velhos que isso são apagados (0 = nunca)
     "retencao_processo_dias": "365", # Processo: leituras automáticas mais velhas são apagadas (0 = nunca)
+    "retencao_leituras_dias": "35",  # Extrusora: leituras cruas de rpm mais velhas são apagadas (0 = nunca)
     "pcp_setup_min": "60",           # PCP: tempo de troca de molde entre OPs na mesma máquina
     "custo_hora_padrao": "",         # Custos: R$/h da máquina que não tem o seu (vazio = sem)
 }
@@ -57,6 +60,7 @@ PAPEL_PARA_CONFIG: dict[str, str] = {
     "cavidade": "var_cavidade", "alerta": "var_alerta", "motivo": "var_motivo",
     "funcionario": "var_funcionario", "cod_fun": "var_cod_fun", "op": "var_op",
     "qualidade": "var_qualidade", "bloqueio": "var_bloqueio", "reinicio": "var_reinicio",
+    "rpm": "var_rpm", "rotacoes": "var_rotacoes",
 }
 
 # Na ativação, se o label padrão não existir na conta, tenta estes (outros firmwares)
@@ -78,9 +82,12 @@ DESCRICOES: dict[str, str] = {
     "var_qualidade": "Cartão da qualidade",
     "var_bloqueio": "Contagem bloqueada",
     "var_reinicio": "Reinício do dispositivo",
+    "var_rpm": "Extrusora: rotação do motor (rpm)",
+    "var_rotacoes": "Extrusora: totalizador de rotações",
     "ciclos_por_publicacao": "Ciclos da máquina por leitura de ciclo publicada",
     "retencao_ciclos_dias": "Guardar leituras de ciclo por (dias; 0 = sempre)",
     "retencao_processo_dias": "Processo: guardar leituras automáticas por (dias; 0 = sempre)",
+    "retencao_leituras_dias": "Extrusora: guardar as leituras de rpm por (dias; 0 = sempre)",
     "pcp_setup_min": "PCP: troca de molde entre OPs (minutos)",
     "custo_hora_padrao": "Custos: hora-máquina padrão (R$/h)",
     "ctx_op": "Chave do contexto com o nº da OP",

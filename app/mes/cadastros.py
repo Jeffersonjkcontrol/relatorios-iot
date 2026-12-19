@@ -150,6 +150,22 @@ def desativar_recem_criadas(plataforma: str, codigos: list[str]) -> int:
             [plataforma, *codigos]).rowcount
 
 
+def marcar_extrusoras(plataforma: str, fontes: dict[str, str]) -> int:
+    """Marca como extrusora as máquinas recém-cadastradas cujo dispositivo publica a
+    rotação do motor e não tem ciclo ({código: 'rpm' | 'rotacoes'}). Como em
+    `desativar_recem_criadas`: não toca em máquina editada nem com ciclos coletados,
+    e não muda se ela está ativa."""
+    n = 0
+    with get_conn() as c:
+        for codigo, fonte in fontes.items():
+            n += c.execute(
+                "UPDATE maquinas SET tipo = 'extrusora', extr_fonte = ? WHERE plataforma = ? AND codigo = ? "
+                "AND criado_ms = atualizado_ms AND tipo <> 'extrusora' "
+                "AND NOT EXISTS (SELECT 1 FROM ciclos x WHERE x.maquina_id = maquinas.id)",
+                (fonte if fonte in ("rpm", "rotacoes") else "rpm", plataforma, codigo)).rowcount
+    return n
+
+
 def atualizar_maquina(maquina_id: int, dados: dict) -> None:
     sets, vals = [], []
     if "nome" in dados:

@@ -213,6 +213,13 @@ def reatribuir(c: sqlite3.Connection, maquina: dict, ini_ms: int, fim_ms: int | 
         "UNION SELECT DISTINCT lote_id FROM ciclos WHERE maquina_id = ? AND ts_ms >= ? AND ts_ms < ? "
         "AND lote_id IS NOT NULL", janela + janela)}
 
+    # Extrusora: o kg depende do k do produto da OP — quem mudar de OP refaz o kg
+    tipo = c.execute("SELECT tipo FROM maquinas WHERE id = ?", (mid,)).fetchone()
+    extrusora = bool(tipo) and tipo[0] == "extrusora"
+    op_antes = dict(c.execute(
+        "SELECT id, ordem_id FROM contagens WHERE maquina_id = ? AND ref_ms >= ? AND ref_ms < ? "
+        "AND rotacoes IS NOT NULL AND op_ctx IS NULL", janela).fetchall()) if extrusora else {}
+
     # 1) OP pelo intervalo de execução que cobre o instante
     for tabela, coluna in _TEMPO.items():
         so_sem_cartao = "" if tabela == "paradas" else " AND op_ctx IS NULL"
@@ -223,6 +230,14 @@ def reatribuir(c: sqlite3.Connection, maquina: dict, ini_ms: int, fim_ms: int | 
                   AND (e.fim_ms IS NULL OR {tabela}.{coluna} < e.fim_ms)
                 ORDER BY e.inicio_ms DESC LIMIT 1)
             WHERE maquina_id = ? AND {coluna} >= ? AND {coluna} < ?{so_sem_cartao}""", janela)
+
+    if op_antes:
+        from app.mes import extrusao
+        ids = list(op_antes)
+        trocaram = [r[0] for i in range(0, len(ids), 400) for r in c.execute(
+            f"SELECT id, ordem_id FROM contagens WHERE id IN ({','.join('?' * len(ids[i:i + 400]))})",
+            ids[i:i + 400]) if r[1] != op_antes[r[0]]]
+        extrusao.refatorar(c, mid, trocaram)
 
     # 2) Lote de cada ponto (depende da OP, do dia fabril, do turno e do molde)
     atrib = Atribuidor(c, maquina, turnos, desde_ms=ini_ms)

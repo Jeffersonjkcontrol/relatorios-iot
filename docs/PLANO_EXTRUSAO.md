@@ -1,8 +1,10 @@
 # Módulo Extrusão — plano do projeto
 
 Proposta de 18/12/2026. **Fase 1 (quantidade com unidade) feita em 18/12/2026**: o MES
-já aceita produto em kg (seções 5.2 e 5.3). A extrusora em si (Fase 2 em diante) ainda
-não existe — por enquanto só a extrusora fictícia que publica no jkcontrol.online (seção 9). Base: o MES atual
+já aceita produto em kg (seções 5.2 e 5.3). **Fase 2 (extrusora no MES) feita em
+19/12/2026**: kg pela rotação, paradas, situação, vazões, OEE, descoberta e coleta por
+tipo — o que ficou está em "Como ficou (Fase 2)" nas seções 5.4 a 5.10, e o uso em
+`docs/MES.md` (seção 6h5). Próxima: Fase 3 (calibração e telas). Base: o MES atual
 (`docs/MES.md`), o código em `app/mes/` e a API do jkcontrol.online (NEXUS CORE).
 
 ---
@@ -259,6 +261,31 @@ Para comparar, as 45 injetoras da Nitron gravam ~90 mil ciclos/dia (~33 milhões
 Se um dia pesar, compactar minutos antigos em 15 min, com o resumo no lote (como já
 se faz com os ciclos).
 
+**Como ficou (Fase 2, 19/12/2026)** — `app/mes/extrusao.py`:
+
+- Como descrito acima: lacuna máxima de 90 s, retorno da parada depois de 30 s acima
+  da mínima, *sem dados* depois de 3 min sem leitura. Diferente do previsto, há
+  também *ociosa*: rpm abaixo da mínima, ainda dentro do tempo de parada.
+- As leituras cruas de rpm ficam em `extrusao_leituras` (35 dias,
+  `retencao_leituras_dias`); os minutos que uma passada toca são refeitos delas.
+  Cada minuto guarda o k que usou (`contagens.fator`), e minuto refeito com a mesma
+  OP mantém o seu k: recalibrar vale dali em diante, ou desde o "aplicar desde".
+- A histerese é refeita a cada passada desde a 1ª leitura da passada menos o tempo
+  de parada e 15 min de folga, e entra em `_ingerir_paradas(..., sem_atraso=True)`.
+  Parada que já vinha de antes do começo do histórico entra com `inicio_estimado`.
+- Ficam para a Fase 3: "rodando em vazio" pela `corrente` (a coluna
+  `extr_carga_min` já existe) e a diferença rpm × totalizador na saúde da coleta.
+- Limite conhecido: cartão de OP que chega depois que a coleta já passou daquele
+  instante (fila do firmware sem rede) não reatribui os minutos já gravados; o
+  remédio é iniciar a OP pela tela com o horário certo.
+- Conferido com o gabarito do simulador (16 h, 3 OPs, 7 paradas): paradas nos
+  instantes exatos e kg de cada OP a menos de 0,4% do esperado pelo k nominal — a
+  diferença é só o trecho de transição em que uma das pontas está abaixo da mínima.
+  E ao vivo em 19/12/2026, com a extrusora fictícia publicando no jkcontrol.online:
+  1.774 minutos, 11 paradas (10 com o motivo do cartão; a primeira já vinha de antes
+  da coleta, com início estimado), cartão "Produzindo" com 1.111 rpm e 116,7 kg/h
+  (= 1.111 × k 0,105) e o kg da OP igual à soma dos minutos.
+
 ### 5.5 Coleta e jkcontrol.online
 
 Quatro ajustes no que existe:
@@ -298,6 +325,33 @@ Também:
   existe faz média simples das leituras (`$avg`): serve para gráfico, não para
   integrar rotação publicada em intervalos irregulares.
 
+**Como ficou (Fase 2)**:
+
+1. `coletor.ativar_mes` marca como extrusora (`cadastros.marcar_extrusoras`) o
+   dispositivo novo com `rpm` ou `rotacoes` e sem `ciclo` — fonte do kg `rotacoes`
+   se ele publica o totalizador, senão `rpm` — só com o módulo `extrusao` liberado.
+   Sem o módulo, fica de fora como antes. O tipo se confirma em Configurações →
+   Extrusoras.
+2. `coletor.papeis_da_maquina`: a injetora pede `ingestao.PAPEIS` — as mesmas 11
+   variáveis de antes (conferido com o código da Fase 1) —, a extrusora
+   `extrusao.papeis` (rpm, OP, motivo, operador, qualidade; `rotacoes` só se é a
+   fonte), as duas mais os parâmetros de processo. `rpm` e `rotacoes` só entram na
+   passada se há extrusora.
+3. `NexusCoreClient.get_values_completos`, que o coletor usa, pede `withMeta=1` e,
+   com `truncated`, divide a janela ao meio até caber; as metades se juntam sem
+   repetir a leitura da fronteira (a rota compara as datas ao segundo, inclusive).
+   Conferido ao vivo com `limit=100` em 2 h: o mesmo conjunto de leituras de
+   `limit=5000`. O `get_values` das outras telas (/live, relatórios, moldes, paradas)
+   continua como era: uma requisição, as leituras mais recentes.
+4. Continua uma plataforma por instalação (Fase 5).
+
+Achado no teste ao vivo: cada `httpx.AsyncClient()` novo recarregava os
+certificados TLS (~0,8 s de CPU no Windows, com o loop travado); com 1 requisição por
+máquina × variável, cada fatia de 6 h do histórico levava ~90 s. O contexto TLS do
+cliente jkcontrol agora é montado uma vez por processo (40 requisições: de 58 s para
+7 s). O cliente do Ubidots cria o cliente do mesmo jeito, mas faz poucas consultas
+(em lote).
+
 ### 5.6 Vazão específica e calibração
 
 - **Cadastro** (aba Extrusão → Vazões): uma linha por produto × extrusora, mais uma
@@ -318,6 +372,12 @@ Também:
 - **Histórico do k** por produto × extrusora, com gráfico: queda contínua sugere
   desgaste de rosca/cilindro ou tela entupida — com o módulo Manutenção, vira alerta
   e sugestão de OS.
+
+**Como ficou (Fase 2)**: só o cadastro, em Configurações → Extrusoras (a aba Extrusão
+da Fábrica é da Fase 3): ponto de referência (rpm, kg/h) → k, por produto em kg ou
+padrão da extrusora, e o "aplicar desde", que refaz o kg das linhas que usam aquela
+vazão a partir do instante dado. Pesagem, calibrações (a tabela
+`extrusao_calibracoes` já existe) e histórico do k ficam para a Fase 3.
 
 ### 5.7 OEE da extrusora
 
@@ -344,6 +404,12 @@ Consolidado da fábrica: disponibilidade e performance já somam tempos (servem 
 injetora e extrusora juntas); a qualidade consolidada passa a ser ponderada pelo
 tempo ideal quando houver unidades diferentes.
 
+**Como ficou (Fase 2)**: como acima. O percentil 80 usa os minutos com kg e pelo
+menos 30 s de dado, e precisa de 20 deles. A qualidade consolidada com peças e kg é
+ponderada pelo **tempo produzindo** das máquinas de cada unidade (não pelo tempo
+ideal, que não existe para quem está sem ritmo nominal). O exemplo acima dá 87,5% /
+87,9% / 97,0% / 74,6% no teste.
+
 ### 5.8 Telas
 
 - **Fábrica → Visão geral e TV**: cartão da extrusora com rpm do motor (e da rosca,
@@ -360,6 +426,12 @@ tempo ideal quando houver unidades diferentes.
 - **Códigos de parada**: lista sugerida de extrusão para importar — troca de tela,
   troca de matriz, troca de cor/material, aquecimento, falta de material, quebra do
   produto/balão, puxador/bobinador, setup de partida...
+
+**Como ficou (Fase 2)**: cartão da Visão geral com rpm, kg/h agora (ou "sem vazão
+(k) cadastrada"), kg da OP e do dia; TV com a rpm no lugar do ciclo; OEE com `*`
+para a vazão estimada; Configurações → Extrusoras (tipo, parâmetros e vazões) e
+Coleta MES com `rpm`, `rotacoes` e a retenção das leituras. O resto desta seção é da
+Fase 3.
 
 ### 5.9 Gestão fabril em kg
 
@@ -389,6 +461,14 @@ tempo ideal quando houver unidades diferentes.
   supervisor e técnico por padrão; pesagem com *Apontar*.
 - **Docs**: seção nova no `docs/MES.md` e no manual (Claude Docs).
 
+**Como ficou (Fase 2)**: módulo `extrusao` no catálogo (grupo MES), no modelo "mes"
+e num modelo novo "Extrusão" (com qualidade, manutenção, PCP, mão de obra, processo e
+estatística); permissão *Extrusão* para supervisor e técnico; rotas das telas
+`/api/mes/extrusao/maquinas` e `/api/mes/extrusao/vazoes`. A ingestão roda com ou sem
+o módulo (máquina que já é extrusora continua contando); sem ele não dá para marcar,
+configurar nem cadastrar vazões. Seção 6h5 no `docs/MES.md`. API v1, webhook, IA e
+manual ficam para a Fase 3.
+
 ---
 
 ## 6. Fases
@@ -397,7 +477,7 @@ tempo ideal quando houver unidades diferentes.
 |---|---|---|---|
 | **0 — Piloto de medição** (campo, em paralelo à Fase 1) | 1–2 extrusoras, 2–3 produtos; firmware com `rpm` a cada 10 s, `rotacoes` e `corrente`; 10+ pesagens cronometradas por produto em 3 rotações diferentes | sabemos se 1 k por produto basta (linearidade), o erro estimado × pesado e de quanto em quanto tempo recalibrar | firmware + campo |
 | **1 — Quantidade com unidade** (feita em 18/12/2026) | decimais e unidade em OP, refugo, lote, pedido, estoque, telas, CSV, PDF e API; totais por unidade; ritmo nominal numa função | os testes atuais passam e os números das injetoras (OEE, previsão, PCP, custos) ficam idênticos na base da Nitron; um produto em KG funciona de ponta a ponta | grande |
-| **2 — Extrusora no MES** | V16; tipo de máquina; rpm → kg e rotações → kg; paradas pela rotação; status; vazões (cadastro simples); OEE; descoberta e variáveis por tipo; cliente jkcontrol sem o corte de 5.000; módulo na licença | séries simuladas (lacunas, paradas, troca de OP, virada de turno) dão os kg e o OEE da conta à mão; reprocessar a janela não muda nada; a extrusora do piloto aparece produzindo | grande |
+| **2 — Extrusora no MES** (feita em 19/12/2026) | V16; tipo de máquina; rpm → kg e rotações → kg; paradas pela rotação; status; vazões (cadastro simples); OEE; descoberta e variáveis por tipo; cliente jkcontrol sem o corte de 5.000; módulo na licença | séries simuladas (lacunas, paradas, troca de OP, virada de turno) dão os kg e o OEE da conta à mão; reprocessar a janela não muda nada; a extrusora do piloto aparece produzindo | grande |
 | **3 — Calibração e telas** | aba Extrusão, pesagem, histórico do k, saúde da coleta, carga do motor, TV, genealogia, motivos sugeridos, IA, docs e manual | o operador pesa, o supervisor aplica o k pela tela e cada OP mostra estimado × pesado | média |
 | **4 — Gestão fabril em kg** | formulação em %, estoque, custos, PCP, pedidos e expedição conferidos em kg | um pedido em kg vai do PCP à expedição com baixa de MP pela formulação | média |
 | **5 — Opcionais, sob demanda** | balança no fechamento (rolo/fardo com etiqueta e peso real), OP em metros (peso linear g/m) e velocidade do puxador, dosador gravimétrico como fonte de kg, preventiva por horas de rosca/kg, coleta multiplataforma, rota em lote no NEXUS CORE, ordem de cores no PCP | — | por item |
@@ -459,6 +539,12 @@ dá para provar que nada mudou para elas antes de a extrusão entrar.
   `--gabarito` grava o esperado — kg reais, kg pelo k nominal, paradas — para conferir
   a ingestão. Rodar de novo continua de onde a plataforma parou; `--ao-vivo` segue em
   tempo real; `--seco` só mostra.
+- Fase 2 (19/12/2026): `tests/test_extrusao.py` cobre os itens acima de rpm,
+  totalizador, paradas e OEE, mais a coleta por tipo, a API e a licença, a janela
+  cortada do jkcontrol.online e o gabarito do simulador. Regressão das injetoras: a
+  suíte inteira passa, o retrato sintético dos números (OEE, previsão, PCP, custos)
+  deu 0 diferença e as variáveis coletadas são as mesmas. Na base real da Nitron,
+  conferir na cópia do banco antes do deploy, como na Fase 1.
 
 ---
 

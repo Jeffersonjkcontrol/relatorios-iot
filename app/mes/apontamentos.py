@@ -85,7 +85,8 @@ def apontar_refugo(dados: dict, usuario: str = "", origem: str = "manual") -> in
             raise ValueError("Informe o motivo do refugo.")
 
         ordem_id, maquina = _resolver_ordem_maquina(c, dados, ts_ms)
-        quantidade = unidades.quantidade(dados.get("quantidade"), unidades.da_ordem(c, ordem_id), "Quantidade")
+        quantidade = unidades.quantidade(dados.get("quantidade"), unidades.da_ordem(c, ordem_id, maquina["id"]),
+                                         "Quantidade")
         lote_id = lotes.lote_para_refugo(c, maquina["id"], ordem_id, ts_ms)
         refugo_id = c.execute(
             "INSERT INTO refugos (maquina_id, ordem_id, lote_id, ts_ms, quantidade, motivo_id, observacao, "

@@ -1,7 +1,9 @@
 # MES — execução da manufatura
 
 Módulo que transforma o que as injetoras publicam em produção rastreável: ordens
-de produção, peças por máquina e por turno, paradas com motivo, OEE e lotes.
+de produção, peças por máquina e por turno, paradas com motivo, OEE e lotes. Com o
+módulo Extrusão, as extrusoras entram também, com a produção em kg pela rotação do
+motor (seção 6h5).
 
 Desenvolvido e validado com uma fábrica de 45 injetoras (firmware JKControl
 V12.x). Nada é fixo para ela — nomes de variáveis, turnos e
@@ -39,8 +41,12 @@ a legenda dos cartões são configuráveis por empresa.
 | Cartão da qualidade | `quali_rfid` | aprovado / reprovado |
 | Cavidades | `cavidade` | peças por ciclo |
 | Diagnóstico | `cont_bloq`, `reset_reason` | contagem bloqueada, reinícios |
+| Rotação do motor (extrusora) | `rpm` | kg, situação e paradas da extrusora (seção 6h5) |
+| Totalizador de rotações (extrusora) | `rotacoes` | kg da extrusora, quando é a fonte |
 
 Os nomes são editáveis em **Configurações → Coleta MES**. Variável em branco não é coletada.
+Cada máquina pede só o que o tipo dela usa: a injetora não pede `rpm` nem `rotacoes`;
+a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagnóstico.
 
 ### Três regras que explicam os números
 
@@ -57,10 +63,12 @@ Os nomes são editáveis em **Configurações → Coleta MES**. Variável em bra
 
 ## 2. Colocar para funcionar
 
-1. `.env` com o token da plataforma (`UBIDOTS_TOKEN`).
+1. `.env` com o token da plataforma (`UBIDOTS_TOKEN` ou `JKCONTROL_TOKEN`).
 2. **Configurações → Coleta MES → Verificar a conta**: mostra os dispositivos e
    quais variáveis existem.
-3. **Ativar coleta**. Dispositivo sem variável de ciclo (esteira, gateway) fica de fora.
+3. **Ativar coleta**. Dispositivo sem variável de ciclo (esteira, gateway) fica de fora;
+   com o módulo Extrusão, o que publica `rpm` ou `rotacoes` entra como extrusora
+   (seção 6h5).
 4. **Configurações → Códigos de parada**: dar nome aos códigos (seção 4).
 5. Abrir **Fábrica** (`/mes`).
 
@@ -103,12 +111,13 @@ A quantidade da OP — e do refugo, lote, pedido, estoque e romaneio — está n
 - A unidade trava depois que o produto tem OP, pedido, estoque ou ficha técnica —
   para a outra unidade, cadastre outro produto.
 - OP de conjunto conta peças: produto em kg não pode ter vários moldes.
-- Produto em kg ainda não tem vazão nominal (kg/h): a previsão usa só o ritmo real,
-  o PCP e os custos avisam "sem vazão nominal" e a performance do OEE fica vazia. O
-  tempo dessa máquina fica fora da performance da fábrica e do desempenho e peças/h
-  do operador — performance desconhecida não conta como 0%. A contagem automática
-  das máquinas continua em peças; o kg medido entra com o módulo Extrusão
-  (`docs/PLANO_EXTRUSAO.md`).
+- Numa **extrusora** o kg é medido pela rotação do motor e a vazão nominal (kg/h)
+  vem do cadastro de vazões (seção 6h5); o OEE já usa essa vazão. Previsão, PCP e
+  custos ainda não: a previsão usa só o ritmo real e o PCP e os custos avisam "sem
+  vazão nominal" (fase 4 do `docs/PLANO_EXTRUSAO.md`). Produto em kg feito fora de
+  uma extrusora não tem ritmo nominal: a performance do OEE fica vazia e o tempo
+  dessa máquina fica fora da performance da fábrica e do desempenho e peças/h do
+  operador — performance desconhecida não conta como 0%.
 
 ### Molde da OP
 
@@ -194,6 +203,12 @@ marcada com `*` (estimada). Máquina sem produção no período não entra no OE
 
 Tempo parado sem motivo conta como parada não planejada. Enquanto a noite sem
 turno não tiver um código de "parada planejada", ela derruba a disponibilidade.
+
+Na **extrusora** (seção 6h5), tempo ideal = kg ÷ vazão nominal; sem vazão
+cadastrada, a referência é o kg/h que ela sustentou no período (percentil 80 dos
+minutos produzindo) e a Performance sai com `*`. Qualidade = (kg − refugo) ÷ kg.
+Com peças e kg no mesmo período, a qualidade da fábrica é a de cada unidade,
+ponderada pelo tempo produzindo das suas máquinas.
 
 ---
 
@@ -572,6 +587,58 @@ Nunca bloqueia a produção.
 Ver é para todos; abrir OS exige *Apontar* ou *Manutenção*; atender, planos e
 motivos de falha exigem a permissão *Manutenção* (o supervisor tem por padrão).
 
+## 6h5. Extrusoras (módulo Extrusão)
+
+Na extrusora de plástico a produção sai em **kg pela rotação do motor**, lida do
+inversor (`rpm`) ou de um totalizador de rotações do gateway (`rotacoes`):
+
+```
+kg = k × rotações ÷ 60          k = vazão específica (kg/h por rpm do motor)
+```
+
+Cartões de OP, motivo, operador e qualidade, execuções, lotes, refugo e webhooks
+são os mesmos das injetoras. O plano completo, com as próximas fases, está em
+`docs/PLANO_EXTRUSAO.md`.
+
+- **Entrar no MES**: com o módulo na licença, **Ativar coleta** marca como
+  extrusora o dispositivo que publica `rpm` ou `rotacoes` e não tem `ciclo` (sem o
+  módulo, ele fica de fora, como antes). Tipo e parâmetros ficam em
+  **Configurações → Extrusoras**: de onde sai o kg (rpm do inversor ou
+  totalizador), rotação mínima (padrão 50 rpm), parada após (padrão 120 s), rotação
+  máxima (teto do salto do totalizador; vazio = 6.000 rpm) e redução motor ÷ rosca
+  (só para mostrar).
+- **Vazão (k)**: na mesma aba, um ponto de referência medido — "a 1.200 rpm faz
+  126 kg/h" — por produto em kg ou como padrão da extrusora. Vale o mais
+  específico: o do produto da OP, depois o padrão. O k novo vale dali em diante:
+  cada minuto gravado guarda o k que usou. Para refazer o kg desde um instante (a
+  OP toda, por exemplo), preencha **Aplicar desde**. Sem k, as rotações ficam
+  gravadas com 0 kg e o cartão da máquina avisa "sem vazão (k) cadastrada".
+- **Pela rpm**: entre duas leituras seguidas — as duas na rotação mínima ou acima,
+  a até 90 s uma da outra — a rotação é integrada e repartida em minutos; cada
+  minuto com produção vira uma linha com rotações, rpm média, k e kg. Lacuna maior
+  que 90 s não soma kg. **Pelo totalizador**: o kg sai da diferença entre leituras,
+  com reinício e salto impossível tratados como no totalizador de peças; a rpm
+  continua vindo, para a situação e as paradas.
+- **Paradas pela rotação**: parada quando a rpm fica abaixo da mínima pelo tempo de
+  parada (o início é a primeira leitura abaixo); acaba quando a rpm volta e fica
+  30 s acima. O motivo vem do cartão, como nas injetoras, sem o desconto do alerta
+  (o instante já é o real). Entre a mínima e a nominal não é parada: é perda de
+  performance.
+- **Situação**: *produzindo* (última rpm na mínima ou acima), *ociosa* (abaixo da
+  mínima, ainda dentro do tempo de parada), *parada* (parada aberta) ou *sem dados*
+  (sem leitura há mais de 3 min). O cartão mostra a rpm, o kg/h agora, os kg da OP
+  e do dia; a TV mostra a rpm no lugar do ciclo.
+- **OEE** pela vazão nominal (seção 5).
+- Refugo e lote sem OP numa extrusora são em kg; OP aberta pelo cartão sem produto
+  cadastrado nasce em kg. Pela tela, OP de produto em peças não abre numa
+  extrusora.
+- Reprocessar a mesma janela não muda nada: os minutos são refeitos das leituras
+  gravadas.
+
+Cadastrar vazões e parâmetros exige a permissão *Extrusão* (supervisor e técnico
+por padrão). Ainda não tem (próxima fase): pesagem e calibração do k pela tela,
+gráfico do dia, saúde da coleta e "rodando em vazio" pela corrente do motor.
+
 ## 6i. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
@@ -764,6 +831,8 @@ app/mes/
   processo.py          parâmetros, receitas (revisões), leituras e faixa (módulo Processo e receitas)
   estatistica.py       características, medições, cartas, sinais e capacidade (módulo Controle estatístico)
   manutencao.py        ordens de serviço, planos de preventiva, motivos de falha, MTBF/MTTR (módulo Manutenção)
+  extrusao.py          extrusora: rpm/rotações → kg por minuto, paradas e situação pela rotação, vazões (módulo Extrusão)
+  rotas_extrusao.py    /api/mes/extrusao/* (Configurações → Extrusoras)
   retencao.py          expurgo dos ciclos brutos antigos
   parceiros.py         clientes e fornecedores (Cadastros mestres)
   ficha.py             ficha técnica e roteiro
@@ -781,6 +850,10 @@ app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
 - **Unidade**: campos `pecas*` e `refugo` dos totais são só peças; kg vem em `kg*`,
   `refugo_kg` e `totais` (lista por unidade). Nunca somar os dois. Ritmo nominal só
   por `ritmo.py`.
+- **Extrusora**: cada linha de `contagens` dela tem `rotacoes`, `rpm_media`,
+  `segundos` e o `fator` (k) que usou; kg = k × rotações ÷ 60 (`extrusao.kg_de`).
+  As leituras cruas de rpm ficam em `extrusao_leituras`, as vazões em
+  `extrusao_vazoes`.
 - **Testes**: `python_runtime\python.exe -m pip install -r requirements-dev.txt`,
   depois `python_runtime\python.exe -m pytest tests -q`. Não tocam na plataforma
   nem no banco real.
@@ -797,3 +870,13 @@ app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
   fica no lote — a genealogia continua completa. Peças, paradas, OPs, lotes e
   refugo nunca são apagados. Períodos mais antigos que a retenção perdem o ciclo
   real no OEE quando o produto/molde não tem ciclo padrão cadastrado.
+- Extrusora: as leituras cruas de rpm ficam 35 dias (`retencao_leituras_dias`); os
+  minutos (rotações, k e kg) ficam para sempre, e o "aplicar desde" refaz o kg a
+  partir deles.
+- Extrusora: cartão de OP que chega depois que a coleta já passou daquele instante
+  (fila do firmware sem rede) não leva para a OP nova os minutos já gravados.
+  Corrija iniciando a OP pela tela com o horário certo (início retroativo).
+- Extrusora: rotação acima da mínima conta como produção mesmo sem material
+  (rodando em vazio); a detecção pela corrente do motor vem na próxima fase.
+- Uma plataforma por instalação: injetoras no Ubidots e extrusoras no
+  jkcontrol.online na mesma fábrica ainda não dá.

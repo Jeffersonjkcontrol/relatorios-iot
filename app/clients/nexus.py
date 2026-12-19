@@ -7,6 +7,18 @@ import httpx
 
 from app.clients.ubidots import ValuePoint
 
+_SSL = None
+
+
+def _contexto_tls():
+    """Contexto TLS montado uma vez por processo. Um `httpx.AsyncClient()` novo carrega os
+    certificados de novo (~0,8 s de CPU, travando o loop) — com uma requisição por
+    máquina × variável, cada fatia da coleta levava mais de um minuto."""
+    global _SSL
+    if _SSL is None:
+        _SSL = httpx.create_ssl_context()
+    return _SSL
+
 
 class NexusCoreClient:
     """Cliente para o backend NEXUS CORE (jkcontrol.online / projeto Antigravity).
@@ -37,7 +49,7 @@ class NexusCoreClient:
         return None
 
     async def _get(self, url: str, params: dict[str, Any] | None = None) -> Any:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, verify=_contexto_tls()) as client:
             r = await client.get(url, headers=self._headers(), params=params)
             r.raise_for_status()
             return r.json()
@@ -103,21 +115,57 @@ class NexusCoreClient:
         end_ms: int | None = None,
         page_size: int = 5000,
     ) -> list[ValuePoint]:
+        """Até `page_size` leituras da janela numa requisição — as MAIS RECENTES, se
+        houver mais (como no Ubidots). Para a janela inteira: `get_values_completos`."""
         url = f"{self.api}/devices/{device_label}/variables/{variable_label}/data"
-        params: dict[str, Any] = {"limit": page_size}
+        return (await self._pagina(url, start_ms, end_ms, page_size, meta=False))[0]
+
+    async def get_values_completos(
+        self,
+        device_label: str,
+        variable_label: str,
+        start_ms: int,
+        end_ms: int,
+        page_size: int = 5000,
+    ) -> list[ValuePoint]:
+        """TODAS as leituras da janela, em ordem (coletor do MES).
+
+        A rota de histórico devolve só as `limit` leituras MAIS RECENTES da janela e
+        só avisa quando se pede `withMeta=1` (`truncated`). Cortada, a janela é
+        dividida ao meio até caber — senão o começo dela sumiria calado (com `rpm` a
+        cada 2 s, uma fatia de 6 h tem 10.800 leituras)."""
+        url = f"{self.api}/devices/{device_label}/variables/{variable_label}/data"
+        return await self._janela(url, start_ms, end_ms, page_size)
+
+    async def _janela(self, url: str, start_ms: int, end_ms: int, limite: int,
+                      nivel: int = 0) -> list[ValuePoint]:
+        pontos, cortada = await self._pagina(url, start_ms, end_ms, limite, meta=True)
+        if cortada and end_ms - start_ms > 2000 and nivel < 24:
+            meio = (start_ms + end_ms) // 2
+            # as datas vão ao segundo e a rota inclui as duas pontas: a leitura da fronteira vem nas duas metades
+            unicos = {p.timestamp_ms: p for p in
+                      await self._janela(url, start_ms, meio, limite, nivel + 1)
+                      + await self._janela(url, meio, end_ms, limite, nivel + 1)}
+            return [unicos[t] for t in sorted(unicos)]
+        return pontos
+
+    async def _pagina(self, url: str, start_ms: int | None, end_ms: int | None, limite: int,
+                      meta: bool) -> tuple[list[ValuePoint], bool]:
+        """Uma requisição: (leituras, se a janela tinha mais que `limite`)."""
+        params: dict[str, Any] = {"limit": limite}
+        if meta:
+            params["withMeta"] = 1
         if start_ms is not None:
             params["startDate"] = _ms_to_iso(start_ms)
         if end_ms is not None:
             params["endDate"] = _ms_to_iso(end_ms)
-
         data = await self._get(url, params)
-        # NexusCore pode retornar array direto OU {data: [...], total, page}
+        # NexusCore devolve array direto (sem withMeta / versão antiga) OU {data: [...], truncated, ...}
         items = data if isinstance(data, list) else data.get("data", [])
-
+        cortada = isinstance(data, dict) and bool(data.get("truncated"))
         points: list[ValuePoint] = []
         for item in items:
-            ts = item.get("timestamp")
-            ts_ms = _parse_ts(ts)
+            ts_ms = _parse_ts(item.get("timestamp"))
             if ts_ms is None:
                 continue
             points.append(ValuePoint(
@@ -125,7 +173,7 @@ class NexusCoreClient:
                 value=item.get("value"),
                 context=item.get("context"),
             ))
-        return points
+        return points, cortada
 
 
 def _ms_to_iso(ms: int) -> str:

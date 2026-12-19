@@ -42,6 +42,8 @@ from app.transforms import get_transform
 
 PAPEIS = ("ciclo", "contador", "parada", "cavidade", "alerta", "motivo", "funcionario",
           "cod_fun", "op", "qualidade", "bloqueio", "reinicio")
+# Papéis de extrusora (app/mes/extrusao.py): rpm e o totalizador de rotações
+PAPEIS_EXTRUSORA = ("rpm", "rotacoes")
 # Papéis guardados como vieram (os demais viram fatos em tabelas próprias)
 PAPEIS_DE_SINAL = ("cavidade", "alerta", "motivo", "funcionario", "cod_fun", "op",
                    "qualidade", "bloqueio", "reinicio")
@@ -118,6 +120,7 @@ class Resumo:
     ops_iniciadas: int = 0
     reinicios_contador: int = 0
     saltos_descartados: int = 0
+    kg: float = 0.0                       # extrusoras (as peças ficam em `pecas`)
     maquinas: int = 0
     erros: list[str] = field(default_factory=list)
 
@@ -471,7 +474,10 @@ def _ingerir_contador(c, maquina, pontos, opcoes, atrib, ops, molde_atual, resum
         ts_ant, val_ant, op_ant = p.ts_ms, valor, numero
 
 
-def _ingerir_paradas(c, maquina, pontos, opcoes, atrib, alerta: _Serie, resumo, agora) -> None:
+def _ingerir_paradas(c, maquina, pontos, opcoes, atrib, alerta: _Serie | None, resumo, agora,
+                     sem_atraso: bool = False) -> None:
+    """Paradas pelas transições 0/1. `sem_atraso`: o instante já é o real (extrusora,
+    pela rotação) — nada de descontar o tempo de alerta do firmware das injetoras."""
     if not pontos:
         return
     mid = maquina["id"]
@@ -498,6 +504,8 @@ def _ingerir_paradas(c, maquina, pontos, opcoes, atrib, alerta: _Serie, resumo, 
             if not aberta:
                 if estado is None:
                     inicio, estimado = p.ts_ms, 1      # já estava parada: início real desconhecido
+                elif sem_atraso:
+                    inicio, estimado = max(p.ts_ms, fim_anterior + 1), 0
                 else:
                     atraso = alerta.em(p.ts_ms)
                     atraso = int(atraso) if atraso and 0 < atraso <= ALERTA_MAX_MS else opcoes.alerta_padrao_ms
@@ -613,6 +621,9 @@ def processar_maquina(c: sqlite3.Connection, maquina: dict, series: dict[str, li
                       opcoes: Opcoes, turnos: list[tempo.Turno], agora: int | None = None) -> Resumo:
     """Ingere as séries de UMA máquina dentro da transação de `c`."""
     agora = agora or agora_ms()
+    if maquina.get("tipo") == "extrusora":
+        from app.mes import extrusao                     # kg pela rotação do motor
+        return extrusao.processar(c, maquina, series, opcoes, turnos, agora)
     resumo = Resumo(maquinas=1)
     mid = maquina["id"]
     ser = {papel: _ordenados(series.get(papel)) for papel in PAPEIS}

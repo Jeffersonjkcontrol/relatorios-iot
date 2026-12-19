@@ -22,8 +22,8 @@
     {
       "id": "mes",
       "nome": "MES avançado",
-      "descricao": "Chão de fábrica: moldes, qualidade, manutenção, PCP, produção por operador, processo e receitas e controle estatístico. Sem gestão fabril.",
-      "modulos": ["moldes", "qualidade", "manutencao", "pcp", "mao_obra", "processo", "estatistica"],
+      "descricao": "Chão de fábrica: moldes, qualidade, manutenção, PCP, produção por operador, processo e receitas, controle estatístico e extrusão. Sem gestão fabril.",
+      "modulos": ["moldes", "qualidade", "manutencao", "pcp", "mao_obra", "processo", "estatistica", "extrusao"],
       "modo": "proprio",
       "validade_dias": null,
       "maquinas": null
@@ -33,6 +33,15 @@
       "nome": "Gestão fabril",
       "descricao": "Cadastros, ficha técnica, estoque, pedidos, MRP/compras, custos e expedição (sem os módulos de MES avançado).",
       "modulos": ["cadastros_mestres", "ficha_tecnica", "estoque", "pedidos", "mrp_compras", "custos", "expedicao"],
+      "modo": "proprio",
+      "validade_dias": null,
+      "maquinas": null
+    },
+    {
+      "id": "extrusao",
+      "nome": "Extrusão",
+      "descricao": "Fábrica de extrusão: extrusoras em kg pela rotação do motor, qualidade, manutenção, PCP, produção por operador, processo e receitas e controle estatístico. Sem moldes e sem gestão fabril.",
+      "modulos": ["extrusao", "qualidade", "manutencao", "pcp", "mao_obra", "processo", "estatistica"],
       "modo": "proprio",
       "validade_dias": null,
       "maquinas": null

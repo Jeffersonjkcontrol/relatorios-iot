@@ -120,6 +120,7 @@ class Coletor:
             self._ultimo_expurgo_dia = hoje
             await asyncio.to_thread(retencao.expurgar)
             await asyncio.to_thread(retencao.expurgar_processo)
+            await asyncio.to_thread(retencao.expurgar_leituras_extrusao)
         dias = config.get_int("auto_concluir_dias", 0)
         if dias > 0 and config.mes_ativo():
             n = await asyncio.to_thread(ordens.encerrar_inativas, dias)
@@ -171,7 +172,7 @@ class Coletor:
             raise RuntimeError(f"Token da plataforma '{plataforma}' não configurado no .env.")
         cliente = make_client(plataforma, base_url, token)
         opcoes = Opcoes.da_config(cfg)
-        variaveis = opcoes.variaveis
+        variaveis = variaveis_da_passada(maquinas, opcoes.variaveis)
         turnos = cadastros.turnos_ativos()
 
         agora = agora_ms()
@@ -260,9 +261,11 @@ class Coletor:
                 self._lote_sem_truncar(cliente, bloco, ini_ms, fim_ms, limite) for bloco in blocos]):
             bruto.update(parte)
         out: dict[int, dict[str, list[Ponto]]] = {m["id"]: {} for m in maquinas}
+        papeis = {m["id"]: papeis_da_maquina(m) for m in maquinas}
         for vid, pontos in bruto.items():
             maquina_id, papel = mapa[vid]
-            out[maquina_id][papel] = [Ponto(p.timestamp_ms, p.value, p.context) for p in pontos]
+            if _coleta(papel, papeis[maquina_id]):
+                out[maquina_id][papel] = [Ponto(p.timestamp_ms, p.value, p.context) for p in pontos]
         return out
 
     async def _lote_sem_truncar(self, cliente, ids, ini_ms, fim_ms, limite) -> dict[str, list]:
@@ -284,16 +287,20 @@ class Coletor:
     async def _buscar_uma_a_uma(self, cliente, maquinas, variaveis, ini_ms, fim_ms):
         semaforo = asyncio.Semaphore(4)
         out: dict[int, dict[str, list[Ponto]]] = {m["id"]: {} for m in maquinas}
+        # a janela inteira: o histórico do jkcontrol.online corta nas leituras mais recentes
+        buscar = getattr(cliente, "get_values_completos", cliente.get_values)
 
         async def uma(maquina: dict, papel: str, label: str) -> None:
             async with semaforo:
                 try:
-                    pontos = await cliente.get_values(maquina["codigo"], label, ini_ms, fim_ms)
+                    pontos = await buscar(maquina["codigo"], label, ini_ms, fim_ms)
                 except Exception:
                     return               # variável inexistente nesta máquina
             out[maquina["id"]][papel] = [Ponto(p.timestamp_ms, p.value, p.context) for p in pontos]
 
-        await asyncio.gather(*[uma(m, papel, label) for m in maquinas for papel, label in variaveis.items()])
+        # 1 requisição por máquina × variável: cada tipo de máquina pede só os seus papéis
+        await asyncio.gather(*[uma(m, papel, label) for m in maquinas for papel, label in variaveis.items()
+                               if _coleta(papel, papeis_da_maquina(m))])
         return out
 
     # ------------------------------------------------------------------ gravação
@@ -316,6 +323,28 @@ class Coletor:
 
 
 coletor = Coletor()
+
+
+# --------------------------------------------------------- papéis por tipo de máquina
+def papeis_da_maquina(maquina: dict) -> frozenset[str]:
+    """O que pedir à plataforma para esta máquina. Extrusora: rotação e cartões; injetora:
+    os papéis de sempre. (O Processo e receitas vale para as duas.)"""
+    from app.mes import extrusao
+    if extrusao.eh_extrusora(maquina):
+        return frozenset(extrusao.papeis(maquina))
+    return frozenset(ingestao.PAPEIS)
+
+
+def _coleta(papel: str, papeis: frozenset[str]) -> bool:
+    from app.mes import processo
+    return papel in papeis or papel.startswith(processo.PREFIXO_PAPEL)
+
+
+def variaveis_da_passada(maquinas: list[dict], variaveis: dict[str, str]) -> dict[str, str]:
+    """Só os labels de que alguma máquina ativa precisa — sem extrusora, a consulta à
+    plataforma fica exatamente como era."""
+    papeis = frozenset().union(*(papeis_da_maquina(m) for m in maquinas))
+    return {papel: label for papel, label in variaveis.items() if _coleta(papel, papeis)}
 
 
 # ------------------------------------------------------------ ativação do MES
@@ -351,12 +380,14 @@ async def reconhecer_conta(plataforma: str) -> dict:
             "label": sugestao, "existe": sugestao in existentes,
             "maquinas": sum(1 for s in labels_por_dispositivo.values() if sugestao in s),
         }
-    ciclo = papeis["ciclo"]["label"]
+    ciclo, rpm, rotacoes = (papeis[p]["label"] for p in ("ciclo", "rpm", "rotacoes"))
     return {
         "plataforma": plataforma,
         "dispositivos": [
             {"label": d.get("label"), "name": d.get("name") or d.get("label"),
-             "tem_ciclo": ciclo in labels_por_dispositivo.get(d.get("label"), set())}
+             "tem_ciclo": ciclo in labels_por_dispositivo.get(d.get("label"), set()),
+             "tem_rpm": bool(rpm) and rpm in labels_por_dispositivo.get(d.get("label"), set()),
+             "tem_rotacoes": bool(rotacoes) and rotacoes in labels_por_dispositivo.get(d.get("label"), set())}
             for d in dispositivos if d.get("label")],
         "papeis": papeis,
     }
@@ -369,14 +400,22 @@ async def ativar_mes(plataforma: str) -> dict:
         if papel["existe"] and papel["label"] != config.get(papel["chave"]):
             config.set_(papel["chave"], papel["label"])      # ex.: contador 'producao' em vez de 'injecao_hora'
     resultado = cadastros.sincronizar_maquinas(plataforma, conta["dispositivos"])
-    # Dispositivo sem variável de ciclo não é máquina de produção (esteira, gateway...)
-    sem_ciclo = [d["label"] for d in conta["dispositivos"] if not d["tem_ciclo"]]
+    # Sem ciclo mas com a rotação do motor: extrusora (só com o módulo Extrusão na licença)
+    from app.modulos import registro
+    extrusoras = {}
+    if registro.liberado("extrusao", escrita=True):
+        extrusoras = {d["label"]: "rotacoes" if d.get("tem_rotacoes") else "rpm" for d in conta["dispositivos"]
+                      if not d["tem_ciclo"] and (d.get("tem_rpm") or d.get("tem_rotacoes"))}
+    marcadas = cadastros.marcar_extrusoras(plataforma, extrusoras) if extrusoras else 0
+    # Dispositivo sem variável de ciclo (nem de rotação) não é máquina de produção (esteira, gateway...)
+    sem_ciclo = [d["label"] for d in conta["dispositivos"] if not d["tem_ciclo"] and d["label"] not in extrusoras]
     desativadas = cadastros.desativar_recem_criadas(plataforma, sem_ciclo) if sem_ciclo else 0
     config.set_("plataforma", plataforma)
     config.set_("ativo", True)
     coletor.iniciar()
     coletor.acordar()
-    return {**resultado, "sem_ciclo": sem_ciclo, "desativadas": desativadas}
+    return {**resultado, "sem_ciclo": sem_ciclo, "desativadas": desativadas,
+            "extrusoras": sorted(extrusoras), "extrusoras_marcadas": marcadas}
 
 
 async def sincronizar_maquinas() -> dict:

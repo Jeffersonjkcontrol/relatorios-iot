@@ -65,10 +65,19 @@ class OrdemNaoEncontrada(ValueError):
     pass
 
 
+def _eh_extrusora(c: sqlite3.Connection, maquina: dict) -> bool:
+    tipo = maquina.get("tipo") if hasattr(maquina, "get") else None
+    if tipo is None:
+        row = c.execute("SELECT tipo FROM maquinas WHERE id = ?", (maquina["id"],)).fetchone()
+        tipo = row["tipo"] if row else None
+    return tipo == "extrusora"
+
+
 # ------------------------------------------------------------------- leitura
 def _enriquecer(row: sqlite3.Row) -> dict:
     o = dict(row)
-    un = o["unidade"] = unidades.tipo(o.get("produto_unidade"))
+    # sem produto, vale a unidade gravada na OP (KG quando nasceu do cartão numa extrusora)
+    un = o["unidade"] = unidades.da_linha(o.get("produto_unidade"), o.get("unidade"))
     o["sigla"] = unidades.sigla(un)
     boas = unidades.arredondar(max(0, o["qtd_produzida"] - o["qtd_refugo"]), un)
     o["qtd_boas"] = boas
@@ -415,10 +424,12 @@ def garantir_do_chao(c: sqlite3.Connection, numero: str, ts_ms: int, maquina: di
     if row:
         return row["id"], False
     agora = agora_ms()
+    unidade = unidades.KG if _eh_extrusora(c, maquina) else None     # extrusora produz em kg
     ordem_id = c.execute(
         "INSERT INTO ordens (numero, quantidade, status, prioridade, origem, maquina_id, liberada_ms, "
-        "criado_por, criado_ms, atualizado_ms) VALUES (?, 0, 'liberada', ?, 'chao', ?, ?, 'cartão RFID', ?, ?)",
-        (numero, _fim_da_fila(c), maquina["id"], ts_ms, agora, agora),
+        "criado_por, criado_ms, atualizado_ms, unidade) "
+        "VALUES (?, 0, 'liberada', ?, 'chao', ?, ?, 'cartão RFID', ?, ?, ?)",
+        (numero, _fim_da_fila(c), maquina["id"], ts_ms, agora, agora, unidade),
     ).lastrowid
     _evento(c, ordem_id, "criada",
             f"vista pela primeira vez no cartão de OP da {maquina['nome']} — falta completar o cadastro",
@@ -456,9 +467,13 @@ def atualizar(ordem_id: int, dados: dict, usuario: str = "", origem: str = "manu
                 mudancas["numero"] = numero
         if any(k in dados for k in ("produto_id", "produto_codigo")) and refs.get("produto_id"):
             if refs["produto_id"] != o["produto_id"]:
-                # completar o produto de uma OP vinda do cartão é sempre permitido
+                # completar o produto de uma OP vinda do cartão é sempre permitido...
                 if tem_producao and o["produto_id"] is not None:
                     raise ValueError("O produto não pode mudar depois que a OP entrou em produção.")
+                # ...desde que na unidade do que ela já produziu (kg na extrusora)
+                if o["qtd_produzida"] > 0 and unidade != o["unidade"]:
+                    raise ValueError(f"A OP {o['numero']} já produziu em {unidades.info(o['unidade'])['nome']} — "
+                                     f"escolha um produto em {unidades.info(o['unidade'])['nome']}.")
                 mudancas["produto_id"] = refs["produto_id"]
         if any(k in dados for k in ("molde_id", "molde_codigo")):
             mudancas["molde_id"] = refs.get("molde_id")
@@ -541,6 +556,16 @@ def abrir_execucao(c: sqlite3.Connection, ordem_id: int, maquina: dict, inicio_m
     chama porque é usada tanto pela tela quanto pela ingestão (cartão / molde)."""
     o = _obter(c, ordem_id)
     ja_rodou = c.execute("SELECT 1 FROM ordem_execucoes WHERE ordem_id = ? LIMIT 1", (ordem_id,)).fetchone()
+    aviso_unidade = ""
+    if _eh_extrusora(c, maquina):
+        # a extrusora mede kg: OP sem produto passa a ser em kg; produto em peças não combina
+        if o["produto_id"] is None and o["unidade"] != unidades.KG and not o["qtd_produzida"]:
+            c.execute("UPDATE ordens SET unidade = 'KG' WHERE id = ?", (ordem_id,))
+        elif o["produto_id"] is not None and o["unidade"] != unidades.KG:
+            if origem == "manual":
+                raise ValueError(f"A {maquina['nome']} é uma extrusora e produz em kg — o produto da "
+                                 f"OP {o['numero']} está em peças.")
+            aviso_unidade = " — atenção: o produto está em peças e a extrusora mede kg"
     quem = usuario or {"rfid": "cartão RFID", "molde": "auto"}.get(origem, "")
     c.execute(
         "INSERT INTO ordem_execucoes (ordem_id, maquina_id, inicio_ms, iniciado_por, origem) "
@@ -561,6 +586,7 @@ def abrir_execucao(c: sqlite3.Connection, ordem_id: int, maquina: dict, inicio_m
         detalhe += " — cartão da OP batido no leitor"
     elif origem == "molde":
         detalhe += " — início automático: o molde da OP começou a ciclar"
+    detalhe += aviso_unidade
     if o["status"] in ("concluida", "cancelada"):
         tipo = "reaberta"
         detalhe += f" (estava {o['status_rotulo'].lower()})"

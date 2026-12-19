@@ -1,7 +1,8 @@
 """Unidade da quantidade produzida: peça (contada) ou quilo (pesado).
 
 A unidade é a do produto (`produtos.unidade`, PC por padrão). Injetora conta peças
-inteiras; extrusora produz em kg, com até 3 casas. Unidade que o ERP manda com outro
+inteiras; extrusora produz em kg, com até 3 casas — também na OP sem produto (a que
+nasceu do cartão) e na produção sem OP. Unidade que o ERP manda com outro
 nome (UN, PÇ, CX...) continua contando como peça — só KG muda a regra, e o texto
 gravado no produto não é alterado.
 
@@ -17,15 +18,36 @@ _INFO = {PC: {"sigla": "pç", "nome": "peças", "casas": 0},
          KG: {"sigla": "kg", "nome": "kg", "casas": 3}}
 
 
-def sql_tipo(alias: str = "pr") -> str:
-    """Expressão SQL do tipo (PC/KG) a partir do alias da tabela de produtos. Linha sem
-    produto (OP do cartão ainda sem cadastro, produção sem OP) conta peça."""
-    return f"(CASE WHEN {alias}.unidade = 'KG' THEN 'KG' ELSE 'PC' END)"
+def sql_tipo(alias: str = "pr", ordem: str | None = None, contagem: str | None = None,
+             maquina: str | None = None) -> str:
+    """Expressão SQL do tipo (PC/KG) de uma linha, a partir dos aliases da consulta.
+
+    - `alias` (produtos): vale a unidade do produto;
+    - `ordem` (ordens): OP sem produto usa a unidade gravada na OP — KG quando é de
+      extrusora (`ordens.unidade`);
+    - `contagem` (contagens): linha da extrusora (tem rotações) é sempre kg, com ou sem OP;
+    - `maquina` (maquinas, junto com `ordem`): o que não tem OP numa extrusora (refugo,
+      lote) é kg.
+    Fora isso, peça: OP do cartão numa injetora, produção sem OP."""
+    un = f"{alias}.unidade"
+    if ordem:
+        extra = f", CASE WHEN {ordem}.id IS NULL AND {maquina}.tipo = 'extrusora' THEN 'KG' END" if maquina else ""
+        un = f"COALESCE({alias}.unidade, {ordem}.unidade{extra})"
+    cond = f"{un} = 'KG'"
+    if contagem:
+        cond = f"{contagem}.rotacoes IS NOT NULL OR {cond}"
+    return f"(CASE WHEN {cond} THEN 'KG' ELSE 'PC' END)"
 
 
 def tipo(unidade) -> str:
     """PC ou KG — o que vale para a conta."""
     return KG if str(unidade or "").strip().upper() == KG else PC
+
+
+def da_linha(produto_unidade, unidade_op=None) -> str:
+    """PC/KG de uma OP: a unidade do produto; sem produto, a gravada na OP (KG quando a
+    OP nasceu do cartão numa extrusora)."""
+    return tipo(produto_unidade if produto_unidade is not None else unidade_op)
 
 
 def sigla(unidade) -> str:
@@ -103,9 +125,13 @@ def do_produto(c, produto_id: int | None) -> str:
     return tipo(row[0]) if row else PC
 
 
-def da_ordem(c, ordem_id: int | None) -> str:
+def da_ordem(c, ordem_id: int | None, maquina_id: int | None = None) -> str:
+    """Unidade de uma OP. Sem OP, a da máquina: extrusora produz em kg."""
     if not ordem_id:
+        if maquina_id and c.execute("SELECT 1 FROM maquinas WHERE id = ? AND tipo = 'extrusora'",
+                                    (maquina_id,)).fetchone():
+            return KG
         return PC
-    row = c.execute("SELECT p.unidade FROM ordens o LEFT JOIN produtos p ON p.id = o.produto_id "
+    row = c.execute("SELECT p.unidade, o.unidade FROM ordens o LEFT JOIN produtos p ON p.id = o.produto_id "
                     "WHERE o.id = ?", (ordem_id,)).fetchone()
-    return tipo(row[0]) if row else PC
+    return da_linha(row[0], row[1]) if row else PC

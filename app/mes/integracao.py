@@ -150,7 +150,8 @@ def apontamentos(desde_ms: int, ate_ms: int, ordem: str = "") -> list[dict]:
     sql = """
         SELECT l.codigo AS lote, o.numero AS ordem, o.ref_externa, p.codigo AS produto_codigo,
                q.codigo AS maquina, l.dia, l.turno_sigla AS turno, l.inicio_ms, l.fim_ms,
-               l.pecas, l.refugo, p.unidade
+               l.pecas, l.refugo,
+               COALESCE(p.unidade, o.unidade, CASE WHEN o.id IS NULL AND q.tipo = 'extrusora' THEN 'KG' END) AS unidade
         FROM lotes l JOIN maquinas q ON q.id = l.maquina_id
         LEFT JOIN ordens o ON o.id = l.ordem_id LEFT JOIN produtos p ON p.id = o.produto_id
         WHERE l.pecas > 0 AND l.fim_ms >= ? AND l.inicio_ms < ?"""

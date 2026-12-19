@@ -4,6 +4,7 @@
 {% block content %}
 {% set mod_qualidade = (modulos.modulos|selectattr('id', 'equalto', 'qualidade')|first).estado %}
 {% set mod_cad = (modulos.modulos|selectattr('id', 'equalto', 'cadastros_mestres')|first).estado %}
+{% set mod_extr = (modulos.modulos|selectattr('id', 'equalto', 'extrusao')|first).estado %}
 <div class="page-header">
   <h1>Configurações</h1>
   <p>Plataforma, legenda dos cartões e coleta do MES.</p>
@@ -18,6 +19,7 @@
   {% if 'moldes' in abas_config %}<button class="tab" data-aba="moldes">Moldes</button>{% endif %}
   {% if 'mps' in abas_config %}<button class="tab" data-aba="mps">Matérias-primas</button>{% endif %}
   {% if 'turnos' in abas_config %}<button class="tab" data-aba="turnos">Turnos</button>{% endif %}
+  {% if 'extrusoras' in abas_config and mod_extr != 'desligado' %}<button class="tab" data-aba="extrusoras">Extrusoras</button>{% endif %}
   {% if 'coleta' in abas_config %}<button class="tab" data-aba="coleta">Coleta MES</button>{% endif %}
   {% if 'integracoes' in abas_config %}<button class="tab" data-aba="integracoes">Integrações</button>{% endif %}
 </div>
@@ -305,6 +307,39 @@
   </div>
 </section>
 
+{% if mod_extr != 'desligado' %}
+<section class="aba hidden" id="aba-extrusoras">
+  <div class="card">
+    <h2 class="card-titulo">Extrusoras <span class="chip">módulo Extrusão</span></h2>
+    <p class="config-desc">Na extrusora a produção sai em kg pela rotação do motor — a rpm do inversor ou o totalizador de rotações do gateway: <strong>kg = k × rotações ÷ 60</strong>. Abaixo da rotação mínima por mais que o tempo de parada, é parada; entre a mínima e a nominal, é performance. Os cartões de OP, motivo e operador são os mesmos das injetoras.</p>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th>Tipo</th><th>De onde sai o kg</th><th class="num">Rotação mínima (rpm)</th><th class="num">Parada após (s)</th>
+      <th class="num">Rotação máxima (rpm)</th><th class="num">Redução motor ÷ rosca</th><th></th>
+    </tr></thead><tbody id="tab-extr-maq"></tbody></table></div>
+    <p class="status" id="extr-maq-msg"></p>
+    <p class="hint">Máquina nova cujo dispositivo publica <code>rpm</code> ou <code>rotacoes</code> e não tem ciclo já entra como extrusora ao ativar a coleta. A rotação máxima é o teto do salto do totalizador (vazio = 6.000 rpm); a redução só mostra a rpm da rosca no painel.{% if mod_extr != 'ativo' %} <strong>Licença vencida: só consulta.</strong>{% endif %}</p>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Vazão específica (k) por produto</h2>
+    <p class="config-desc">Informe um ponto de referência medido: <em>a ___ rpm a extrusora faz ___ kg/h</em> deste produto. Sem produto, vale como padrão da extrusora. O k novo vale daqui em diante — cada minuto já gravado guarda o k que usou; para refazer o kg desde um instante (a OP toda, por exemplo), preencha "aplicar desde".</p>
+    <form class="linha-form" id="form-vazao" style="grid-template-columns: 1fr 1fr 100px 100px 120px 200px auto;">
+      <label>Extrusora<select name="maquina_id" id="extr-sel" required></select></label>
+      <label>Produto (em kg)<input name="produto_codigo" list="lista-prod-kg" placeholder="vazio = padrão da extrusora"></label>
+      <label>A (rpm)<input name="rpm_nominal" inputmode="decimal" required placeholder="1300"></label>
+      <label>Faz (kg/h)<input name="vazao_nominal_kg_h" inputmode="decimal" required placeholder="130"></label>
+      <label>k (kg/h por rpm)<input id="extr-k" readonly tabindex="-1"></label>
+      <label>Aplicar desde (opcional)<input name="aplicar_desde" type="datetime-local"></label>
+      <button type="submit" class="btn-primary"{% if mod_extr != 'ativo' %} disabled title="Licença vencida: só consulta"{% endif %}>Salvar</button>
+    </form>
+    <datalist id="lista-prod-kg"></datalist>
+    <p class="status" id="vazao-msg" style="margin-top:var(--space-2);"></p>
+    <div class="table-wrap"><table class="moldes-table" style="margin-top:var(--space-3);"><thead><tr>
+      <th>Extrusora</th><th>Produto</th><th class="num">rpm</th><th class="num">kg/h</th><th class="num">k</th>
+      <th class="num">Revisão</th><th>Atualizado</th><th></th></tr></thead><tbody id="tab-vazao"></tbody></table></div>
+  </div>
+</section>
+{% endif %}
+
 <section class="aba hidden" id="aba-coleta">
   <div class="card">
     <h2 class="card-titulo">Coleta do MES</h2>
@@ -419,6 +454,7 @@
     rfAtivo = nome === 'cartoes';
     if (rfAtivo) cartoes();
     if (nome === 'turnos') turnos();
+    if (nome === 'extrusoras') extrusoras();
   }
   document.querySelectorAll('.tabs .tab').forEach(b => b.onclick = () => mostrar(b.dataset.aba));
 
@@ -712,6 +748,75 @@
     try { await envia('/api/mes/turnos', Object.fromEntries(new FormData(ev.target))); ev.target.reset(); ev.target.elements.id.value = ''; $('turno-msg').textContent = 'Salvo.'; turnos(); }
     catch (e) { $('turno-msg').textContent = 'Erro: ' + e.message; }
   };
+
+  /* ---------- extrusoras ---------- */
+  const EXTR_ESCRITA = '{{ mod_extr }}' === 'ativo';
+  const brIn = v => v == null || v === '' ? '' : String(v).replace('.', ',');
+  const dec = s => Number(String(s || '').trim().replace(',', '.'));
+  const fmtK = k => k == null ? '—' : Number(k).toLocaleString('pt-BR', {maximumSignificantDigits: 4});
+  async function extrusoras() {
+    const d = await jget('/api/mes/extrusao/maquinas'), dis = EXTR_ESCRITA ? '' : ' disabled';
+    const opt = (v, rot, atual) => `<option value="${v}"${atual === v ? ' selected' : ''}>${rot}</option>`;
+    $('tab-extr-maq').innerHTML = d.maquinas.filter(m => m.ativo).map(m => {
+      const off = m.tipo === 'extrusora' ? dis : ' disabled';
+      const inp = (nome, v, w, dica) => `<input name="${nome}" value="${brIn(v)}" inputmode="decimal" placeholder="${dica}" style="width:${w}px; text-align:right;"${off}>`;
+      return `<tr><td><strong>${esc(m.nome)}</strong><br><code class="hint">${esc(m.codigo)}</code></td>
+        <td><select name="tipo"${dis}>${opt('injetora', 'Injetora', m.tipo)}${opt('extrusora', 'Extrusora', m.tipo)}</select></td>
+        <td><select name="extr_fonte"${off}>${opt('rpm', 'rpm do inversor', m.extr_fonte)}${opt('rotacoes', 'totalizador de rotações', m.extr_fonte)}</select></td>
+        <td class="num">${inp('extr_rpm_min', m.extr_rpm_min, 80, d.padroes.extr_rpm_min)}</td>
+        <td class="num">${inp('extr_parada_min_s', m.extr_parada_min_s, 80, d.padroes.extr_parada_min_s)}</td>
+        <td class="num">${inp('extr_rpm_max', m.extr_rpm_max, 90, '')}</td><td class="num">${inp('extr_reducao', m.extr_reducao, 70, '')}</td>
+        <td style="text-align:right;"><button class="btn-link" data-salvar-extr="${m.id}"${dis}>salvar</button></td></tr>`;
+    }).join('') || '<tr><td colspan="8" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma máquina ativa.</td></tr>';
+    document.querySelectorAll('#tab-extr-maq select[name=tipo]').forEach(s => s.onchange = () =>
+      s.closest('tr').querySelectorAll('input, select[name=extr_fonte]').forEach(i => i.disabled = s.value !== 'extrusora' || !EXTR_ESCRITA));
+    document.querySelectorAll('[data-salvar-extr]').forEach(b => b.onclick = async () => {
+      const tr = b.closest('tr'), campos = {tipo: tr.querySelector('[name=tipo]').value};
+      if (campos.tipo === 'extrusora') tr.querySelectorAll('input, select[name=extr_fonte]').forEach(i => campos[i.name] = i.value);
+      try { await envia('/api/mes/extrusao/maquinas/' + b.dataset.salvarExtr, campos); await extrusoras(); $('extr-maq-msg').textContent = 'Salvo.'; }
+      catch (e) { $('extr-maq-msg').textContent = 'Erro: ' + e.message; }
+    });
+    const extr = d.maquinas.filter(m => m.ativo && m.tipo === 'extrusora');
+    $('extr-sel').innerHTML = extr.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('')
+      || '<option value="">marque uma máquina como extrusora</option>';
+    $('lista-prod-kg').innerHTML = d.produtos_kg.map(p => `<option value="${esc(p.codigo)}">${esc(p.descricao)}</option>`).join('');
+    $('tab-vazao').innerHTML = d.vazoes.map((v, i) => `<tr><td>${esc(v.maquina_nome)}</td>
+      <td>${v.produto_codigo ? `<code>${esc(v.produto_codigo)}</code> ${esc(v.produto_descricao || '')}` : '<span class="chip">padrão da extrusora</span>'}</td>
+      <td class="num">${v.rpm_nominal == null ? '—' : num(v.rpm_nominal)}</td>
+      <td class="num">${v.vazao_nominal_kg_h == null ? '—' : num(v.vazao_nominal_kg_h)}</td>
+      <td class="num"><strong>${fmtK(v.k)}</strong></td><td class="num">${v.revisao}</td>
+      <td class="hint">${quando(v.atualizado_ms)}${v.atualizado_por ? ' · ' + esc(v.atualizado_por) : ''}</td>
+      <td style="text-align:right; white-space:nowrap;"><button class="btn-link" data-ed-vazao="${i}"${dis}>editar</button>
+        <button class="btn-link" data-ex-vazao="${v.id}"${dis}>excluir</button></td></tr>`).join('')
+      || '<tr><td colspan="8" class="hint" style="padding:var(--space-4); text-align:center;">Nenhuma vazão cadastrada — sem k as rotações ficam gravadas com 0 kg; cadastre e use "aplicar desde".</td></tr>';
+    document.querySelectorAll('[data-ed-vazao]').forEach(b => b.onclick = () => {
+      const v = d.vazoes[b.dataset.edVazao], f = $('form-vazao');
+      f.maquina_id.value = v.maquina_id; f.produto_codigo.value = v.produto_codigo || '';
+      f.rpm_nominal.value = brIn(v.rpm_nominal); f.vazao_nominal_kg_h.value = brIn(v.vazao_nominal_kg_h); kVazao();
+    });
+    document.querySelectorAll('[data-ex-vazao]').forEach(b => b.onclick = async () => {
+      if (!confirm('Excluir esta vazão? O kg já gravado não muda.')) return;
+      await envia('/api/mes/extrusao/vazoes/' + b.dataset.exVazao, null, 'DELETE'); extrusoras();
+    });
+  }
+  function kVazao() {
+    const f = $('form-vazao'), r = dec(f.rpm_nominal.value), q = dec(f.vazao_nominal_kg_h.value);
+    $('extr-k').value = r > 0 && q > 0 ? fmtK(q / r) : '';
+  }
+  if ($('form-vazao')) {
+    ['rpm_nominal', 'vazao_nominal_kg_h'].forEach(n => $('form-vazao').elements[n].addEventListener('input', kVazao));
+    $('form-vazao').onsubmit = async ev => {
+      ev.preventDefault();
+      const dados = Object.fromEntries(new FormData(ev.target));
+      if (!dados.aplicar_desde) delete dados.aplicar_desde;
+      try {
+        const r = await envia('/api/mes/extrusao/vazoes', dados);
+        ev.target.reset(); kVazao(); await extrusoras();
+        $('vazao-msg').textContent = 'Salvo: k = ' + fmtK(r.k) +
+          (r.recalculo ? ` · ${num(r.recalculo.linhas)} minuto(s) refeito(s) com o k novo` : ' · vale daqui em diante');
+      } catch (e) { $('vazao-msg').textContent = 'Erro: ' + e.message; }
+    };
+  }
 
   /* ---------- moldes ---------- */
   let listaMolde = [], dadosMolde = {};

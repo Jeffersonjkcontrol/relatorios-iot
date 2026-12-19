@@ -42,6 +42,7 @@ PERMISSOES: dict[str, tuple[str, str]] = {
     "processo": ("Processo e receitas", "Cadastrar parâmetros de processo e receitas (faixas por produto e molde) (módulo Processo e receitas)"),
     "estatistica": ("Controle estatístico", "Cadastrar as características medidas da peça e fixar os limites de controle (módulo Controle estatístico)"),
     "operadores": ("Produção por operador", "Ver a produção por operador e cadastrar a habilitação do operador por máquina (módulo Produção por operador)"),
+    "extrusao": ("Extrusão", "Cadastrar as vazões (k) das extrusoras e os parâmetros de cada extrusora (módulo Extrusão)"),
     "cartoes": ("Cartões RFID", "Gravar e ler cartões RFID"),
     "relatorios": ("Relatórios", "Gerar relatórios em PDF e CSV"),
     "ia": ("IA", "Usar o assistente de IA"),
@@ -52,18 +53,18 @@ PADRAO: dict[str, list[str]] = {
     "operador": ["op_executar", "apontar", "relatorios", "ia", "inspecionar"],
     "supervisor": ["op_executar", "apontar", "op_planejar", "refugo_excluir", "legenda", "cadastros",
                    "cartoes", "relatorios", "ia", "manutencao", "inspecionar", "estoque", "pedidos", "compras",
-                   "expedicao", "operadores", "processo", "estatistica"],
+                   "expedicao", "operadores", "processo", "estatistica", "extrusao"],
     # Conduz o turno na linha: o do operador + excluir refugo e ver a produção por operador
     "lider": ["op_executar", "apontar", "refugo_excluir", "inspecionar", "operadores", "relatorios", "ia"],
     # Manutenção e qualidade: atende OS, inspeciona, cuida de processo e controle estatístico
-    "tecnico": ["apontar", "manutencao", "inspecionar", "processo", "estatistica", "relatorios", "ia"],
+    "tecnico": ["apontar", "manutencao", "inspecionar", "processo", "estatistica", "extrusao", "relatorios", "ia"],
 }
 
 # Abas de Configurações e a permissão que cada uma exige (None = só gestor)
 ABAS_CONFIG = {
     "geral": None, "paradas": "legenda", "funcionarios": "legenda", "cartoes": "cartoes",
     "produtos": "cadastros", "moldes": "cadastros", "mps": "cadastros", "turnos": "cadastros",
-    "coleta": None, "integracoes": None,
+    "extrusoras": "extrusao", "coleta": None, "integracoes": None,
 }
 
 

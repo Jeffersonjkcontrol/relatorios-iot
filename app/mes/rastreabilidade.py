@@ -19,6 +19,8 @@ _SQL = """
            o.numero AS ordem_numero, o.status AS ordem_status, o.quantidade AS ordem_quantidade,
            o.cliente, o.pedido, o.ciclo_padrao_s,
            p.codigo AS produto_codigo, p.descricao AS produto_descricao, p.unidade AS produto_unidade,
+           COALESCE(p.unidade, o.unidade, CASE WHEN o.id IS NULL AND q.tipo = 'extrusora' THEN 'KG' END)
+               AS lote_unidade,
            m.codigo AS molde_codigo, m.descricao AS molde_descricao
     FROM lotes l
     JOIN maquinas q ON q.id = l.maquina_id
@@ -105,7 +107,7 @@ def genealogia(codigo: str) -> dict | None:
                  "max_s": round((lote["ciclo_max_ms"] or 0) / 1000, 2),
                  "desvio_s": round(variancia ** 0.5 / 1000, 2), "padrao_s": lote["ciclo_padrao_s"],
                  "resumo": True}
-    lote["unidade"] = unidades.tipo(lote.get("produto_unidade"))
+    lote["unidade"] = unidades.tipo(lote.get("lote_unidade"))
     lote["sigla"] = unidades.sigla(lote["unidade"])
     lote["boas"] = unidades.arredondar(max(0, lote["pecas"] - lote["refugo"]), lote["unidade"])
     return {
@@ -156,7 +158,7 @@ def etiqueta_pdf(codigo: str, url: str) -> bytes | None:
     linha(alt - 33 * mm, "Máquina", lt["maquina_nome"])
     linha(alt - 43 * mm, "Produção", f"{tempo.fmt(lt['inicio_ms'], '%d/%m/%Y %H:%M')} a {tempo.fmt(lt['fim_ms'], '%H:%M')}"
           f"  ·  {lt['turno_nome']}")
-    if unidades.tipo(lt.get("produto_unidade")) == unidades.KG:
+    if unidades.tipo(lt.get("lote_unidade")) == unidades.KG:
         linha(alt - 53 * mm, "Quantidade boa", unidades.fmt(lt["boas"], unidades.KG))
     else:
         linha(alt - 53 * mm, "Peças boas", f"{lt['boas']:,}".replace(",", "."))

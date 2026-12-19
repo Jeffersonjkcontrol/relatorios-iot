@@ -30,7 +30,8 @@ from app.mes.producao import _legenda, descrever_motivo
 
 HORA_MS = 3600 * 1000
 TETO_MS = 12 * HORA_MS            # período no posto nunca passa disso
-_TIPO = unidades.sql_tipo("pr")    # PC/KG da linha, pelo produto da OP
+_TIPO = unidades.sql_tipo("pr", ordem="o", contagem="k")        # PC/KG da contagem (extrusora: kg)
+_TIPO_REFUGO = unidades.sql_tipo("pr", ordem="o", maquina="q")    # PC/KG do refugo
 ANTECIPA_MS = HORA_MS             # batida até 1 h antes do turno conta para ele
 VENCE_EM_DIAS = 30
 
@@ -98,8 +99,8 @@ def _medir(c: sqlite3.Connection, p: dict, legenda: dict) -> None:
     """Acrescenta peças, kg, refugo, paradas e tempo-padrão ao período.
 
     Tempo-padrão = o tempo ideal do `ritmo.py` (peças ÷ cavidades × ciclo padrão),
-    somado aqui dentro do SQL. Kg não entra no desempenho enquanto não houver vazão
-    nominal (Fase 2 da extrusão) e nunca se soma às peças."""
+    somado aqui dentro do SQL. Kg (extrusora) fica fora do desempenho do operador e
+    nunca se soma às peças."""
     mid, s, e = p["maquina_id"], p["inicio"], p["fim"]
     k = c.execute(f"""
         SELECT COALESCE(SUM(CASE WHEN x.un = 'PC' THEN x.pecas END), 0) AS pecas,
@@ -117,8 +118,9 @@ def _medir(c: sqlite3.Connection, p: dict, legenda: dict) -> None:
               WHERE k.maquina_id = ? AND k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0) x""",
         (mid, s, e)).fetchone()
     refugo, refugo_kg = c.execute(
-        f"SELECT COALESCE(SUM(CASE WHEN {_TIPO} = 'PC' THEN r.quantidade END), 0), "
-        f"COALESCE(SUM(CASE WHEN {_TIPO} = 'KG' THEN r.quantidade END), 0) FROM refugos r "
+        f"SELECT COALESCE(SUM(CASE WHEN {_TIPO_REFUGO} = 'PC' THEN r.quantidade END), 0), "
+        f"COALESCE(SUM(CASE WHEN {_TIPO_REFUGO} = 'KG' THEN r.quantidade END), 0) FROM refugos r "
+        f"JOIN maquinas q ON q.id = r.maquina_id "
         f"LEFT JOIN ordens o ON o.id = r.ordem_id LEFT JOIN produtos pr ON pr.id = o.produto_id "
         f"WHERE r.maquina_id = ? AND r.ts_ms >= ? AND r.ts_ms < ?", (mid, s, e)).fetchone()
     parado, n = 0.0, 0

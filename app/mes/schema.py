@@ -892,4 +892,71 @@ CREATE INDEX ix_manut_os_maquina ON manut_os (maquina_id, aberta_ms);
 CREATE INDEX ix_manut_os_parada ON manut_os (parada_id);
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15]
+# Extrusoras (docs/PLANO_EXTRUSAO.md, Fase 2): kg pela rotação do motor.
+# O tipo vira coluna nova porque `fonte_contagem` tem CHECK — mudar um CHECK no
+# SQLite exige recriar `maquinas`, que quase todas as tabelas referenciam.
+V16 = """
+ALTER TABLE maquinas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'injetora'
+    CHECK (tipo IN ('injetora', 'extrusora'));
+ALTER TABLE maquinas ADD COLUMN extr_fonte TEXT NOT NULL DEFAULT 'rpm'
+    CHECK (extr_fonte IN ('rpm', 'rotacoes'));                    -- de onde sai o kg
+ALTER TABLE maquinas ADD COLUMN extr_rpm_min REAL NOT NULL DEFAULT 50;      -- abaixo disso: parada
+ALTER TABLE maquinas ADD COLUMN extr_parada_min_s INTEGER NOT NULL DEFAULT 120;
+ALTER TABLE maquinas ADD COLUMN extr_rpm_max REAL;              -- teto do salto do totalizador
+ALTER TABLE maquinas ADD COLUMN extr_carga_min REAL;            -- corrente/torque mínimo com material (Fase 3)
+ALTER TABLE maquinas ADD COLUMN extr_reducao REAL;              -- rotação do motor ÷ rotação da rosca
+
+-- Na extrusora, `pecas` é o kg; a linha guarda também de onde ele saiu
+ALTER TABLE contagens ADD COLUMN rotacoes REAL;                 -- rotações do motor no intervalo
+ALTER TABLE contagens ADD COLUMN rpm_media REAL;                -- rpm média enquanto produzia
+ALTER TABLE contagens ADD COLUMN segundos REAL;                 -- segundos produzindo, com leitura
+ALTER TABLE contagens ADD COLUMN fator REAL;                    -- k usado (kg/h por rpm)
+
+-- OP sem produto (nasceu do cartão): 'KG' quando é de extrusora. Com produto, vale a dele.
+ALTER TABLE ordens ADD COLUMN unidade TEXT;
+
+-- Leituras cruas do inversor: a grade de 1 min e as paradas são recalculadas delas
+CREATE TABLE extrusao_leituras (
+    maquina_id INTEGER NOT NULL REFERENCES maquinas(id) ON DELETE CASCADE,
+    ts_ms INTEGER NOT NULL,
+    rpm REAL,
+    corrente REAL,                                  -- carga do motor (Fase 3)
+    PRIMARY KEY (maquina_id, ts_ms)
+) WITHOUT ROWID;
+
+-- Vazão específica: k = kg/h por rpm do motor, por produto × extrusora
+CREATE TABLE extrusao_vazoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    maquina_id INTEGER NOT NULL REFERENCES maquinas(id) ON DELETE CASCADE,
+    produto_id INTEGER REFERENCES produtos(id) ON DELETE CASCADE,  -- NULL = padrão da extrusora
+    k REAL NOT NULL CHECK (k > 0),
+    rpm_nominal REAL,
+    vazao_nominal_kg_h REAL,
+    revisao INTEGER NOT NULL DEFAULT 1,
+    atualizado_por TEXT NOT NULL DEFAULT '',
+    atualizado_ms INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX ux_extrusao_vazoes ON extrusao_vazoes (maquina_id, COALESCE(produto_id, 0));
+
+-- Pesagens para calibrar o k (telas na Fase 3)
+CREATE TABLE extrusao_calibracoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    maquina_id INTEGER NOT NULL REFERENCES maquinas(id) ON DELETE CASCADE,
+    produto_id INTEGER REFERENCES produtos(id) ON DELETE SET NULL,
+    ordem_id INTEGER REFERENCES ordens(id) ON DELETE SET NULL,
+    ini_ms INTEGER NOT NULL,
+    fim_ms INTEGER NOT NULL,
+    kg_pesado REAL NOT NULL,
+    rotacoes REAL,
+    kg_estimado REAL,
+    k_antes REAL,
+    k_medido REAL,
+    aplicada INTEGER NOT NULL DEFAULT 0,
+    usuario TEXT NOT NULL DEFAULT '',
+    observacao TEXT NOT NULL DEFAULT '',
+    criado_ms INTEGER NOT NULL
+);
+CREATE INDEX ix_extrusao_calibracoes ON extrusao_calibracoes (maquina_id, criado_ms);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16]

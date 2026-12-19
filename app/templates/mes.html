@@ -105,7 +105,7 @@
       <th>Máquina</th><th class="num">OEE</th><th class="num">Disponib.</th><th class="num">Performance</th>
       <th class="num">Qualidade</th><th class="num">Peças</th><th class="num">Parado</th>
     </tr></thead><tbody id="tab-oee"></tbody></table></div>
-    <p class="hint">* Performance estimada: a OP ainda não tem ciclo padrão cadastrado, então a referência é o ciclo que a própria máquina sustentou no período.</p>
+    <p class="hint">* Performance estimada: a OP ainda não tem ciclo padrão (injetora) ou vazão nominal (extrusora) cadastrados, então a referência é o ritmo que a própria máquina sustentou no período.</p>
   </div>
 </section>
 
@@ -379,16 +379,18 @@ async function alertasPreventiva() {
 function grade() {
   const lista = maquinas.filter(m => !filtro || m.status === filtro);
   $('grade').innerHTML = lista.map(m => {
-    const op = m.op, p = m.parada;
+    const op = m.op, p = m.parada, ex = m.extrusora;      // extrusora: rpm e kg/h no lugar do ciclo
     const barra = op && op.pct != null ? `<div class="prog"><i style="width:${op.pct}%"></i></div>` : '';
     return `<div class="live-card live-card-${LIVE[m.status]}">
       <div class="live-card-head"><div><div class="live-card-name">${esc(m.nome)}</div>
         <div class="live-card-label">${op ? 'OP ' + esc(op.numero) : 'sem OP'}</div></div>
         <span class="live-status-badge live-${LIVE[m.status]}">${ROTULO[m.status]}</span></div>
-      <div class="live-card-val">${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<span class="live-card-unit">s</span></div>
+      <div class="live-card-val">${ex ? `${ex.rpm == null ? '—' : num(Math.round(ex.rpm))}<span class="live-card-unit">rpm</span>`
+        : `${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<span class="live-card-unit">s</span>`}</div>
       <div class="live-card-meta"><span>${temKg(m.producao_dia) ? fmtTotais(m.producao_dia) : num(m.pecas_dia) + ' peças'} hoje</span><span>${op ? fmtQtd(op.boas, op.unidade) + (op.quantidade ? ' / ' + fmtQtd(op.quantidade, op.unidade) : '') : ''}</span></div>
       ${barra}
       <div class="live-card-foot">${p ? `Parada há ${dur(p.duracao_s)} — <strong>${esc(p.nome)}</strong><br>` : ''}
+        ${ex ? (ex.k == null ? '<span class="hint">sem vazão (k) cadastrada</span><br>' : ex.kg_h ? `<strong>${fmtQtd(ex.kg_h, 'KG')}/h</strong> agora<br>` : '') : ''}
         ${op && op.produto ? esc(op.produto) + '<br>' : ''}
         ${m.operador ? 'Operador: ' + esc(m.operador.nome || m.operador.codigo) : ''}</div></div>`;
   }).join('') || '<div class="live-loading">Nenhuma máquina nesse filtro.</div>';
@@ -454,7 +456,7 @@ async function oee() {
     stat(temKg(g.totais) ? 'Produção' : 'Peças', fmtTotais(g.totais)) + stat('Máquinas com produção', g.maquinas_com_producao);
   $('tab-oee').innerHTML = d.maquinas.map(m => `<tr><td><strong>${esc(m.nome)}</strong></td>
     <td class="num"><strong>${pct(m.oee)}</strong></td><td class="num">${pct(m.disponibilidade)}</td>
-    <td class="num">${pct(m.performance)}${m.ciclo_estimado ? ' *' : ''}${m.sem_ritmo_nominal ? ' <span class="hint" title="Sem vazão nominal (kg/h) cadastrada: a performance do kg chega com o módulo Extrusão">sem vazão</span>' : ''}</td><td class="num">${pct(m.qualidade)}</td>
+    <td class="num">${pct(m.performance)}${m.ciclo_estimado || m.vazao_estimada ? ' *' : ''}${m.sem_ritmo_nominal ? ' <span class="hint" title="Sem vazão nominal (kg/h): cadastre em Configurações → Extrusoras (módulo Extrusão)">sem vazão</span>' : ''}</td><td class="num">${pct(m.qualidade)}</td>
     <td class="num">${pcKg(m.pecas, m.kg)}</td><td class="num">${dur(m.parado_s)}</td></tr>`).join('');
 }
 

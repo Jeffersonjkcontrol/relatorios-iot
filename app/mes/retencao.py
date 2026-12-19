@@ -29,6 +29,15 @@ def expurgar_processo(agora: int | None = None) -> int:
     return n
 
 
+def expurgar_leituras_extrusao(agora: int | None = None) -> int:
+    """Leituras cruas de rpm das extrusoras (o kg e as paradas já estão gravados)."""
+    from app.mes import extrusao
+    n = extrusao.expurgar_leituras(config.get_int("retencao_leituras_dias", 35), agora)
+    if n:
+        log.info("Retenção: %d leitura(s) de rpm de extrusora apagada(s)", n)
+    return n
+
+
 def corte_ms(agora: int | None = None) -> int | None:
     dias = config.get_int("retencao_ciclos_dias", 400)
     if dias <= 0:

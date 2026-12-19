@@ -112,7 +112,8 @@
         <div class="topo"><span class="nome">${esc(m.nome.slice(prefixo.length) || m.nome)}</span><span class="estado">${ROTULO[m.status]}</span></div>
         <div class="meio">${meio}</div>
         ${op && op.pct != null ? `<div class="barra"><i style="width:${op.pct}%"></i></div>` : ''}
-        <div class="base"><span class="ciclo">${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<small> s</small></span>
+        <div class="base"><span class="ciclo">${m.extrusora ? `${m.extrusora.rpm == null ? '—' : num(Math.round(m.extrusora.rpm))}<small> rpm</small>`
+          : `${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<small> s</small>`}</span>
           <span class="pecas"><b>${m.kg_dia && !m.pecas_dia ? kg(m.kg_dia) : num(m.pecas_dia)}</b> hoje${op ? `<br>OP <b>${qtd(op.boas, op.unidade)}</b>${op.quantidade ? ' / ' + qtd(op.quantidade, op.unidade) : ''}` : ''}</span></div></div></div>`;
     }).join('');
     $('pagina').textContent = paginas > 1 ? `Tela ${pagina + 1} de ${paginas}` : '';
