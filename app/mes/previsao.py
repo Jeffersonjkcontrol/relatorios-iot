@@ -1,8 +1,9 @@
 """Previsão de término das OPs e situação da preventiva dos moldes.
 
 Previsão: quanto falta ÷ ritmo. O ritmo vem da produção real da OP nas últimas
-horas; sem produção recente, do ciclo padrão × cavidades (teórico). A previsão só
-existe para OP em produção — parada/pausada não tem como terminar sozinha.
+horas; sem produção recente, do ciclo padrão × cavidades (teórico) — na extrusora,
+da vazão nominal do produto (kg/h). A previsão só existe para OP em produção —
+parada/pausada não tem como terminar sozinha.
 """
 from __future__ import annotations
 
@@ -38,7 +39,9 @@ def prever(c: sqlite3.Connection, ordens: list[dict], agora: int | None = None) 
             if pecas >= MIN_PECAS_RITMO:
                 pecas_h, base = pecas / horas, "real"
         if pecas_h is None:
-            pecas_h = nominal.por_hora(o.get("ciclo_efetivo_s"), o.get("cavidades_efetivas"), o.get("unidade"))
+            # a OP em produção está na máquina dela (abrir_execucao grava maquina_id)
+            vazao = nominal.vazao_h(c, o.get("maquina_id"), o.get("produto_id"), o.get("unidade"))
+            pecas_h = nominal.por_hora(o.get("ciclo_efetivo_s"), o.get("cavidades_efetivas"), o.get("unidade"), vazao)
             base = "teorico"
         if not pecas_h:
             continue

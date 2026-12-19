@@ -7,7 +7,9 @@ tipo — o que ficou está em "Como ficou (Fase 2)" nas seções 5.4 a 5.10, e o
 `docs/MES.md` (seção 6h5). **Fase 3 (calibração e telas) feita em 19/12/2026**: aba
 Extrusão, pesagem, aplicar o k, histórico e tendência do k, saúde da coleta, rosca em
 vazio pela corrente, API v1, IA — em "Como ficou (Fase 3)" nas seções 5.4, 5.6, 5.8 e
-5.10. Próxima: Fase 4 (gestão fabril em kg). Base: o MES atual
+5.10. **Fase 4 (gestão fabril em kg) feita em 19/12/2026**: ficha por kg com a
+formulação em %, previsão, PCP e custos pela vazão nominal — em "Como ficou (Fase 4)"
+na seção 5.9. Próximas: os opcionais da Fase 5, sob demanda. Base: o MES atual
 (`docs/MES.md`), o código em `app/mes/` e a API do jkcontrol.online (NEXUS CORE).
 
 ---
@@ -502,6 +504,23 @@ ao bloco `scripts` do Jinja, e a tabela Extrusoras ficava sempre desabilitada.
 - **Pedidos e expedição**: em kg; no romaneio, peso = quantidade e "kg por volume"
   (rolo, bobina, fardo).
 
+**Como ficou (Fase 4)**: `ritmo.vazao_h()` dá a vazão nominal de uma OP em kg — a do
+produto na extrusora, senão a padrão dela; produto em kg fora de extrusora não tem — e
+é a mesma para previsão de término (OP sem produção nas últimas 2 h), PCP (duração =
+kg ÷ vazão) e custos (padrão por kg = Σ ficha × (1 + perda) × custo + R$/h ÷ vazão).
+No PCP, a troca na extrusora é de produto ou de matriz (o molde da OP, quando
+informado); nas injetoras nada mudou. A extrusora só recebe OP em kg: pela tela
+(nova OP, editar, mover no PCP) OP de produto em peças é recusada, e a que vier do
+ERP aparece marcada "produto em peças numa extrusora", fora do Gantt. Ficha técnica
+do produto em kg: coluna Formulação % na tela (o % não é gravado: é a quantidade por
+kg × 100; a API devolve `pct` e `formulacao_pct`), soma das matérias-primas em kg,
+embalagem direto por kg, Matriz no lugar do Molde, sem galho nem "pelo peso".
+Estoque (baixa pela formulação), MRP, pedidos e expedição já funcionavam em kg desde a
+Fase 1 e ficaram provados de ponta a ponta numa extrusora
+(`tests/test_extrusao_gestao.py`). Fica para depois: ordem de cores no PCP (Fase 5) e
+o desempenho do operador em kg (a produção por operador soma kg à parte, mas o
+desempenho ainda é só de peças).
+
 ### 5.10 API, IA, licença e permissões
 
 - **API v1**: quantidades decimais + `unidade`; rotas novas
@@ -545,7 +564,7 @@ histórico do k, pesagens, aplicar, amostras, alertas, motivos sugeridos). Manua
 | **1 — Quantidade com unidade** (feita em 18/12/2026) | decimais e unidade em OP, refugo, lote, pedido, estoque, telas, CSV, PDF e API; totais por unidade; ritmo nominal numa função | os testes atuais passam e os números das injetoras (OEE, previsão, PCP, custos) ficam idênticos na base da Nitron; um produto em KG funciona de ponta a ponta | grande |
 | **2 — Extrusora no MES** (feita em 19/12/2026) | V16; tipo de máquina; rpm → kg e rotações → kg; paradas pela rotação; status; vazões (cadastro simples); OEE; descoberta e variáveis por tipo; cliente jkcontrol sem o corte de 5.000; módulo na licença | séries simuladas (lacunas, paradas, troca de OP, virada de turno) dão os kg e o OEE da conta à mão; reprocessar a janela não muda nada; a extrusora do piloto aparece produzindo | grande |
 | **3 — Calibração e telas** (feita em 19/12/2026) | aba Extrusão, pesagem, histórico do k, saúde da coleta, carga do motor, TV, genealogia, motivos sugeridos, IA, docs e manual | o operador pesa, o supervisor aplica o k pela tela e cada OP mostra estimado × pesado | média |
-| **4 — Gestão fabril em kg** | formulação em %, estoque, custos, PCP, pedidos e expedição conferidos em kg | um pedido em kg vai do PCP à expedição com baixa de MP pela formulação | média |
+| **4 — Gestão fabril em kg** (feita em 19/12/2026) | formulação em %, estoque, custos, PCP, pedidos e expedição conferidos em kg | um pedido em kg vai do PCP à expedição com baixa de MP pela formulação | média |
 | **5 — Opcionais, sob demanda** | balança no fechamento (rolo/fardo com etiqueta e peso real), OP em metros (peso linear g/m) e velocidade do puxador, dosador gravimétrico como fonte de kg, preventiva por horas de rosca/kg, coleta multiplataforma, rota em lote no NEXUS CORE, ordem de cores no PCP | — | por item |
 
 A Fase 1 vem antes porque mexe no núcleo que as 45 injetoras da Nitron usam; separada,

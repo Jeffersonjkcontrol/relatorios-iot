@@ -3,7 +3,7 @@
 <section class="aba hidden" id="aba-custos">
   <div class="card">
     <h2 class="card-titulo">Custo por OP</h2>
-    <p class="config-desc">Custo direto do chão de fábrica (não é contabilidade). <strong>Real</strong> = matéria-prima baixada, pelo custo do lote consumido + horas em que a OP ocupou a máquina (com as paradas) × R$/h da máquina, dividido pelas peças boas. <strong>Padrão</strong> = ficha técnica × custo-padrão + hora-máquina ÷ (ciclo padrão × cavidades). A variação mostra onde a OP gastou mais que o previsto.</p>
+    <p class="config-desc">Custo direto do chão de fábrica (não é contabilidade). <strong>Real</strong> = matéria-prima baixada, pelo custo do lote consumido + horas em que a OP ocupou a máquina (com as paradas) × R$/h da máquina, dividido pelas peças boas. <strong>Padrão</strong> = ficha técnica × custo-padrão + hora-máquina ÷ (ciclo padrão × cavidades) — produto em kg: por kg, com a hora-máquina ÷ vazão nominal (kg/h) da extrusora. A variação mostra onde a OP gastou mais que o previsto.</p>
     <div style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
       <select id="custos-dias" style="max-width:220px;"><option value="30">Concluídas em 30 dias</option><option value="90">Concluídas em 90 dias</option><option value="365">Concluídas em 1 ano</option></select>
       <input type="text" id="busca-custos" placeholder="Buscar OP, produto ou cliente" style="max-width:260px;">

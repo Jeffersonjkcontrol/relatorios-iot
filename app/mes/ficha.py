@@ -4,7 +4,12 @@
   resina), na unidade da matéria-prima, mais uma perda de processo em %.
 - Resina: quantidade = (peso da peça + galho ÷ cavidades) ÷ 1000 kg — a tela
   calcula a partir do peso; quem preferir digita direto.
-- Roteiro: molde e máquina preferida. Uma OP nova sem molde/máquina já vem com eles.
+- Produto em kg (extrusão): materiais por KG PRODUZIDO. A tela ajuda com a
+  formulação em %: PEAD 96% + master 3% + aditivo 1% → 0,96 / 0,03 / 0,01 kg por
+  kg; a perda de processo continua em Perda %. Só a quantidade é gravada — o % é
+  ela × 100 (`pct` e `formulacao_pct`, somando as matérias-primas em kg).
+- Roteiro: molde (na extrusão, a matriz) e máquina preferida. Uma OP nova sem
+  molde/máquina já vem com eles.
 
 Cada vez que a ficha é salva a revisão sobe. A OP guarda a cópia da ficha quando
 começa a produzir (ordem_materiais) — ver estoque.py.
@@ -13,7 +18,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from app.mes import cadastros
+from app.mes import cadastros, unidades
 from app.mes.cadastros import _decimal, _inteiro, _linhas, _opcional
 from app.mes.db import agora_ms, get_conn
 
@@ -50,6 +55,11 @@ def obter(produto_id: int) -> dict | None:
         f["cavidades"] = _cavidades(c, produto, f["molde_id"])
     f["produto_codigo"], f["produto_descricao"] = produto["codigo"], produto["descricao"]
     f["peso_g"] = produto.get("peso_g")
+    f["unidade"] = unidades.tipo(produto.get("unidade"))
+    if f["unidade"] == unidades.KG:          # formulação: kg de MP por kg de produto, em %
+        for i in f["itens"]:
+            i["pct"] = round(i["quantidade"] * 100, 4) if unidades.tipo(i["mp_unidade"]) == unidades.KG else None
+        f["formulacao_pct"] = round(sum(i["pct"] for i in f["itens"] if i["pct"] is not None), 4)
     return f
 
 
@@ -107,6 +117,7 @@ def salvar(produto_id: int, dados: dict, usuario: str = "") -> int:
     if not isinstance(itens, list):
         raise ValueError("Itens da ficha inválidos.")
     agora = agora_ms()
+    por = "Quantidade por " + ("kg" if unidades.tipo(produto.get("unidade")) == unidades.KG else "peça")
     with get_conn() as c:
         limpos, vistos = [], set()
         for item in itens:
@@ -116,9 +127,9 @@ def salvar(produto_id: int, dados: dict, usuario: str = "") -> int:
             if mp_id in vistos:
                 raise ValueError("A mesma matéria-prima aparece duas vezes na ficha.")
             vistos.add(mp_id)
-            qtd = _decimal(item.get("quantidade"), "Quantidade por peça", obrigatorio=True)
+            qtd = _decimal(item.get("quantidade"), por, obrigatorio=True)
             if qtd <= 0:
-                raise ValueError("Quantidade por peça: precisa ser maior que zero.")
+                raise ValueError(f"{por}: precisa ser maior que zero.")
             perda = _decimal(item.get("perda_pct"), "Perda (%)", 0) or 0.0
             if perda > 100:
                 raise ValueError("Perda (%): o máximo é 100.")
@@ -151,7 +162,7 @@ def roteiro(c: sqlite3.Connection, produto_id: int) -> dict:
 
 
 def necessidade(produto_id: int, pecas: float) -> list[dict]:
-    """Quanto de cada matéria-prima `pecas` peças consomem pela ficha atual."""
+    """Quanto de cada matéria-prima `pecas` peças (ou kg, em produto em kg) consomem pela ficha atual."""
     with get_conn() as c:
         itens = _linhas(c.execute(_SQL_ITENS, (produto_id,)))
     for i in itens:

@@ -86,7 +86,7 @@
 <section class="aba hidden" id="aba-fichas">
   <div class="card">
     <h2 class="card-titulo">Fichas técnicas</h2>
-    <p class="config-desc">O que cada peça consome e onde é feita. A quantidade é por peça produzida (a refugada também gastou material). A OP guarda a cópia da ficha quando começa a produzir; mudar a ficha depois vale para as próximas OPs. Molde e máquina do roteiro já vêm preenchidos na OP nova.</p>
+    <p class="config-desc">O que cada peça consome e onde é feita. A quantidade é por peça produzida (a refugada também gastou material); em produto em kg (extrusão), por kg produzido, com a formulação em %. A OP guarda a cópia da ficha quando começa a produzir; mudar a ficha depois vale para as próximas OPs. Molde e máquina do roteiro já vêm preenchidos na OP nova.</p>
     <input type="text" id="busca-fichas" placeholder="Buscar produto" style="max-width:260px;">
     <div class="table-wrap" style="margin-top:var(--space-3);"><table class="moldes-table"><thead><tr>
       <th>Produto</th><th>Molde</th><th>Máquina</th><th class="num">Materiais</th><th class="num">Revisão</th><th>Atualizada</th><th></th>
@@ -186,15 +186,16 @@
     <h2 class="card-titulo">Ficha técnica — <span id="ficha-produto"></span></h2>
     <p class="hint" id="ficha-info"></p>
     <div class="grid">
-      <label>Molde<input name="molde_codigo" list="lista-moldes" placeholder="código do molde"></label>
+      <label><span id="ficha-molde-rot">Molde</span><input name="molde_codigo" list="lista-moldes" placeholder="código do molde"></label>
       <label>Máquina preferida<select name="maquina_id"></select></label>
-      <label>Galho por injeção (g)<input name="peso_galho_g" type="number" step="0.01" min="0" placeholder="canal/galho"></label>
+      <label id="ficha-galho">Galho por injeção (g)<input name="peso_galho_g" type="number" step="0.01" min="0" placeholder="canal/galho"></label>
     </div>
     <datalist id="lista-moldes"></datalist>
-    <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Materiais por peça</h3>
+    <h3 style="margin:var(--space-4) 0 var(--space-2); font-size:var(--fs-md);">Materiais por <span class="ficha-un">peça</span></h3>
     <div class="table-wrap"><table class="moldes-table"><thead><tr>
-      <th>Matéria-prima</th><th class="num">Por peça</th><th class="num">Perda %</th><th class="num">Por 1.000 peças</th><th></th>
+      <th>Matéria-prima</th><th class="num ficha-pct">Formulação %</th><th class="num">Por <span class="ficha-un">peça</span></th><th class="num">Perda %</th><th class="num">Por 1.000 <span class="ficha-uns">peças</span></th><th></th>
     </tr></thead><tbody id="ficha-itens"></tbody></table></div>
+    <p class="hint" id="ficha-soma" hidden></p>
     <button type="button" class="btn-link" id="ficha-add" style="margin-top:var(--space-2);">+ material</button>
     <label style="margin-top:var(--space-3);">Observações (processo, embalagem, cuidados)<input name="observacao" maxlength="1000"></label>
     <p class="error" id="ficha-erro"></p>
@@ -527,8 +528,23 @@ function cavidadesFicha() {
   const m = moldesLista.find(x => x.codigo.toLowerCase() === ($('form-ficha').molde_codigo.value || '').trim().toLowerCase());
   return (m && m.cavidades) || (fichaAtual.produto.cavidades) || 1;
 }
+// produto em kg (extrusão): materiais por kg, formulação em % e a matriz no lugar do molde
+const fichaKg = () => !!fichaAtual && String(fichaAtual.produto.unidade || '').toUpperCase() === 'KG';
+function somaFicha() {
+  if (!fichaKg()) return;
+  const pcts = [...$('ficha-itens').querySelectorAll('.it-pct')].filter(x => !x.disabled && x.value !== '').map(x => Number(x.value));
+  const soma = pcts.reduce((a, b) => a + b, 0), ok = Math.abs(soma - 100) < 0.05;
+  $('ficha-soma').hidden = !pcts.length;
+  $('ficha-soma').innerHTML = `Formulação (matérias-primas em kg): <strong>${num(soma, 2)}%</strong>` +
+    (ok ? ' <span class="chip chip-ok">fecha 100%</span>' : ` <span class="chip chip-alerta">${soma < 100 ? 'faltam' : 'sobram'} ${num(Math.abs(100 - soma), 2)}%</span> — a perda de processo vai em Perda %, não na formulação.`);
+}
 function infoFicha() {
   const p = fichaAtual.produto, f = $('form-ficha');
+  if (fichaKg()) {
+    $('ficha-info').innerHTML = 'Produto em <strong>kg</strong>: as quantidades são por kg produzido. Digite a formulação em % (ex.: PEAD 96 + master 3 + aditivo 1 = 100) e o MES converte para kg por kg; a perda de processo vai em Perda %. Embalagem e outros itens que não são em kg vão direto em "Por kg" (ex.: 0,04 tubete por kg = 1 a cada 25 kg).';
+    somaFicha();
+    return;
+  }
   const galho = Number(f.peso_galho_g.value || 0), cav = cavidadesFicha();
   $('ficha-info').innerHTML = p.peso_g
     ? `Peça: <strong>${num(p.peso_g, 2)} g</strong> · ${cav} cavidade(s)${galho ? ` · galho ${num(galho, 2)} g ÷ ${cav} = ${num(galho / cav, 2)} g por peça` : ''}. Use "pelo peso" para calcular a resina.`
@@ -536,20 +552,32 @@ function infoFicha() {
 }
 function linhaItem(item) {
   const tr = document.createElement('tr');
+  const kg = fichaKg();
   tr.innerHTML = `<td><select class="it-mp" ${PODE_FICHA ? '' : 'disabled'}>${mpsLista.filter(m => m.ativo || m.id === item.mp_id).map(m =>
       `<option value="${m.id}" data-un="${esc(m.unidade)}" data-tipo="${esc(m.tipo)}"${m.id === item.mp_id ? ' selected' : ''}>${esc(m.codigo)} — ${esc(m.descricao)} (${esc(m.unidade)})</option>`).join('')}</select></td>
+    ${kg ? `<td class="num"><input class="it-pct" type="number" step="any" min="0" max="100" placeholder="%" style="max-width:90px;" ${PODE_FICHA ? '' : 'disabled'}></td>` : ''}
     <td class="num"><input class="it-qtd" type="number" step="any" min="0" value="${item.quantidade ?? ''}" style="max-width:120px;" ${PODE_FICHA ? '' : 'disabled'}></td>
     <td class="num"><input class="it-perda" type="number" step="0.1" min="0" max="100" value="${item.perda_pct ?? 0}" style="max-width:80px;" ${PODE_FICHA ? '' : 'disabled'}></td>
     <td class="num it-mil"></td>
     <td style="white-space:nowrap;">${PODE_FICHA ? '<button type="button" class="btn-link it-peso" title="(peso da peça + galho ÷ cavidades) ÷ 1000">pelo peso</button> <button type="button" class="btn-link it-del">tirar</button>' : ''}</td>`;
+  const pct = tr.querySelector('.it-pct'), qtd = tr.querySelector('.it-qtd');
+  const unDe = () => { const s = tr.querySelector('.it-mp').selectedOptions[0]; return s ? String(s.dataset.un || '').toUpperCase() : ''; };
   const atualizar = () => {
     const sel = tr.querySelector('.it-mp'), un = sel.selectedOptions[0] ? sel.selectedOptions[0].dataset.un : '';
-    const q = Number(tr.querySelector('.it-qtd').value || 0), perda = Number(tr.querySelector('.it-perda').value || 0);
+    const q = Number(qtd.value || 0), perda = Number(tr.querySelector('.it-perda').value || 0);
     tr.querySelector('.it-mil').textContent = q ? `${num(q * 1000 * (1 + perda / 100), 3)} ${un}` : '—';
     const tipo = sel.selectedOptions[0] ? sel.selectedOptions[0].dataset.tipo : '';
-    const bp = tr.querySelector('.it-peso'); if (bp) bp.hidden = !(un === 'KG' && tipo === 'resina');
+    const bp = tr.querySelector('.it-peso'); if (bp) bp.hidden = kg || !(un === 'KG' && tipo === 'resina');
+    if (pct) {        // % só para matéria-prima em kg: 96% = 0,96 kg por kg
+      pct.disabled = !PODE_FICHA || unDe() !== 'KG';
+      pct.title = pct.disabled && PODE_FICHA ? 'Só matéria-prima em kg entra na formulação: digite direto em "Por kg".' : '';
+      if (unDe() !== 'KG') pct.value = '';
+      else if (document.activeElement !== pct) pct.value = qtd.value === '' ? '' : +(Number(qtd.value) * 100).toFixed(4);
+    }
+    somaFicha();
   };
   tr.querySelectorAll('input, select').forEach(el => el.oninput = atualizar);
+  if (pct) pct.oninput = () => { qtd.value = pct.value === '' ? '' : +(Number(pct.value) / 100).toFixed(6); atualizar(); };
   const bp = tr.querySelector('.it-peso');
   if (bp) bp.onclick = () => {
     const p = fichaAtual.produto;
@@ -558,7 +586,7 @@ function linhaItem(item) {
     tr.querySelector('.it-qtd').value = +((p.peso_g + galho / cavidadesFicha()) / 1000).toFixed(6);
     atualizar();
   };
-  const bd = tr.querySelector('.it-del'); if (bd) bd.onclick = () => tr.remove();
+  const bd = tr.querySelector('.it-del'); if (bd) bd.onclick = () => { tr.remove(); somaFicha(); };
   atualizar();
   return tr;
 }
@@ -569,6 +597,12 @@ async function abrirFicha(produtoId) {
   const f = $('form-ficha'), fi = d.ficha || {};
   f.reset(); $('ficha-erro').textContent = '';
   $('ficha-produto').textContent = `${d.produto.codigo} — ${d.produto.descricao}`;
+  const kg = fichaKg();
+  document.querySelectorAll('#dlg-ficha .ficha-un').forEach(x => x.textContent = kg ? 'kg' : 'peça');
+  document.querySelectorAll('#dlg-ficha .ficha-uns').forEach(x => x.textContent = kg ? 'kg' : 'peças');
+  document.querySelectorAll('#dlg-ficha .ficha-pct').forEach(x => x.hidden = !kg);
+  $('ficha-molde-rot').textContent = kg ? 'Matriz (molde, opcional)' : 'Molde';
+  $('ficha-galho').hidden = kg; $('ficha-soma').hidden = true;
   $('lista-moldes').innerHTML = moldesLista.map(m => `<option value="${esc(m.codigo)}">${esc(m.descricao)} (${m.cavidades} cav.)</option>`).join('');
   f.maquina_id.innerHTML = '<option value="">qualquer</option>' + maquinasLista.map(m => `<option value="${m.id}">${esc(m.nome || m.codigo)}</option>`).join('');
   f.molde_codigo.value = fi.molde_codigo || ''; f.maquina_id.value = fi.maquina_id || '';
@@ -583,7 +617,7 @@ async function abrirFicha(produtoId) {
   infoFicha();
   $('dlg-ficha').showModal();
 }
-$('ficha-add') && ($('ficha-add').onclick = () => $('ficha-itens').appendChild(linhaItem({})));
+$('ficha-add') && ($('ficha-add').onclick = () => { $('ficha-itens').appendChild(linhaItem({})); somaFicha(); });
 $('form-ficha').onsubmit = async ev => {
   ev.preventDefault();
   const f = ev.target;
@@ -591,7 +625,7 @@ $('form-ficha').onsubmit = async ev => {
     mp_id: tr.querySelector('.it-mp').value, quantidade: tr.querySelector('.it-qtd').value, perda_pct: tr.querySelector('.it-perda').value}));
   try {
     const r = await envia('/api/mes/fichas/' + fichaAtual.produto.id, {molde_codigo: f.molde_codigo.value, maquina_id: f.maquina_id.value,
-      peso_galho_g: f.peso_galho_g.value, observacao: f.observacao.value, itens});
+      peso_galho_g: fichaKg() ? '' : f.peso_galho_g.value, observacao: f.observacao.value, itens});
     $('dlg-ficha').close(); fichas();
   } catch (e) { $('ficha-erro').textContent = e.message; }
 };
@@ -649,8 +683,11 @@ if ($('aba-estoque')) {
     const o = ops.find(x => x.numero.toLowerCase() === numero.toLowerCase()) || ops[0];
     if (!o) { $('op-consumo-msg').textContent = 'OP não encontrada.'; return; }
     const d = await jget('/api/mes/estoque/op/' + o.id);
-    $('op-consumo').innerHTML = `<p class="hint">OP <strong>${esc(o.numero)}</strong> · ${num(d.ordem.quantidade)} planejadas · ${num(d.ordem.qtd_produzida)} produzidas · ${num(d.ordem.qtd_refugo)} refugo · acabado lançado no estoque: <strong>${num(d.acabado_lancado)}</strong>${d.ficha_congelada ? ' · ficha congelada na OP' : ' · ficha atual do produto (a OP ainda não produziu)'}</p>` +
-      (d.itens.length ? '<table class="moldes-table"><thead><tr><th>Matéria-prima</th><th class="num">Por peça</th><th class="num">Perda</th><th class="num">Previsto (OP inteira)</th><th class="num">Consumido até agora</th></tr></thead><tbody>' +
+    const kgOp = d.ordem.unidade === 'KG';
+    $('op-consumo').innerHTML = (kgOp
+      ? `<p class="hint">OP <strong>${esc(o.numero)}</strong> · ${num(d.ordem.quantidade)} kg planejados · ${num(d.ordem.qtd_produzida)} kg produzidos · ${num(d.ordem.qtd_refugo)} kg de refugo · acabado lançado no estoque: <strong>${num(d.acabado_lancado)} kg</strong>`
+      : `<p class="hint">OP <strong>${esc(o.numero)}</strong> · ${num(d.ordem.quantidade)} planejadas · ${num(d.ordem.qtd_produzida)} produzidas · ${num(d.ordem.qtd_refugo)} refugo · acabado lançado no estoque: <strong>${num(d.acabado_lancado)}</strong>`) + `${d.ficha_congelada ? ' · ficha congelada na OP' : ' · ficha atual do produto (a OP ainda não produziu)'}</p>` +
+      (d.itens.length ? `<table class="moldes-table"><thead><tr><th>Matéria-prima</th><th class="num">Por ${d.ordem.unidade === 'KG' ? 'kg' : 'peça'}</th><th class="num">Perda</th><th class="num">Previsto (OP inteira)</th><th class="num">Consumido até agora</th></tr></thead><tbody>` +
       d.itens.map(i => `<tr><td><code>${esc(i.mp_codigo)}</code> ${esc(i.mp_descricao)}</td><td class="num">${num(i.por_peca, 6)} ${esc(i.unidade)}</td><td class="num">${num(i.perda_pct, 1)}%</td>
         <td class="num">${num(i.previsto)} ${esc(i.unidade)}</td><td class="num"><strong>${num(i.consumido)}</strong> ${esc(i.unidade)}</td></tr>`).join('') + '</tbody></table>'
       : '<p class="hint">O produto não tem ficha técnica: a OP só dá entrada no acabado.</p>');

@@ -57,15 +57,17 @@ CATALOGO: tuple[Modulo, ...] = (
            "mes", depende=("qualidade",), disponivel=True),
     Modulo("extrusao", "Extrusão", "Extrusoras no MES: produção em kg pela rotação do motor (rpm do inversor "
            "ou totalizador de rotações) × vazão específica do produto; paradas e status pela rotação, OEE pela "
-           "vazão nominal e OP do cartão em kg. A coleta continua mesmo com a licença vencida.", "mes",
+           "vazão nominal, previsão, PCP e custos pela vazão, ficha técnica por kg com a formulação em % e OP do "
+           "cartão em kg. A coleta continua mesmo com a licença vencida.", "mes",
            disponivel=True, perms=("extrusao",)),
     Modulo("energia", "Energia", "kWh por máquina, por peça e por OP (requer medidor).", "mes"),
     # ---- Gestão fabril
     Modulo("cadastros_mestres", "Cadastros mestres", "Clientes e fornecedores, ligados a produtos, "
            "matérias-primas e lotes recebidos.", "fabril", modos=(PROPRIO, INTEGRADO), disponivel=True,
            menu=(("Gestão", "/gestao"),), perms=("cadastros", "estoque", "op_planejar", "pedidos", "compras", "custos", "expedicao")),
-    Modulo("ficha_tecnica", "Ficha técnica", "Lista de materiais por peça (com galho e perda) e roteiro: "
-           "molde e máquina preferida, que a OP nova já traz.", "fabril", depende=("cadastros_mestres",),
+    Modulo("ficha_tecnica", "Ficha técnica", "Lista de materiais por peça (com galho e perda) — ou por kg, com "
+           "a formulação em %, no produto em kg — e roteiro: molde e máquina preferida, que a OP nova já traz.",
+           "fabril", depende=("cadastros_mestres",),
            modos=(PROPRIO, INTEGRADO), disponivel=True),
     Modulo("estoque", "Estoque", "Matéria-prima e acabado por lote; baixa automática pela produção da OP; "
            "entrada, saída, inventário, mínimo e empenho das OPs abertas.", "fabril", depende=("ficha_tecnica",),

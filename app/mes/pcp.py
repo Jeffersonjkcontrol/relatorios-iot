@@ -3,10 +3,15 @@
 Como a programação é calculada (sempre na hora, nada fica gravado além da fila):
 - Cada máquina tem a sua fila: primeiro a OP que está rodando, depois as outras
   pela prioridade (a ordem que o PCP arrasta na tela).
-- Duração = peças que faltam ÷ ritmo. Ritmo da OP rodando: o real das últimas
-  2 h (previsao.py); das demais: 3600 ÷ ciclo padrão × cavidades.
+- Duração = quantidade que falta ÷ ritmo. Ritmo da OP rodando: o real das últimas
+  2 h (previsao.py); das demais: 3600 ÷ ciclo padrão × cavidades — na extrusora,
+  a vazão nominal (kg/h) do produto nela, senão a vazão padrão dela.
 - Troca de molde entre OPs seguidas com molde diferente (ou produto diferente,
-  quando o molde não está informado) consome `pcp_setup_min` minutos.
+  quando o molde não está informado) consome `pcp_setup_min` minutos. Na
+  extrusora, a troca é de produto ou de matriz (o molde da OP, quando informado).
+  A ordem das cores (claro → escuro) não entra: a fila é a que o PCP arrastou.
+- A extrusora só programa OP em kg: OP de produto em peças não vai para a fila
+  dela pela tela, e a que já estiver lá fica marcada, fora do gráfico.
 - O tempo só corre dentro dos turnos cadastrados (sem turnos: 24 h por dia).
   Paradas não planejadas não entram: a previsão é o "se tudo correr bem".
 - Atrasada = termina depois do fim do dia do prazo (data_fim_prev da OP).
@@ -115,6 +120,10 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
         maq = rodando[o["id"]][0] if o["id"] in rodando else o["maquina_id"]
         o["_rodando_ms"] = rodando[o["id"]][1] if o["id"] in rodando else None
         filas.setdefault(maq if maq in filas else None, []).append(o)
+    extrusoras = {m["id"] for m in maquinas if m.get("tipo") == "extrusora"}
+    with get_conn() as c:          # vazão nominal de cada produto em kg na extrusora da fila
+        vazoes = {(mid, o["produto_id"]): nominal.vazao_h(c, mid, o["produto_id"], o.get("unidade"))
+                  for mid, fila in filas.items() if mid in extrusoras for o in fila}
 
     def chave(o):
         if o["_rodando_ms"] is not None:
@@ -147,10 +156,14 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             if not o["restante"]:
                 b["aviso"] = "sem quantidade" if o["restante"] is None else "meta atingida"
                 continue
+            if mid in extrusoras and unidades.tipo(unidade) != unidades.KG:
+                b["aviso"] = "produto em peças numa extrusora"
+                continue
             ritmo = o.get("ritmo_h") if b["rodando"] else None
             base = o.get("previsao_base") if ritmo else None
             if not ritmo:
-                ritmo, base = nominal.por_hora(o["ciclo_efetivo_s"], o["cavidades_efetivas"], unidade), "teorico"
+                ritmo, base = nominal.por_hora(o["ciclo_efetivo_s"], o["cavidades_efetivas"], unidade,
+                                               vazoes.get((mid, o["produto_id"]))), "teorico"
             if not ritmo:
                 b["aviso"] = "sem " + nominal.falta(unidade)
                 if unidades.tipo(unidade) == unidades.KG:
@@ -158,7 +171,9 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
                 else:
                     sem_ciclo += 1
                 continue
-            identidade = o["molde_id"] or ("p", o["produto_id"])
+            # extrusora: produto (cor, receita) ou matriz diferente é troca; injetora: o molde
+            identidade = (o["molde_id"], o["produto_id"]) if mid in extrusoras \
+                else o["molde_id"] or ("p", o["produto_id"])
             if anterior is not None and identidade != anterior and setup_ms and not b["rodando"]:
                 b["setup_ini_ms"], b["setup_fim_ms"] = cal.avancar(cursor, setup_ms)
                 ocupado += cal.disponivel(max(b["setup_ini_ms"], semana[0]), min(b["setup_fim_ms"], semana[1]))
@@ -178,7 +193,8 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
         if m is None:
             sem_maquina = barras
             continue
-        resultado.append({"id": mid, "codigo": m["codigo"], "nome": m["nome"] or m["codigo"], "ops": barras,
+        resultado.append({"id": mid, "codigo": m["codigo"], "nome": m["nome"] or m["codigo"],
+                          "tipo": m.get("tipo") or "injetora", "ops": barras,
                           "fim_ms": cursor if barras else None,
                           "carga_semana_h": round(ocupado / HORA_MS, 1),
                           "disponivel_semana_h": round(disp_semana / HORA_MS, 1),
@@ -222,13 +238,15 @@ def sequenciar(maquina_id: int | None, ordem_ids: list, usuario: str = "") -> No
     with get_conn() as c:
         destino = None
         if maquina_id:
-            destino = c.execute("SELECT id, nome, codigo FROM maquinas WHERE id = ?", (int(maquina_id),)).fetchone()
+            destino = c.execute("SELECT id, nome, codigo, tipo FROM maquinas WHERE id = ?",
+                                (int(maquina_id),)).fetchone()
             if not destino:
                 raise ValueError("Máquina não encontrada.")
         posicao = 10
         for oid in ordem_ids:
-            o = c.execute("SELECT o.id, o.numero, o.status, o.maquina_id, q.nome AS maquina_nome FROM ordens o "
-                          "LEFT JOIN maquinas q ON q.id = o.maquina_id WHERE o.id = ?", (int(oid),)).fetchone()
+            o = c.execute("SELECT o.id, o.numero, o.status, o.maquina_id, o.unidade, p.unidade AS produto_unidade, "
+                          "q.nome AS maquina_nome FROM ordens o LEFT JOIN maquinas q ON q.id = o.maquina_id "
+                          "LEFT JOIN produtos p ON p.id = o.produto_id WHERE o.id = ?", (int(oid),)).fetchone()
             if not o:
                 raise ValueError("OP não encontrada.")
             if o["status"] not in ordens.ABERTAS:
@@ -245,6 +263,10 @@ def sequenciar(maquina_id: int | None, ordem_ids: list, usuario: str = "") -> No
                     raise ValueError(f"OP {o['numero']} está rodando em outra máquina: pause-a antes de mudar.")
                 continue
             novo = destino["id"] if destino else None
+            if o["maquina_id"] != novo and destino and destino["tipo"] == "extrusora" \
+                    and unidades.da_linha(o["produto_unidade"], o["unidade"]) != unidades.KG:
+                raise ValueError(f"A {destino['nome'] or destino['codigo']} é uma extrusora e produz em kg — "
+                                 f"o produto da OP {o['numero']} está em peças.")
             if o["maquina_id"] != novo:
                 ordens._evento(c, o["id"], "replanejada",
                                f"máquina: {o['maquina_nome'] or 'nenhuma'} → {destino['nome'] if destino else 'nenhuma'}",

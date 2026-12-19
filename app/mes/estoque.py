@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from app.mes import parceiros
+from app.mes import parceiros, unidades
 from app.mes.cadastros import _decimal, _inteiro, _linhas, _opcional, _texto
 from app.mes.db import agora_ms, get_conn
 
@@ -373,8 +373,9 @@ def movimentos(item_tipo: str = "", item_id: int | None = None, ordem_id: int | 
 def materiais_da_op(ordem_id: int) -> dict:
     """Previsto (ficha × quantidade da OP) x consumido (livro) de cada matéria-prima."""
     with get_conn() as c:
-        o = c.execute("SELECT id, numero, produto_id, quantidade, qtd_produzida, qtd_refugo, status FROM ordens "
-                      "WHERE id = ?", (ordem_id,)).fetchone()
+        o = c.execute("SELECT o.id, o.numero, o.produto_id, o.quantidade, o.qtd_produzida, o.qtd_refugo, o.status, "
+                      "o.unidade, p.unidade AS produto_unidade FROM ordens o "
+                      "LEFT JOIN produtos p ON p.id = o.produto_id WHERE o.id = ?", (ordem_id,)).fetchone()
         if not o:
             raise ValueError("Ordem não encontrada.")
         congelada = c.execute("SELECT 1 FROM ordem_materiais WHERE ordem_id = ? LIMIT 1", (ordem_id,)).fetchone()
@@ -394,5 +395,7 @@ def materiais_da_op(ordem_id: int) -> dict:
         produzido = c.execute(
             "SELECT COALESCE(SUM(quantidade), 0) FROM estoque_movimentos WHERE ordem_id = ? AND tipo = 'producao_op'",
             (ordem_id,)).fetchone()[0]
-    return {"ordem": dict(o), "ficha_congelada": bool(congelada), "itens": itens,
+    ordem = dict(o)
+    ordem["unidade"] = unidades.da_linha(ordem.pop("produto_unidade"), ordem["unidade"])
+    return {"ordem": ordem, "ficha_congelada": bool(congelada), "itens": itens,
             "acabado_lancado": round(produzido, 4)}

@@ -73,6 +73,16 @@ def _eh_extrusora(c: sqlite3.Connection, maquina: dict) -> bool:
     return tipo == "extrusora"
 
 
+def _conferir_extrusora(c: sqlite3.Connection, maquina_id: int | None, unidade: str, numero: str = "") -> None:
+    """A extrusora produz em kg: pela tela, OP de produto em peças não é planejada nela."""
+    if not maquina_id or unidades.tipo(unidade) == unidades.KG:
+        return
+    m = c.execute("SELECT nome, codigo, tipo FROM maquinas WHERE id = ?", (maquina_id,)).fetchone()
+    if m and m["tipo"] == "extrusora":
+        raise ValueError(f"A {m['nome'] or m['codigo']} é uma extrusora e produz em kg — o produto"
+                         f"{' da OP ' + numero if numero else ''} está em peças.")
+
+
 # ------------------------------------------------------------------- leitura
 def _enriquecer(row: sqlite3.Row) -> dict:
     o = dict(row)
@@ -390,6 +400,8 @@ def criar(dados: dict, usuario: str = "", origem: str = "manual") -> int:
     numero = cadastros._opcional(dados.get("numero"), 40)
     agora = agora_ms()
     with get_conn() as c:
+        if origem == "manual":
+            _conferir_extrusora(c, refs.get("maquina_id"), unidade)
         if not numero:
             numero = _proximo_numero(c)
         elif c.execute("SELECT 1 FROM ordens WHERE numero = ?", (numero,)).fetchone():
@@ -482,6 +494,8 @@ def atualizar(ordem_id: int, dados: dict, usuario: str = "", origem: str = "manu
                 if o["status"] == "em_producao":
                     raise ValueError("A OP está em produção — pause antes de trocar a máquina.")
                 mudancas["maquina_id"] = refs.get("maquina_id")
+        if origem == "manual" and ("maquina_id" in mudancas or "produto_id" in mudancas):
+            _conferir_extrusora(c, mudancas.get("maquina_id", o["maquina_id"]), unidade, o["numero"])
 
         estrutura = None                       # nova lista de moldes do conjunto, se mudou
         if linhas is not None:

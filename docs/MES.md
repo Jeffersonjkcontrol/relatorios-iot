@@ -112,12 +112,13 @@ A quantidade da OP — e do refugo, lote, pedido, estoque e romaneio — está n
   para a outra unidade, cadastre outro produto.
 - OP de conjunto conta peças: produto em kg não pode ter vários moldes.
 - Numa **extrusora** o kg é medido pela rotação do motor e a vazão nominal (kg/h)
-  vem do cadastro de vazões (seção 6h5); o OEE já usa essa vazão. Previsão, PCP e
-  custos ainda não: a previsão usa só o ritmo real e o PCP e os custos avisam "sem
-  vazão nominal" (fase 4 do `docs/PLANO_EXTRUSAO.md`). Produto em kg feito fora de
-  uma extrusora não tem ritmo nominal: a performance do OEE fica vazia e o tempo
-  dessa máquina fica fora da performance da fábrica e do desempenho e peças/h do
-  operador — performance desconhecida não conta como 0%.
+  vem do cadastro de vazões (seção 6h5): a do produto naquela extrusora, senão a
+  padrão dela. OEE, previsão de término, PCP e custos usam essa vazão; a ficha
+  técnica do produto em kg é por kg, com a formulação em % (seção 6d). Produto em
+  kg feito fora de uma extrusora não tem ritmo nominal: a performance do OEE fica
+  vazia, o PCP e os custos avisam "sem vazão nominal" e o tempo dessa máquina fica
+  fora da performance da fábrica e do desempenho e peças/h do operador —
+  performance desconhecida não conta como 0%.
 
 ### Molde da OP
 
@@ -281,8 +282,9 @@ omitido para o número ficar legível de longe.
   cadastrar o lote na hora). Abastecer um lote novo da mesma matéria-prima
   encerra o anterior. É o que liga lote de resina → lote de peças na genealogia.
 - **Previsão de término** (Fábrica → Ordens): quanto falta ÷ ritmo. Ritmo real das
-  últimas 2 h; sem produção recente, pelo ciclo padrão × cavidades ("teórico").
-  Avisa quando a previsão passa da entrega.
+  últimas 2 h; sem produção recente, pelo ciclo padrão × cavidades ("teórico") —
+  na extrusora, pela vazão nominal do produto (kg/h). Avisa quando a previsão passa
+  da entrega.
 - **Refugo** apontado pela tela exige motivo (pelo ERP continua opcional).
 - Módulo **Manutenção** (licença): preventiva do molde a cada N batidas, alerta na
   visão geral a partir de 90% e botão "preventiva feita" (que também deixa a OS no
@@ -307,6 +309,14 @@ setor fabril: faturamento, financeiro, fiscal e RH ficam fora.
   "pelo peso" calcula `(peso da peça + galho ÷ cavidades) ÷ 1000` kg. Roteiro:
   molde e máquina preferida — a OP nova sem molde/máquina já vem com eles.
   Cada gravação sobe a revisão.
+- **Ficha de produto em kg** (extrusão): materiais por **kg produzido**, com a
+  coluna **Formulação %** — PEAD 96 + master 3 + aditivo 1 vira 0,96 / 0,03 /
+  0,01 kg por kg, e embaixo aparece a soma das matérias-primas em kg (fecha 100%,
+  ou quanto falta/sobra). A perda de processo continua em Perda %, fora da
+  formulação. O que não é em kg (tubete, etiqueta) vai direto em "Por kg" — 0,04
+  tubete = 1 a cada 25 kg. O campo Molde vira **Matriz** (opcional, do cadastro de
+  moldes) e o galho some. Só a quantidade por kg é gravada: o % é ela × 100. A
+  baixa no estoque é a mesma conta, com os kg produzidos.
 - **Estoque**: livro de movimentos; o saldo é a soma (nada se apaga — erro se
   desfaz com *estornar*).
   - Receber lote em Configurações → Matérias-primas (ou na Entrada) = entrada no estoque.
@@ -338,11 +348,19 @@ num calendário.
   cartões (ou ▲ ▼ / "mover para…"). Mudar de fila troca a máquina da OP e fica
   no histórico dela como *replanejada*.
 - Duração: OP rodando pelo ritmo real (o mesmo da previsão de término); as
-  próximas por `3600 ÷ ciclo padrão × cavidades` (do molde, se tiver). Sem ciclo
-  padrão a OP fica fora do Gantt e aparece no aviso.
+  próximas por `3600 ÷ ciclo padrão × cavidades` (do molde, se tiver) — na
+  **extrusora**, kg que faltam ÷ vazão nominal do produto nela (sem vazão própria,
+  a padrão da extrusora). Sem ciclo padrão (ou sem vazão nominal, em kg) a OP fica
+  fora do Gantt e aparece no aviso.
 - O tempo só corre dentro dos **turnos** cadastrados (sem turnos: 24 h por dia).
 - **Troca de molde**: entre OPs de moldes diferentes (ou produtos diferentes, sem
   molde) entra o tempo de *PCP: troca de molde* (Configurações → MES, padrão 60 min).
+  Na **extrusora** a troca é de produto ou de matriz (o molde da OP): OPs seguidas
+  do mesmo produto na mesma matriz não têm troca. A ordem das cores (claro →
+  escuro) não é sugerida — vale a fila que o PCP arrastar.
+- A **extrusora só recebe OP em kg**: pela tela (nova OP, editar, mover no PCP), OP
+  de produto em peças não vai para ela; a que vier do ERP aparece marcada
+  "produto em peças numa extrusora", fora do Gantt.
 - Cores do Gantt: verde rodando, azul na fila, amarelo termina a menos de 24 h do
   prazo, vermelho termina depois do prazo (`data_fim_prev` da OP).
 - **Carga**: horas programadas nos próximos 7 dias ÷ horas de turno no período.
@@ -401,7 +419,9 @@ errado se estorna; compra com recebimento não se exclui — cancela.
 **Custos** (permissão *Custos*; o supervisor não tem por padrão):
 
 - **Padrão por peça** = Σ ficha (quantidade × (1 + perda)) × custo-padrão da MP +
-  R$/h da máquina ÷ (3600 ÷ ciclo padrão × cavidades).
+  R$/h da máquina ÷ (3600 ÷ ciclo padrão × cavidades). Produto em kg: **padrão por
+  kg** = Σ ficha por kg × (1 + perda) × custo-padrão + R$/h da extrusora ÷ vazão
+  nominal (kg/h) do produto nela; o real sai por kg bom.
 - **Real da OP** = matéria-prima baixada no estoque, pelo custo do **lote**
   consumido (lote sem preço: custo-padrão; sem o módulo Estoque: produzidas × ficha)
   + horas em que a OP ocupou cada máquina, com as paradas × R$/h da máquina.
@@ -628,7 +648,9 @@ são os mesmos das injetoras. O plano completo, com as próximas fases, está em
   mínima, ainda dentro do tempo de parada), *parada* (parada aberta) ou *sem dados*
   (sem leitura há mais de 3 min). O cartão mostra a rpm, o kg/h agora, os kg da OP
   e do dia; a TV mostra a rpm no lugar do ciclo.
-- **OEE** pela vazão nominal (seção 5).
+- **OEE** pela vazão nominal (seção 5); **previsão de término, PCP e custos**
+  também (seções 6c, 6e e 6f), e a ficha técnica do produto em kg tem a formulação
+  em % (6d).
 - Refugo e lote sem OP numa extrusora são em kg; OP aberta pelo cartão sem produto
   cadastrado nasce em kg. Pela tela, OP de produto em peças não abre numa
   extrusora.

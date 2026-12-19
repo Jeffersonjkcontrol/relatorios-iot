@@ -5,6 +5,8 @@ peça custou e onde a OP gastou mais que o previsto.
 
 - Padrão por peça = Σ ficha (quantidade × (1 + perda)) × custo-padrão da MP
                   + custo da hora-máquina ÷ (3600 ÷ ciclo padrão × cavidades).
+  Produto em kg (extrusora): o mesmo por kg, com a ficha por kg e a hora-máquina
+  ÷ vazão nominal (kg/h) do produto na extrusora da OP (`ritmo.vazao_h`).
 - Real da OP = matéria-prima baixada (estoque) valorizada pelo custo do LOTE
   consumido (sem custo no lote, o padrão da MP) — sem o módulo Estoque, produzidas
   × ficha — + horas em que a OP ocupou cada máquina (execuções, com as paradas)
@@ -62,7 +64,8 @@ def _calcular(c: sqlite3.Connection, o: dict, custo_maq: dict[int, tuple[str, fl
         maq_plan = maq_plan[0]
     hora_std = (custo_maq.get(maq_plan, ("", None))[1] if maq_plan else None) or hora_padrao
     unidade = o.get("unidade") or unidades.PC
-    ritmo = nominal.por_hora(o.get("ciclo_efetivo_s"), o["cavidades_efetivas"], unidade)
+    ritmo = nominal.por_hora(o.get("ciclo_efetivo_s"), o["cavidades_efetivas"], unidade,
+                             nominal.vazao_h(c, maq_plan, o.get("produto_id"), unidade))
     maq_std = None
     if o.get("linhas"):
         # conjunto: soma, peça a peça, a hora da máquina dela × tempo das peças de 1 conjunto

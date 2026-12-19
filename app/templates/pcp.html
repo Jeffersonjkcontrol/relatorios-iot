@@ -45,7 +45,7 @@
 <div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
   <div style="flex:1; min-width:260px;">
     <h1>PCP — programação da produção</h1>
-    <p>A fila de cada máquina vira um calendário: a OP que está rodando segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades, só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes. Arraste as OPs para mudar a ordem ou a máquina.</p>
+    <p>A fila de cada máquina vira um calendário: a OP que está rodando segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades (na extrusora, pela vazão nominal em kg/h), só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes (na extrusora, de produto ou matriz). Arraste as OPs para mudar a ordem ou a máquina.</p>
   </div>
   <label style="flex:0 0 150px;">Horizonte
     <select id="dias"><option value="7">7 dias</option><option value="14" selected>14 dias</option><option value="30">30 dias</option></select>
@@ -65,7 +65,7 @@
   <div class="legenda">
     <span><i class="g-rodando"></i>rodando agora</span><span><i class="g-normal"></i>na fila</span>
     <span><i class="g-justa"></i>termina a menos de 24 h do prazo</span><span><i class="g-atrasada"></i>termina depois do prazo</span>
-    <span><i class="g-setup"></i>troca de molde</span><span id="leg-turno"><i class="g-fora" style="position:static; display:inline-block;"></i>fora de turno</span>
+    <span><i class="g-setup"></i><span id="leg-setup">troca de molde</span></span><span id="leg-turno"><i class="g-fora" style="position:static; display:inline-block;"></i>fora de turno</span>
   </div>
   <p class="hint" id="gantt-aviso" style="margin-top:var(--space-2);"></p>
 </div>
@@ -101,7 +101,7 @@ function dica(b) {
     b.unidade === 'KG' ? `Faltam ${num(b.restante, 3)} de ${num(b.quantidade, 3)} kg` : `Faltam ${num(b.restante)} de ${num(b.quantidade)} peças`,
     b.ritmo_h ? `${num(b.ritmo_h, b.unidade === 'KG' ? 1 : 0)} ${b.unidade === 'KG' ? 'kg' : 'peças'}/h (${b.base === 'teorico' ? (b.unidade === 'KG' ? 'vazão nominal' : 'ciclo padrão') : 'ritmo real'}) · ${num(b.horas, 1)} h` : '',
     b.inicio_ms ? `De ${quando(b.inicio_ms)} até ${quando(b.fim_ms)}` : '', b.prazo ? `Prazo: ${dataBR(b.prazo)}${b.folga_h != null ? ` (folga ${num(b.folga_h, 1)} h)` : ''}` : '',
-    b.peca ? `Peça do conjunto: molde ${b.peca} (quantidades em peças)` : b.molde_codigo ? `Molde: ${b.molde_codigo}` : ''].filter(Boolean).join('\n');
+    b.peca ? `Peça do conjunto: molde ${b.peca} (quantidades em peças)` : b.molde_codigo ? `${b.unidade === 'KG' ? 'Matriz' : 'Molde'}: ${b.molde_codigo}` : ''].filter(Boolean).join('\n');
 }
 
 async function carregar() {
@@ -146,10 +146,11 @@ function gantt() {
     if (c < fim) { h += `<div class="g-fora" style="left:${x(c)}px; width:${x(fim) - x(c)}px"></div>`; foras++; }
   }
   $('leg-turno').hidden = !foras;
+  $('leg-setup').textContent = ms.some(m => m.tipo === 'extrusora') ? 'troca de molde / de produto (extrusora)' : 'troca de molde';
   ms.forEach((m, i) => {
     h += `<div class="g-linha" style="top:${30 + i * 40}px">`;
     for (const b of m.ops) {
-      if (b.setup_ini_ms && b.setup_ini_ms < fim) h += `<div class="g-barra g-setup" style="left:${x(b.setup_ini_ms)}px; width:${Math.max(2, x(b.setup_fim_ms) - x(b.setup_ini_ms))}px" title="Troca de molde antes da ${esc(b.numero)}"></div>`;
+      if (b.setup_ini_ms && b.setup_ini_ms < fim) h += `<div class="g-barra g-setup" style="left:${x(b.setup_ini_ms)}px; width:${Math.max(2, x(b.setup_fim_ms) - x(b.setup_ini_ms))}px" title="${m.tipo === 'extrusora' ? 'Troca de produto' : 'Troca de molde'} antes da ${esc(b.numero)}"></div>`;
       if (!b.inicio_ms || b.inicio_ms >= fim) continue;
       const w = Math.max(3, x(b.fim_ms) - x(b.inicio_ms));
       h += `<div class="g-barra g-${classe(b)}" style="left:${x(b.inicio_ms)}px; width:${w}px" title="${esc(dica(b))}">${w > 36 ? esc(b.numero) + (b.fim_ms > fim ? ' →' : '') : ''}</div>`;
@@ -162,7 +163,7 @@ function gantt() {
   const avisos = [];
   if (!ms.length) avisos.push('Nenhuma máquina cadastrada.');
   if (dados.resumo.sem_ciclo) avisos.push(`${dados.resumo.sem_ciclo} OP(s) sem ciclo padrão ficam fora do gráfico: cadastre o ciclo no produto ou no molde.`);
-  if (dados.resumo.sem_vazao) avisos.push(`${dados.resumo.sem_vazao} OP(s) em kg sem vazão nominal (kg/h) ficam fora do gráfico — a vazão chega com o módulo Extrusão.`);
+  if (dados.resumo.sem_vazao) avisos.push(`${dados.resumo.sem_vazao} OP(s) em kg sem vazão nominal (kg/h) ficam fora do gráfico: cadastre a vazão em Configurações → Extrusoras (OP em kg só tem vazão numa extrusora).`);
   if (dados.resumo.sem_maquina) avisos.push(`${dados.resumo.sem_maquina} OP(s) sem máquina: arraste para a fila de uma máquina.`);
   $('gantt-aviso').textContent = avisos.join(' ');
 }

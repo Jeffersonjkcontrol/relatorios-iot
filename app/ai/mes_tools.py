@@ -766,10 +766,12 @@ def t_estoque(user, tipo: str = "", busca: str = "", so_alertas: bool = False) -
 
 @_ferramenta(
     "ficha_tecnica", "Ficha técnica",
-    "Ficha técnica de um produto: materiais por peça (resina pelo peso, master, embalagem, com galho e perda), "
-    "roteiro (molde e máquina) e, se informar a quantidade de peças, a necessidade de cada material.",
+    "Ficha técnica de um produto: materiais por peça (resina pelo peso, master, embalagem, com galho e perda) — "
+    "em produto em kg (extrusão), por kg produzido, com a formulação em % (pct, formulacao_pct) —, roteiro "
+    "(molde/matriz e máquina) e, se informar a quantidade, a necessidade de cada material.",
     {"produto": {"type": "string", "description": "Código ou descrição do produto"},
-     "pecas": {"type": "number", "description": "Quantidade de peças para calcular a necessidade (opcional)"}},
+     "pecas": {"type": "number", "description": "Quantidade (peças, ou kg em produto em kg) para calcular a "
+                                                 "necessidade (opcional)"}},
     ["produto"], modulo="ficha_tecnica", perms=VER_GESTAO)
 def t_ficha(user, produto: str, pecas: float | None = None) -> dict:
     from app.mes import cadastros, ficha

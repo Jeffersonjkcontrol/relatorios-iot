@@ -4,10 +4,10 @@ Uma regra só para OEE, previsão, PCP e custos:
 
 - peça (injetora): 3600 ÷ ciclo padrão × cavidades;
 - kg (extrusora): a vazão nominal (kg/h) do produto naquela extrusora
-  (`extrusao.vazao_nominal`, cadastro de vazões). O OEE já a passa em `vazao_h`;
-  previsão, PCP e custos ainda não (fase 4 da extrusão). Sem vazão as funções
-  devolvem None e cada tela mostra "sem vazão nominal", como já faz com "sem ciclo
-  padrão".
+  (`extrusao.vazao_nominal`, cadastro de vazões), que chega em `vazao_h`: o OEE a
+  busca por máquina e produto; previsão, PCP e custos por OP, com `vazao_h()`. Sem
+  vazão as funções devolvem None e cada tela mostra "sem vazão nominal", como já faz
+  com "sem ciclo padrão". Produto em kg fora de uma extrusora não tem vazão.
 
 A ordem das operações é a mesma das contas que existiam em cada lugar, para os
 números das injetoras não mudarem nem na última casa. A produção por operador soma
@@ -15,7 +15,21 @@ o mesmo tempo ideal dentro do SQL (`operadores._medir`), com as mesmas regras.
 """
 from __future__ import annotations
 
+import sqlite3
+
 from app.mes import unidades
+
+
+def vazao_h(c: sqlite3.Connection, maquina_id: int | None, produto_id: int | None, unidade) -> float | None:
+    """kg/h nominal de uma OP em kg na extrusora: a vazão do produto nela, senão o padrão dela.
+    None para peça, para máquina que não é extrusora e sem vazão cadastrada."""
+    if unidades.tipo(unidade) != unidades.KG or not maquina_id:
+        return None
+    m = c.execute("SELECT tipo FROM maquinas WHERE id = ?", (maquina_id,)).fetchone()
+    if not m or m["tipo"] != "extrusora":
+        return None
+    from app.mes import extrusao        # aqui dentro: extrusao puxa ingestão e ordens
+    return extrusao.vazao_nominal(c, maquina_id, produto_id)
 
 
 def por_hora(ciclo_s, cavidades=None, unidade=unidades.PC, vazao_h=None) -> float | None:
