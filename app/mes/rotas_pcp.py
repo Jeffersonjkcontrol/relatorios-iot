@@ -26,6 +26,14 @@ def api_programacao(dias: int = 14, user: User = Depends(require_perm("op_planej
     return pcp.programar(dias_vista=dias)
 
 
+@router.post("/api/mes/pcp/ordenar-cor", dependencies=[Depends(modulos.exigir("pcp", escrita=True))])
+def api_ordenar_cor(dados: dict = Body(...), user: User = Depends(require_perm("op_planejar"))):
+    try:
+        return pcp.ordenar_por_cor(dados.get("maquina_id"), user.username)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.post("/api/mes/pcp/sequencia", dependencies=[Depends(modulos.exigir("pcp", escrita=True))])
 def api_sequencia(dados: dict = Body(...), user: User = Depends(require_perm("op_planejar"))):
     try:

@@ -41,6 +41,7 @@ CAMPOS = (
     "variavel", "unidade", "nominal", "lie", "lse", "subgrupo", "casas", "caracteristica_id", "caracteristica",
     "valores", "medicoes", "media", "sigma", "periodo",
     "prioridade", "problema", "responsavel", "causa", "servico", "pecas", "intervalo_dias", "tarefas",
+    "intervalo_horas", "intervalo_kg", "cor", "cor_tom",
     "codigos", "parada_id", "plano_id", "inicio_ms", "fim_ms", "ultima",
 )
 
@@ -84,6 +85,7 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/api/mes/refugos", "Apontou refugo"),
     ("POST", r"/api/mes/qualidade/inspecoes", "Registrou inspeção de qualidade"),
     ("POST", r"/api/mes/pcp/sequencia", "Alterou a sequência de OPs (PCP)"),
+    ("POST", r"/api/mes/pcp/ordenar-cor", "Ordenou a fila da extrusora por cor (PCP)"),
     ("POST", r"/api/mes/pedidos/itens/(?P<id>\d+)/op", "Gerou OP do pedido"),
     ("POST", r"/api/mes/pedidos/itens/(?P<id>\d+)/entregas", "Registrou entrega de pedido"),
     ("POST", r"/api/mes/pedidos/entregas/(?P<id>\d+)/estornar", "Estornou entrega de pedido"),

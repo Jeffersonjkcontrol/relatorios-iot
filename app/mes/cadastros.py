@@ -280,10 +280,16 @@ def _travar_troca_de_unidade(produto_id: int, antes: str | None) -> None:
 def salvar_produto(dados: dict, produto_id: int | None = None, origem: str = "manual") -> int:
     """Cria/atualiza o produto. Ciclo padrão e cavidades são opcionais e servem
     de padrão para as OPs desse produto (base da Performance no OEE). A unidade (PC
-    ou KG) define como as quantidades do produto são contadas — ver `unidades.py`."""
+    ou KG) define como as quantidades do produto são contadas — ver `unidades.py`.
+    Cor e tom (0 = mais claro, 9 = mais escuro) são opcionais: o PCP da extrusora
+    usa o tom para a ordem de cores e a purga."""
     ciclo = _decimal(dados.get("ciclo_padrao_s"), "Ciclo padrão (s)", 0.1)
     cav = _inteiro(dados.get("cavidades"), "Cavidades", 1, 128, obrigatorio=False)
     minimo = _decimal(dados.get("estoque_minimo"), "Estoque mínimo", 0)
+    tom = _inteiro(dados.get("cor_tom"), "Tom da cor (0 = mais claro, 9 = mais escuro)", 0, 9, obrigatorio=False)
+    cor = str(dados.get("cor") or "").strip()
+    if len(cor) > 40:
+        raise ValueError("Cor: no máximo 40 caracteres.")
     pid = _salvar_produto_base(dados, produto_id, origem)
     with get_conn() as c:
         if "ciclo_padrao_s" in dados or "cavidades" in dados:
@@ -293,6 +299,10 @@ def salvar_produto(dados: dict, produto_id: int | None = None, origem: str = "ma
                       (_parceiro(c, "clientes", dados.get("cliente")), pid))
         if "estoque_minimo" in dados:
             c.execute("UPDATE produtos SET estoque_minimo = ? WHERE id = ?", (minimo, pid))
+        if "cor" in dados:
+            c.execute("UPDATE produtos SET cor = ? WHERE id = ?", (cor, pid))
+        if "cor_tom" in dados:
+            c.execute("UPDATE produtos SET cor_tom = ? WHERE id = ?", (tom, pid))
     return pid
 
 

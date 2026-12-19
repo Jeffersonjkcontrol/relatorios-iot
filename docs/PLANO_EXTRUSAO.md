@@ -9,7 +9,9 @@ Extrusão, pesagem, aplicar o k, histórico e tendência do k, saúde da coleta,
 vazio pela corrente, API v1, IA — em "Como ficou (Fase 3)" nas seções 5.4, 5.6, 5.8 e
 5.10. **Fase 4 (gestão fabril em kg) feita em 19/12/2026**: ficha por kg com a
 formulação em %, previsão, PCP e custos pela vazão nominal — em "Como ficou (Fase 4)"
-na seção 5.9. Próximas: os opcionais da Fase 5, sob demanda. Base: o MES atual
+na seção 5.9. **Fase 5 (opcionais), primeira rodada feita em 19/12/2026**: ordem de
+cores no PCP (com a purga) e preventiva por horas de rosca/kg — em "Como ficou
+(Fase 5)" na seção 5.11; os outros opcionais seguem sob demanda. Base: o MES atual
 (`docs/MES.md`), o código em `app/mes/` e a API do jkcontrol.online (NEXUS CORE).
 
 ---
@@ -517,9 +519,9 @@ kg × 100; a API devolve `pct` e `formulacao_pct`), soma das matérias-primas em
 embalagem direto por kg, Matriz no lugar do Molde, sem galho nem "pelo peso".
 Estoque (baixa pela formulação), MRP, pedidos e expedição já funcionavam em kg desde a
 Fase 1 e ficaram provados de ponta a ponta numa extrusora
-(`tests/test_extrusao_gestao.py`). Fica para depois: ordem de cores no PCP (Fase 5) e
-o desempenho do operador em kg (a produção por operador soma kg à parte, mas o
-desempenho ainda é só de peças).
+(`tests/test_extrusao_gestao.py`). Ficaram para depois: ordem de cores no PCP (feita na
+Fase 5, seção 5.11) e o desempenho do operador em kg (a produção por operador soma kg
+à parte, mas o desempenho ainda é só de peças).
 
 ### 5.10 API, IA, licença e permissões
 
@@ -554,6 +556,40 @@ com chave de escrita. Webhook `extrusao.fator_aplicado`. IA: `extrusao_agora`,
 histórico do k, pesagens, aplicar, amostras, alertas, motivos sugeridos). Manual
 (Claude Docs) a atualizar.
 
+### 5.11 Opcionais (Fase 5)
+
+Escolhidos para a primeira rodada: ordem de cores no PCP e preventiva por horas de
+rosca/kg. Os demais (balança no fechamento, OP em metros, dosador gravimétrico,
+coleta multiplataforma, rota em lote no NEXUS CORE) seguem sob demanda.
+
+**Como ficou (Fase 5)**:
+
+- **Migração V18**: `produtos.cor` (nome, até 40 caracteres) e `produtos.cor_tom`
+  (0 = natural/mais claro … 9 = preto/mais escuro); `manut_planos.intervalo_horas` e
+  `manut_planos.intervalo_kg` (opcionais, maiores que zero).
+- **Ordem de cores no PCP** (`app/mes/pcp.py`): na fila da extrusora, a troca para um
+  tom menor que o da OP anterior soma `pcp_purga_min` (Configurações → Coleta MES,
+  padrão 60 min) à troca de produto — barra laranja no Gantt, chip "purga" e "N
+  purgas" por máquina. `ordem_por_cor()` + `ordenar_por_cor()` (botão na fila,
+  `POST /api/mes/pcp/ordenar-cor`, permissão *Planejar OP*, auditado) gravam a fila a
+  partir da cor que está rodando: o mesmo produto dela primeiro, os tons iguais ou
+  mais escuros em ordem, uma volta só para os mais claros; no mesmo tom, mesmo
+  produto e matriz juntos e o prazo mais cedo antes; OP de produto sem tom vai para o
+  fim, na ordem em que estava (OP sem produto também, sem pedir o tom). Cor e tom no
+  cadastro do produto só com o módulo Extrusão; na injetora a cor não entra na troca.
+- **Preventiva por horas de rosca e kg** (`app/mes/manutencao.py`): só para extrusora;
+  o intervalo em dias continua obrigatório e vence o que chegar primeiro. Horas = os
+  segundos com rotação das contagens (rosca em vazio e parada não entram); kg = os da
+  extrusora, refugo incluído; desde a última preventiva (ou a criação do plano).
+  *Perto* a partir de 90%; a data da próxima por horas/kg sai do ritmo dos últimos 14
+  dias (ou dos dias com coleta, se ela começou depois); `vence_por` e `proxima_por`
+  dizem o que vence primeiro e de onde veio a data. As somas ficam 5 minutos em cache
+  (um ano de minutos leva ~0,2 s e os avisos da Visão geral pedem a cada 30 s).
+  Editar o plano sem mexer na data não regrava mais a "última feita".
+- **IA**: `pcp_programacao` traz cor, tom, purga e `purga_min`; `manutencao_preventivas`
+  e os textos de `contexto_mes.py` explicam horas/kg e a purga.
+- Testes em `tests/test_extrusao_opcionais.py`.
+
 ---
 
 ## 6. Fases
@@ -565,7 +601,7 @@ histórico do k, pesagens, aplicar, amostras, alertas, motivos sugeridos). Manua
 | **2 — Extrusora no MES** (feita em 19/12/2026) | V16; tipo de máquina; rpm → kg e rotações → kg; paradas pela rotação; status; vazões (cadastro simples); OEE; descoberta e variáveis por tipo; cliente jkcontrol sem o corte de 5.000; módulo na licença | séries simuladas (lacunas, paradas, troca de OP, virada de turno) dão os kg e o OEE da conta à mão; reprocessar a janela não muda nada; a extrusora do piloto aparece produzindo | grande |
 | **3 — Calibração e telas** (feita em 19/12/2026) | aba Extrusão, pesagem, histórico do k, saúde da coleta, carga do motor, TV, genealogia, motivos sugeridos, IA, docs e manual | o operador pesa, o supervisor aplica o k pela tela e cada OP mostra estimado × pesado | média |
 | **4 — Gestão fabril em kg** (feita em 19/12/2026) | formulação em %, estoque, custos, PCP, pedidos e expedição conferidos em kg | um pedido em kg vai do PCP à expedição com baixa de MP pela formulação | média |
-| **5 — Opcionais, sob demanda** | balança no fechamento (rolo/fardo com etiqueta e peso real), OP em metros (peso linear g/m) e velocidade do puxador, dosador gravimétrico como fonte de kg, preventiva por horas de rosca/kg, coleta multiplataforma, rota em lote no NEXUS CORE, ordem de cores no PCP | — | por item |
+| **5 — Opcionais, sob demanda** (ordem de cores no PCP e preventiva por horas/kg feitas em 19/12/2026) | balança no fechamento (rolo/fardo com etiqueta e peso real), OP em metros (peso linear g/m) e velocidade do puxador, dosador gravimétrico como fonte de kg, preventiva por horas de rosca/kg, coleta multiplataforma, rota em lote no NEXUS CORE, ordem de cores no PCP | — | por item |
 
 A Fase 1 vem antes porque mexe no núcleo que as 45 injetoras da Nitron usam; separada,
 dá para provar que nada mudou para elas antes de a extrusão entrar.

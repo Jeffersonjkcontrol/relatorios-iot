@@ -7,7 +7,10 @@ ORDEM DE SERVIÇO (OS) = um pedido de manutenção de uma máquina ou de um mold
   aberta com a máquina parada já fica ligada àquela parada.
 
 PLANO DE PREVENTIVA da máquina = a cada N dias, com uma lista de tarefas que
-  vira o checklist da OS. Concluir a OS do plano marca o plano como feito. O
+  vira o checklist da OS. Na extrusora, também a cada N horas de rosca e/ou N kg
+  extrudados (da produção gravada minuto a minuto): vence o que chegar primeiro, e a
+  data da próxima sai do ritmo dos últimos 14 dias. Concluir a OS do plano marca o
+  plano como feito. O
   molde continua com a preventiva por batidas (cadastro do molde); concluir a
   OS preventiva do molde zera a contagem, e registrar a preventiva pelo
   cadastro do molde também deixa a OS no histórico.
@@ -32,6 +35,7 @@ import unicodedata
 
 from app.cadastros import motivos_info, resolve_map
 from app.mes import cadastros, config, eventos, producao, tempo
+from app.mes import db as banco
 from app.mes.db import agora_ms, get_conn
 
 DIA_MS = 86_400_000
@@ -44,6 +48,12 @@ CHAVE_FALHAS = "manut_motivos_falha"          # config: JSON com os códigos de 
 _PALAVRAS_FALHA = ("manut", "mecan", "eletr", "hidraul", "pneum", "quebr", "falha", "defeito", "vazament")
 _ORDEM_PRIORIDADE = "CASE o.prioridade WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END"
 ATENCAO_MAX_DIAS = 7                          # plano por dias: avisar com 10% do intervalo, no máximo 7 dias antes
+ATENCAO_USO = 0.9                             # por horas de rosca ou kg: avisar a partir de 90% do intervalo
+RITMO_USO_DIAS = 14                           # ritmo de uso (h/dia, kg/dia) que estima a data da próxima
+                                              # (máquina com menos tempo de coleta: os dias que tem, mínimo 1)
+HORAS_MAX, KG_MAX = 200_000, 100_000_000
+USO_CACHE_MS = 5 * 60_000                     # a soma de um ano de minutos leva ~0,2 s; os alertas pedem a cada 30 s
+_uso_cache: dict[tuple, tuple[int, tuple]] = {}
 
 
 # ------------------------------------------------------------------ apoio
@@ -220,14 +230,77 @@ def falhas_sem_os(ini_ms: int, fim_ms: int, limite: int = 60) -> list[dict]:
 
 
 # ---------------------------------------------------------------- planos
-def _situacao_plano(p: dict, agora: int) -> dict:
+def _uso(c: sqlite3.Connection, maquina_id: int, ini_ms: int, fim_ms: int) -> tuple[float, float]:
+    """(horas de rosca, kg) da extrusora em [ini, fim): os minutos gravados com rotação
+    (rosca em vazio e parada não entram) e o kg deles, refugo incluído."""
+    r = c.execute("SELECT COALESCE(SUM(CASE WHEN rotacoes > 0 THEN segundos END), 0) AS s, "
+                  "COALESCE(SUM(pecas), 0) AS kg FROM contagens WHERE maquina_id = ? AND ref_ms >= ? AND ref_ms < ? "
+                  "AND rotacoes IS NOT NULL", (maquina_id, ini_ms, fim_ms)).fetchone()
+    return r["s"] / 3600, float(r["kg"])
+
+
+def _ritmo(c: sqlite3.Connection, maquina_id: int, agora: int) -> tuple[float, float]:
+    """(h/dia, kg/dia) dos últimos 14 dias. Se a coleta da máquina começou depois, conta
+    só os dias que ela tem (no mínimo 1): senão a instalação nova estima a próxima longe demais."""
+    ini = agora - RITMO_USO_DIAS * DIA_MS
+    h, kg = _uso(c, maquina_id, ini, agora)
+    primeira = c.execute("SELECT MIN(ref_ms) AS m FROM contagens WHERE maquina_id = ? AND ref_ms >= ? AND ref_ms < ? "
+                         "AND rotacoes IS NOT NULL", (maquina_id, ini, agora)).fetchone()["m"]
+    antes = primeira is not None and c.execute(
+        "SELECT 1 FROM contagens WHERE maquina_id = ? AND ref_ms < ? AND rotacoes IS NOT NULL LIMIT 1",
+        (maquina_id, ini)).fetchone()
+    dias = RITMO_USO_DIAS if primeira is None or antes else max(1.0, (agora - primeira) / DIA_MS)
+    return h / dias, kg / dias
+
+
+def _uso_do_plano(c: sqlite3.Connection, p: dict, agora: int) -> tuple[tuple[float, float], tuple[float, float]]:
+    """(horas, kg) desde a última preventiva e o ritmo por dia (h/dia, kg/dia). Guardado
+    por 5 minutos: a preventiva não precisa do último minuto."""
+    desde = p["ultima_ms"] or p["criado_ms"]
+    chave = (str(banco.DB_PATH), p["maquina_id"], desde)
+    guardado = _uso_cache.get(chave)
+    if guardado and 0 <= agora - guardado[0] < USO_CACHE_MS:
+        return guardado[1]
+    out = (_uso(c, p["maquina_id"], desde, agora), _ritmo(c, p["maquina_id"], agora))
+    if len(_uso_cache) > 1000:
+        _uso_cache.clear()
+    _uso_cache[chave] = (agora, out)
+    return out
+
+
+def _situacao_plano(p: dict, agora: int, uso: tuple[float, float] | None = None,
+                    ritmo: tuple[float, float] | None = None) -> dict:
+    """Situação do plano pelo que vencer primeiro: dias e, na extrusora, horas de rosca
+    e kg desde a última (`uso`). A data da próxima por horas/kg sai do ritmo por dia."""
     intervalo = p["intervalo_dias"] * DIA_MS
     base = p["ultima_ms"] or p["criado_ms"]
     proxima = base + intervalo
     aviso = min(intervalo * 0.1, ATENCAO_MAX_DIAS * DIA_MS)
     situacao = "vencida" if agora >= proxima else "atencao" if agora >= proxima - aviso else "ok"
-    return {"proxima_ms": proxima, "situacao": situacao, "pct": round((agora - base) / intervalo * 100, 1),
-            "dias_para": round((proxima - agora) / DIA_MS, 1)}
+    out = {"proxima_ms": proxima, "situacao": situacao, "pct": round((agora - base) / intervalo * 100, 1),
+           "dias_para": round((proxima - agora) / DIA_MS, 1), "vence_por": "dias", "proxima_por": "dias",
+           "horas_desde": None, "kg_desde": None}
+    peso = {"ok": 0, "atencao": 1, "vencida": 2}
+    for i, (chave, campo) in enumerate((("horas", "intervalo_horas"), ("kg", "intervalo_kg"))):
+        limite = p.get(campo)
+        if not limite or uso is None:
+            continue
+        feito = uso[i]
+        out[f"{chave}_desde"] = round(feito, 1)
+        pct = round(feito / limite * 100, 1)
+        sit = "vencida" if feito >= limite else "atencao" if feito >= limite * ATENCAO_USO else "ok"
+        por_dia = ritmo[i] if ritmo else 0
+        dias = 0.0 if feito >= limite else (limite - feito) / por_dia if por_dia > 0 else None
+        # vale o que estiver mais perto: a situação pior; empate, a data mais cedo
+        mais_cedo = dias is not None and dias < out["dias_para"]
+        if peso[sit] > peso[out["situacao"]] or (peso[sit] == peso[out["situacao"]] and mais_cedo):
+            out["situacao"], out["vence_por"] = sit, chave
+        out["pct"] = max(out["pct"], pct)
+        if mais_cedo:
+            out["dias_para"] = round(dias, 1)
+            out["proxima_ms"] = int(agora + dias * DIA_MS)
+            out["proxima_por"] = chave             # estimada pelo ritmo de uso
+    return out
 
 
 def _tarefas_de(texto: str) -> list[str]:
@@ -245,18 +318,22 @@ def listar_planos(maquina_id: int | None = None, so_ativos: bool = False, agora:
     where = ("WHERE " + " AND ".join(filtro)) if filtro else ""
     with get_conn() as c:
         rows = c.execute(f"""
-            SELECT p.*, q.codigo AS maquina_codigo, q.nome AS maquina,
+            SELECT p.*, q.codigo AS maquina_codigo, q.nome AS maquina, q.tipo AS maquina_tipo,
                    (SELECT s.id FROM manut_os s WHERE s.plano_id = p.id AND s.situacao IN ('aberta', 'em_andamento')
                      ORDER BY s.id DESC LIMIT 1) AS os_aberta,
                    (SELECT COUNT(*) FROM manut_os s WHERE s.plano_id = p.id AND s.situacao = 'concluida') AS feitas
             FROM manut_planos p JOIN maquinas q ON q.id = p.maquina_id {where}
             ORDER BY q.nome COLLATE NOCASE, p.nome COLLATE NOCASE""", args).fetchall()
     out = []
-    for r in rows:
-        p = dict(r)
-        p["lista_tarefas"] = _tarefas_de(p["tarefas"])
-        p.update(_situacao_plano(p, agora))
-        out.append(p)
+    with get_conn() as c:
+        for r in rows:
+            p = dict(r)
+            p["lista_tarefas"] = _tarefas_de(p["tarefas"])
+            uso = ritmo = None
+            if p.get("intervalo_horas") or p.get("intervalo_kg"):
+                uso, ritmo = _uso_do_plano(c, p, agora)
+            p.update(_situacao_plano(p, agora, uso, ritmo))
+            out.append(p)
     return out
 
 
@@ -280,6 +357,18 @@ def salvar_plano(dados: dict) -> int:
         raise ValueError("Intervalo inválido: informe de quantos em quantos dias.")
     if not 1 <= intervalo <= 3650:
         raise ValueError("O intervalo deve ser de 1 a 3650 dias.")
+    uso: dict[str, float | None] = {}
+    for campo, rotulo, maximo in (("intervalo_horas", "Horas de rosca", HORAS_MAX),
+                                  ("intervalo_kg", "Kg extrudados", KG_MAX)):
+        if campo not in dados:
+            continue
+        valor = cadastros._decimal(dados.get(campo), rotulo)
+        if valor is not None and not 0 < valor <= maximo:
+            teto = f"{maximo:,}".replace(",", ".")
+            raise ValueError(f"{rotulo}: informe mais que 0 e até {teto} (vazio = não usa).")
+        uso[campo] = valor
+    if any(uso.values()) and (maquina.get("tipo") or "injetora") != "extrusora":
+        raise ValueError("Horas de rosca e kg valem só para extrusora: na injetora, o plano conta por dias.")
     tarefas = _tarefas_de(str(dados.get("tarefas") or ""))
     if len(tarefas) > 60 or any(len(t) > 200 for t in tarefas):
         raise ValueError("Checklist muito longo: até 60 tarefas de até 200 caracteres.")
@@ -295,16 +384,23 @@ def salvar_plano(dados: dict) -> int:
                 pid = existe["id"] if existe else None
             if pid is None:
                 return c.execute(
-                    "INSERT INTO manut_planos (maquina_id, nome, intervalo_dias, tarefas, ultima_ms, ativo, criado_ms, "
-                    "atualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (maquina["id"], nome, intervalo, "\n".join(tarefas), ultima, ativo, agora, agora)).lastrowid
-            atual = c.execute("SELECT ultima_ms, tarefas FROM manut_planos WHERE id = ?", (pid,)).fetchone()
+                    "INSERT INTO manut_planos (maquina_id, nome, intervalo_dias, intervalo_horas, intervalo_kg, tarefas, "
+                    "ultima_ms, ativo, criado_ms, atualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (maquina["id"], nome, intervalo, uso.get("intervalo_horas"), uso.get("intervalo_kg"),
+                     "\n".join(tarefas), ultima, ativo, agora, agora)).lastrowid
+            atual = c.execute("SELECT ultima_ms, tarefas, intervalo_horas, intervalo_kg FROM manut_planos WHERE id = ?",
+                              (pid,)).fetchone()
             if not atual:
                 raise LookupError("Plano não encontrado.")
-            # o que não veio fica como está (checklist e data da última)
-            c.execute("UPDATE manut_planos SET maquina_id = ?, nome = ?, intervalo_dias = ?, tarefas = ?, ultima_ms = ?, "
-                      "ativo = ?, atualizado_ms = ? WHERE id = ?",
-                      (maquina["id"], nome, intervalo, "\n".join(tarefas) if "tarefas" in dados else atual["tarefas"],
+            horas = uso["intervalo_horas"] if "intervalo_horas" in uso else atual["intervalo_horas"]
+            kg = uso["intervalo_kg"] if "intervalo_kg" in uso else atual["intervalo_kg"]
+            if (horas or kg) and (maquina.get("tipo") or "injetora") != "extrusora":
+                raise ValueError("Horas de rosca e kg valem só para extrusora: na injetora, o plano conta por dias.")
+            # o que não veio fica como está (checklist, data da última, horas e kg)
+            c.execute("UPDATE manut_planos SET maquina_id = ?, nome = ?, intervalo_dias = ?, intervalo_horas = ?, "
+                      "intervalo_kg = ?, tarefas = ?, ultima_ms = ?, ativo = ?, atualizado_ms = ? WHERE id = ?",
+                      (maquina["id"], nome, intervalo, horas, kg,
+                       "\n".join(tarefas) if "tarefas" in dados else atual["tarefas"],
                        ultima if ultima is not None else atual["ultima_ms"], ativo, agora, pid))
             return pid
     except sqlite3.IntegrityError:
@@ -318,7 +414,8 @@ def excluir_plano(pid: int) -> None:
 
 
 def preventivas(agora: int | None = None) -> list[dict]:
-    """Planos ativos das máquinas (por dias) e preventivas dos moldes (por batidas), juntos."""
+    """Planos ativos das máquinas (por dias; na extrusora, também por horas de rosca e kg)
+    e preventivas dos moldes (por batidas), juntos."""
     from app.mes import previsao
     agora = agora or agora_ms()
     out = []
@@ -326,6 +423,9 @@ def preventivas(agora: int | None = None) -> list[dict]:
         out.append({"origem": "maquina", "id": p["id"], "alvo": p["maquina"], "maquina_id": p["maquina_id"],
                     "nome": p["nome"], "situacao": p["situacao"], "pct": p["pct"], "proxima_ms": p["proxima_ms"],
                     "dias_para": p["dias_para"], "ultima_ms": p["ultima_ms"], "intervalo_dias": p["intervalo_dias"],
+                    "intervalo_horas": p["intervalo_horas"], "intervalo_kg": p["intervalo_kg"],
+                    "horas_desde": p["horas_desde"], "kg_desde": p["kg_desde"], "vence_por": p["vence_por"],
+                    "proxima_por": p["proxima_por"],
                     "tarefas": len(p["lista_tarefas"]), "os_aberta": p["os_aberta"]})
     with get_conn() as c:
         abertas_molde = {r[0]: r[1] for r in c.execute(
@@ -660,7 +760,7 @@ def alertas(agora: int | None = None) -> dict:
     """Para a Visão geral: preventivas de máquina vencidas e OS urgentes abertas."""
     agora = agora or agora_ms()
     vencidas = [{"id": p["id"], "maquina": p["maquina"], "nome": p["nome"], "proxima_ms": p["proxima_ms"],
-                 "os_aberta": p["os_aberta"]}
+                 "os_aberta": p["os_aberta"], "vence_por": p["vence_por"]}
                 for p in listar_planos(so_ativos=True, agora=agora) if p["situacao"] == "vencida"]
     with get_conn() as c:
         urgentes = [{"id": r["id"], "alvo": r["maquina"] or r["molde_codigo"], "problema": r["problema"],
@@ -682,7 +782,7 @@ def resumo_abertas() -> dict:
 def opcoes() -> dict:
     """Máquinas, moldes e nomes já usados como responsável (para sugerir na tela)."""
     with get_conn() as c:
-        maquinas = [dict(r) for r in c.execute("SELECT id, codigo, nome FROM maquinas WHERE ativo = 1 ORDER BY nome")]
+        maquinas = [dict(r) for r in c.execute("SELECT id, codigo, nome, tipo FROM maquinas WHERE ativo = 1 ORDER BY nome")]
         moldes = [dict(r) for r in c.execute("SELECT id, codigo, descricao FROM moldes WHERE ativo = 1 ORDER BY codigo")]
         usados = [r[0] for r in c.execute("SELECT DISTINCT responsavel FROM manut_os WHERE responsavel != '' "
                                           "AND aberta_ms >= ? ORDER BY responsavel", (agora_ms() - 365 * DIA_MS,))]

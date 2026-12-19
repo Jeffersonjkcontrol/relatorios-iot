@@ -52,6 +52,7 @@ PADROES: dict[str, str] = {
     "retencao_processo_dias": "365", # Processo: leituras automáticas mais velhas são apagadas (0 = nunca)
     "retencao_leituras_dias": "35",  # Extrusora: leituras cruas de rpm mais velhas são apagadas (0 = nunca)
     "pcp_setup_min": "60",           # PCP: tempo de troca de molde entre OPs na mesma máquina
+    "pcp_purga_min": "60",           # PCP: a mais na troca da extrusora que volta para cor mais clara
     "custo_hora_padrao": "",         # Custos: R$/h da máquina que não tem o seu (vazio = sem)
 }
 
@@ -91,6 +92,7 @@ DESCRICOES: dict[str, str] = {
     "retencao_processo_dias": "Processo: guardar leituras automáticas por (dias; 0 = sempre)",
     "retencao_leituras_dias": "Extrusora: guardar as leituras de rpm por (dias; 0 = sempre)",
     "pcp_setup_min": "PCP: troca de molde entre OPs (minutos)",
+    "pcp_purga_min": "PCP: purga a mais na extrusora ao voltar para cor mais clara (minutos)",
     "custo_hora_padrao": "Custos: hora-máquina padrão (R$/h)",
     "ctx_op": "Chave do contexto com o nº da OP",
     "ctx_molde": "Chave do contexto com o molde",

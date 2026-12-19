@@ -126,7 +126,10 @@
       <label>Nome<input name="nome" required maxlength="80" placeholder="ex.: Lubrificação geral"></label>
       <label>A cada (dias)<input name="intervalo_dias" type="number" min="1" max="3650" required placeholder="ex.: 30"></label>
       <label>Última feita <span class="hint">(opcional)</span><input name="ultima" type="date"></label>
+      <label class="mp-extr" hidden>ou a cada (horas de rosca) <span class="hint">(opcional)</span><input name="intervalo_horas" type="number" min="1" max="200000" step="any" placeholder="ex.: 2000"></label>
+      <label class="mp-extr" hidden>ou a cada (kg extrudados) <span class="hint">(opcional)</span><input name="intervalo_kg" type="number" min="1" max="100000000" step="any" placeholder="ex.: 500000"></label>
     </div>
+    <p class="hint mp-extr" hidden style="margin:0;">Extrusora: vence o que chegar primeiro — os dias, as horas de rosca girando com material ou os kg extrudados desde a última. A data da próxima por horas ou kg é estimada pelo ritmo dos últimos 14 dias.</p>
     <label>Checklist <span class="hint">(uma tarefa por linha; vira a lista da OS)</span>
       <textarea name="tarefas" rows="6" maxlength="8000" placeholder="Conferir nível do óleo hidráulico&#10;Lubrificar colunas e articulações&#10;Limpar filtro do trocador de calor"></textarea></label>
     <label style="flex-direction:row; align-items:center; gap:6px;"><input type="checkbox" name="ativo" checked style="height:auto;"> Ativo</label>
@@ -207,8 +210,11 @@ async function manutencaoAba() {
   const prev = d.preventivas.filter(p => !mid || p.maquina_id === mid || p.origem === 'molde');
   $('man-prev').innerHTML = prev.length ? prev.map(p => {
     const [cls, rot] = MAN_PREV[p.situacao] || ['', p.situacao];
+    const uso = [p.intervalo_horas ? `${num(p.horas_desde)} de ${num(p.intervalo_horas)} h de rosca` : '',
+                 p.intervalo_kg ? `${num(p.kg_desde)} de ${num(p.intervalo_kg)} kg` : ''].filter(Boolean);
     const quando = p.origem === 'maquina'
-      ? `a cada ${p.intervalo_dias} dia(s) · próxima ${hora(p.proxima_ms)}${p.ultima_ms ? ' <span class="hint">(última ' + hora(p.ultima_ms) + ')</span>' : ''}`
+      ? `a cada ${p.intervalo_dias} dia(s)${uso.length ? ' · ' + uso.join(' · ') : ''} · ${manProxima(p)}`
+        + (p.ultima_ms ? ' <span class="hint">(última ' + hora(p.ultima_ms) + ')</span>' : '')
       : `${num(p.batidas_desde)} de ${num(p.intervalo_ciclos)} batidas`;
     const acoes = [];
     if (!p.os_aberta && MAN_ABRE && p.situacao !== 'ok') acoes.push(`<button type="button" class="btn-secondary" style="padding:2px 10px;" data-prev-os="${p.origem}:${p.id}">abrir OS</button>`);
@@ -260,13 +266,14 @@ function manAlertas(d, id, comLink) {
   const el = $(id);
   if (!el) return;
   const v = d.preventivas_vencidas || (d.preventivas || []).filter(p => p.situacao === 'vencida' && p.origem === 'maquina')
-    .map(p => ({maquina: p.alvo, nome: p.nome, os_aberta: p.os_aberta}));
+    .map(p => ({maquina: p.alvo, nome: p.nome, os_aberta: p.os_aberta, vence_por: p.vence_por}));
   const u = d.urgentes || (d.abertas || []).filter(o => o.prioridade === 'urgente').map(o => ({id: o.id, alvo: o.alvo, problema: o.problema}));
   el.hidden = !v.length && !u.length;
   if (el.hidden) return;
   const partes = [];
   if (u.length) partes.push(`<strong>OS urgente:</strong> ${u.slice(0, 5).map(o => `OS ${o.id} — ${esc(o.alvo)}: ${esc(o.problema)}`).join('; ')}${u.length > 5 ? ` e mais ${u.length - 5}` : ''}.`);
-  if (v.length) partes.push(`<strong>Preventiva de máquina vencida:</strong> ${v.slice(0, 6).map(p => `${esc(p.maquina)} — ${esc(p.nome)}${p.os_aberta ? ' (OS ' + p.os_aberta + ' aberta)' : ''}`).join('; ')}${v.length > 6 ? ` e mais ${v.length - 6}` : ''}.`);
+  const pelo = {horas: ' (pelas horas de rosca)', kg: ' (pelos kg)'};
+  if (v.length) partes.push(`<strong>Preventiva de máquina vencida:</strong> ${v.slice(0, 6).map(p => `${esc(p.maquina)} — ${esc(p.nome)}${pelo[p.vence_por] || ''}${p.os_aberta ? ' (OS ' + p.os_aberta + ' aberta)' : ''}`).join('; ')}${v.length > 6 ? ` e mais ${v.length - 6}` : ''}.`);
   el.innerHTML = partes.join('<br>') + (comLink ? ' <a href="#manutencao" onclick="mostrar(\'manutencao\'); return false;">Ver manutenção</a>' : '');
 }
 async function alertasManutencao() {
@@ -368,26 +375,45 @@ $('mo-cancelar-os').onclick = () => {
   if (motivo && motivo.trim()) manAcao('/cancelar', {motivo}, true);
 };
 
+function manProxima(p) {     // vencida pelas horas/kg não tem data; data de outro ano leva o ano
+  if (p.situacao === 'vencida' && p.vence_por && p.vence_por !== 'dias')
+    return `<strong>venceu ${p.vence_por === 'kg' ? 'pelos kg' : 'pelas horas de rosca'}</strong>`;
+  const outroAno = new Date(p.proxima_ms).getFullYear() !== new Date().getFullYear();
+  return `próxima ${outroAno ? new Date(p.proxima_ms).toLocaleDateString('pt-BR') : hora(p.proxima_ms)}`
+    + (p.proxima_por && p.proxima_por !== 'dias' ? ' <span class="hint">(estimada pelo ritmo)</span>' : '');
+}
+
 /* ---- planos ---- */
+function planoExtrusora() {   // horas de rosca e kg só na extrusora
+  const f = $('form-man-plano'), m = MAN.opcoes.maquinas.find(x => x.id === +f.maquina_id.value);
+  const extr = !!m && m.tipo === 'extrusora';
+  document.querySelectorAll('#form-man-plano .mp-extr').forEach(el => el.hidden = !extr);
+  return extr;
+}
+$('form-man-plano').maquina_id.onchange = planoExtrusora;
 function abrirPlano(id) {
   const f = $('form-man-plano'), p = id ? MAN.painel.preventivas.find(x => x.origem === 'maquina' && x.id === id) : null;
-  f.maquina_id.innerHTML = MAN.opcoes.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
+  f.maquina_id.innerHTML = MAN.opcoes.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}${m.tipo === 'extrusora' ? ' (extrusora)' : ''}</option>`).join('');
+  f.intervalo_horas.value = ''; f.intervalo_kg.value = '';
   f.plano_id.value = id || '';
   $('mp-titulo').textContent = id ? 'Editar plano de preventiva' : 'Novo plano de preventiva';
   $('mp-erro').textContent = '';
   $('mp-excluir').hidden = !id;
-  f.ultima.value = ''; f.ativo.checked = true;
+  f.ultima.value = ''; f.ultima.dataset.orig = ''; f.ativo.checked = true;
   if (!id) {
     f.maquina_id.value = $('man-maquina').value || (MAN.opcoes.maquinas[0] || {}).id || '';
     f.nome.value = ''; f.intervalo_dias.value = ''; f.tarefas.value = '';
+    planoExtrusora();
     $('dlg-man-plano').showModal();
     return;
   }
   jget('/api/mes/manutencao/planos?maquina_id=' + p.maquina_id).then(lista => {
     const pl = lista.find(x => x.id === id);
     f.maquina_id.value = pl.maquina_id; f.nome.value = pl.nome; f.intervalo_dias.value = pl.intervalo_dias;
+    f.intervalo_horas.value = pl.intervalo_horas ?? ''; f.intervalo_kg.value = pl.intervalo_kg ?? '';
     f.tarefas.value = pl.tarefas; f.ativo.checked = !!pl.ativo;
-    if (pl.ultima_ms) f.ultima.value = manLocal(pl.ultima_ms).slice(0, 10);
+    planoExtrusora();
+    if (pl.ultima_ms) f.ultima.value = f.ultima.dataset.orig = manLocal(pl.ultima_ms).slice(0, 10);
     $('dlg-man-plano').showModal();
   });
 }
@@ -398,7 +424,10 @@ $('form-man-plano').onsubmit = async ev => {
   try {
     await post('/api/mes/manutencao/planos', {id: f.plano_id.value ? +f.plano_id.value : null, maquina_id: +f.maquina_id.value,
       nome: f.nome.value, intervalo_dias: +f.intervalo_dias.value, tarefas: f.tarefas.value, ativo: f.ativo.checked,
-      ...(f.ultima.value ? {ultima_ms: manMs(f.ultima.value + 'T12:00')} : {})});
+      // fora da extrusora vão vazios (a injetora conta só por dias)
+      intervalo_horas: planoExtrusora() ? f.intervalo_horas.value : '', intervalo_kg: planoExtrusora() ? f.intervalo_kg.value : '',
+      // a data só vai se mudou: regravar ao meio-dia mexeria na conta das horas e dos kg desde a última
+      ...(f.ultima.value && f.ultima.value !== f.ultima.dataset.orig ? {ultima_ms: manMs(f.ultima.value + 'T12:00')} : {})});
     $('dlg-man-plano').close();
     manutencaoAba();
   } catch (e) { $('mp-erro').textContent = e.message; }

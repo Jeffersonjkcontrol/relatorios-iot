@@ -43,6 +43,7 @@ _SQL = """
     SELECT o.*,
            p.codigo AS produto_codigo, p.descricao AS produto_descricao, p.unidade AS produto_unidade,
            p.ciclo_padrao_s AS produto_ciclo_s, p.cavidades AS produto_cavidades,
+           p.cor AS produto_cor, p.cor_tom AS produto_cor_tom,
            m.codigo AS molde_codigo, m.descricao AS molde_descricao,
            m.cavidades AS molde_cavidades, m.ciclo_padrao_s AS molde_ciclo_s,
            q.codigo AS maquina_codigo, q.nome AS maquina_nome,

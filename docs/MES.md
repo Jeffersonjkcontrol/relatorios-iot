@@ -356,8 +356,17 @@ num calendário.
 - **Troca de molde**: entre OPs de moldes diferentes (ou produtos diferentes, sem
   molde) entra o tempo de *PCP: troca de molde* (Configurações → MES, padrão 60 min).
   Na **extrusora** a troca é de produto ou de matriz (o molde da OP): OPs seguidas
-  do mesmo produto na mesma matriz não têm troca. A ordem das cores (claro →
-  escuro) não é sugerida — vale a fila que o PCP arrastar.
+  do mesmo produto na mesma matriz não têm troca.
+- **Cores na extrusora**: o produto tem cor e **tom** (0 = natural ou mais claro …
+  9 = preto; Configurações → Produtos, com o módulo Extrusão). Voltar para um tom
+  mais claro que o da OP anterior soma a **purga** à troca (*PCP: purga*,
+  Configurações → Coleta MES, padrão 60 min): barra listrada laranja no Gantt, chip
+  "purga" no cartão e "N purgas" no cabeçalho da fila. O botão **ordenar por cor
+  (claro → escuro)** da fila da extrusora grava a ordem a partir da cor que está
+  rodando: o mesmo produto dela primeiro, os tons iguais ou mais escuros, e uma
+  volta só para os mais claros; no mesmo tom, mesmo produto e matriz ficam juntos e
+  o prazo mais cedo vai antes; OP de produto sem tom vai para o fim. Depois dá para
+  arrastar à vontade. Na injetora a cor não muda nada.
 - A **extrusora só recebe OP em kg**: pela tela (nova OP, editar, mover no PCP), OP
   de produto em peças não vai para ela; a que vier do ERP aparece marcada
   "produto em peças numa extrusora", fora do Gantt.
@@ -589,6 +598,13 @@ Nunca bloqueia a produção.
   por linha) que vira a lista da OS. Situação *em dia*, *perto* (falta 10% do
   intervalo, no máximo 7 dias) ou *vencida* (alerta na Visão geral). Concluir a OS
   do plano marca o plano como feito; a próxima conta a partir daí.
+- **Na extrusora, também por horas de rosca ou kg**: o plano pode ter, além dos
+  dias, *a cada N horas de rosca* (girando com material: rosca em vazio e parada não
+  contam) e/ou *a cada N kg extrudados* (refugo incluído), desde a última. Vence o que
+  chegar primeiro; *perto* a partir de 90% das horas ou dos kg. A data da próxima por
+  horas/kg é estimada pelo ritmo dos últimos 14 dias (ou dos dias com coleta, se ela
+  começou depois) e o aviso diz "vencida pelos kg" ou "pelas horas de rosca". As
+  somas são refeitas a cada 5 minutos. Na injetora o plano continua só por dias.
 - **Preventiva do molde** continua por batidas (cadastro do molde) e aparece na
   mesma lista de preventivas; concluir a OS preventiva do molde zera a contagem.
 - **Indicadores por máquina** no período: falhas, tempo parado por falha, % do

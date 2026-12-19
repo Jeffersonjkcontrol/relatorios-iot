@@ -8,8 +8,10 @@ Como a programação é calculada (sempre na hora, nada fica gravado além da fi
   a vazão nominal (kg/h) do produto nela, senão a vazão padrão dela.
 - Troca de molde entre OPs seguidas com molde diferente (ou produto diferente,
   quando o molde não está informado) consome `pcp_setup_min` minutos. Na
-  extrusora, a troca é de produto ou de matriz (o molde da OP, quando informado).
-  A ordem das cores (claro → escuro) não entra: a fila é a que o PCP arrastou.
+  extrusora, a troca é de produto ou de matriz (o molde da OP, quando informado),
+  e a que volta para uma cor mais clara (tom menor no cadastro do produto) soma
+  `pcp_purga_min`. "Ordenar por cor" (`ordenar_por_cor`) põe a fila da extrusora do
+  claro ao escuro, a partir da cor que está rodando; sem ele vale a fila arrastada.
 - A extrusora só programa OP em kg: OP de produto em peças não vai para a fila
   dela pela tela, e a que já estiver lá fica marcada, fora do gráfico.
 - O tempo só corre dentro dos turnos cadastrados (sem turnos: 24 h por dia).
@@ -100,6 +102,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
     turnos = cadastros.turnos_ativos()
     cal = Calendario(agora, turnos)
     setup_ms = max(0, config.get_int("pcp_setup_min", 60)) * 60_000
+    purga_ms = max(0, config.get_int("pcp_purga_min", 60)) * 60_000
     ops = ordens.listar(status=list(ordens.ABERTAS), limite=5000)
     with get_conn() as c:
         previsao.prever(c, ops, agora)
@@ -137,6 +140,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
         mid = m["id"] if m else None
         fila = sorted(filas.get(mid, []), key=chave)
         cursor, anterior, barras, ocupado = agora, None, [], 0
+        tom_ant, purgas = None, 0                  # extrusora: tom da cor da OP anterior
         for o in fila:
             unidade = o.get("unidade") or unidades.PC
             b = {"ordem_id": o["id"], "numero": o["numero"], "status": o["status"],
@@ -144,6 +148,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
                  "produto": o["produto_descricao"] or o["produto_codigo"] or "",
                  "produto_codigo": o["produto_codigo"], "molde_codigo": o["molde_codigo"], "cliente": o["cliente"],
                  "pedido": o["pedido"], "quantidade": o["quantidade"], "boas": o["qtd_boas"],
+                 "cor": o.get("produto_cor") or "", "cor_tom": o.get("produto_cor_tom"), "purga": False,
                  "unidade": unidade, "sigla": unidades.sigla(unidade),
                  "restante": o["restante"], "prazo": o["data_fim_prev"], "prioridade": o["prioridade"],
                  "ciclo_s": o["ciclo_efetivo_s"], "cavidades": o["cavidades_efetivas"],
@@ -174,10 +179,17 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             # extrusora: produto (cor, receita) ou matriz diferente é troca; injetora: o molde
             identidade = (o["molde_id"], o["produto_id"]) if mid in extrusoras \
                 else o["molde_id"] or ("p", o["produto_id"])
-            if anterior is not None and identidade != anterior and setup_ms and not b["rodando"]:
-                b["setup_ini_ms"], b["setup_fim_ms"] = cal.avancar(cursor, setup_ms)
+            tom = o.get("produto_cor_tom") if mid in extrusoras else None
+            troca = anterior is not None and identidade != anterior and not b["rodando"]
+            # extrusora voltando para uma cor mais clara: a troca leva a purga
+            b["purga"] = troca and tom is not None and tom_ant is not None and tom < tom_ant
+            duracao_troca = setup_ms + (purga_ms if b["purga"] else 0)
+            if troca and duracao_troca:
+                b["setup_ini_ms"], b["setup_fim_ms"] = cal.avancar(cursor, duracao_troca)
                 ocupado += cal.disponivel(max(b["setup_ini_ms"], semana[0]), min(b["setup_fim_ms"], semana[1]))
                 cursor = b["setup_fim_ms"]
+            purgas += b["purga"]
+            tom_ant = tom
             dur = int(o["restante"] / ritmo * HORA_MS)
             b["inicio_ms"], b["fim_ms"] = cal.avancar(cursor, dur)
             if b["rodando"]:
@@ -194,13 +206,14 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             sem_maquina = barras
             continue
         resultado.append({"id": mid, "codigo": m["codigo"], "nome": m["nome"] or m["codigo"],
-                          "tipo": m.get("tipo") or "injetora", "ops": barras,
+                          "tipo": m.get("tipo") or "injetora", "ops": barras, "purgas": purgas,
                           "fim_ms": cursor if barras else None,
                           "carga_semana_h": round(ocupado / HORA_MS, 1),
                           "disponivel_semana_h": round(disp_semana / HORA_MS, 1),
                           "carga_pct": round(ocupado / disp_semana * 100) if disp_semana else None})
     vista_fim = agora + max(1, min(dias_vista, 60)) * DIA_MS
-    return {"agora": agora, "vista_fim_ms": vista_fim, "setup_min": setup_ms // 60_000, "com_turnos": bool(turnos),
+    return {"agora": agora, "vista_fim_ms": vista_fim, "setup_min": setup_ms // 60_000,
+            "purga_min": purga_ms // 60_000, "com_turnos": bool(turnos),
             "janelas": [list(j) for j in janelas_de_trabalho(agora, vista_fim, turnos)] if turnos else [],
             "maquinas": resultado, "sem_maquina": sem_maquina,
             "resumo": {"ops": sum(len(m["ops"]) for m in resultado) + len(sem_maquina), "atrasadas": atrasadas,
@@ -274,3 +287,58 @@ def sequenciar(maquina_id: int | None, ordem_ids: list, usuario: str = "") -> No
             c.execute("UPDATE ordens SET maquina_id = ?, prioridade = ?, atualizado_ms = ? WHERE id = ?",
                       (novo, posicao, agora, o["id"]))
             posicao += 10
+
+
+# ------------------------------------------------------------ ordem de cores
+def _grupo_cor(b: dict) -> tuple:
+    return b.get("cor_tom"), b.get("molde_codigo"), b.get("produto_codigo")
+
+
+def ordem_por_cor(fila: list[dict], rodando: dict | None = None) -> list[dict]:
+    """A fila da extrusora do claro ao escuro (tom do cadastro do produto, 0 a 9).
+
+    Começa na cor que está rodando: primeiro os tons iguais ou mais escuros que ela
+    (o mesmo produto dela antes de tudo, sem troca), depois uma volta só para os mais
+    claros (uma purga). No mesmo tom, o mesmo produto na mesma matriz fica junto e os
+    grupos seguem o prazo mais cedo. OP de produto sem tom vai para o fim, na ordem
+    em que estava."""
+    tom_atual = rodando.get("cor_tom") if rodando else None
+    atual = _grupo_cor(rodando) if rodando else None
+
+    def prazo(b: dict) -> float:
+        return _prazo_ms(b.get("prazo")) or float("inf")
+
+    grupos: dict[tuple, list[tuple[int, dict]]] = {}
+    for pos, b in enumerate(fila):
+        if b.get("cor_tom") is not None:
+            grupos.setdefault(_grupo_cor(b), []).append((pos, b))
+
+    def volta(tom: int) -> tuple[int, int]:
+        return (0, tom) if tom_atual is None or tom >= tom_atual else (1, tom)
+
+    chaves = sorted(grupos, key=lambda k: (volta(k[0]), k != atual, min(prazo(b) for _, b in grupos[k]),
+                                           grupos[k][0][0]))
+    em_ordem = [b for k in chaves for _, b in sorted(grupos[k], key=lambda x: (prazo(x[1]), x[0]))]
+    return em_ordem + [b for b in fila if b.get("cor_tom") is None]
+
+
+def ordenar_por_cor(maquina_id, usuario: str = "") -> dict:
+    """Grava a fila da extrusora na ordem de `ordem_por_cor`; a OP que está rodando
+    continua no topo e dá a cor de partida."""
+    try:
+        mid = int(maquina_id)
+    except (TypeError, ValueError):
+        raise ValueError("Escolha a extrusora.")
+    m = next((x for x in programar()["maquinas"] if x["id"] == mid), None)
+    if not m:
+        raise ValueError("Máquina não encontrada.")
+    if m["tipo"] != "extrusora":
+        raise ValueError(f"A {m['nome']} não é uma extrusora: a ordem por cor vale para a fila de uma extrusora.")
+    rodando = [b for b in m["ops"] if b["rodando"]]
+    fila = [b for b in m["ops"] if not b["rodando"]]
+    nova = ordem_por_cor(fila, rodando[0] if rodando else None)
+    ids = list(dict.fromkeys(b["ordem_id"] for b in nova))
+    if ids:
+        sequenciar(mid, ids, usuario)
+    # para o aviso "cadastre o tom": OP sem produto (a que a coleta abriu pelo cartão) não conta
+    return {"ordem_ids": ids, "sem_tom": sum(1 for b in fila if b.get("cor_tom") is None and b.get("produto_codigo"))}

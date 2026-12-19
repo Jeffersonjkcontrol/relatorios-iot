@@ -998,4 +998,15 @@ INSERT INTO extrusao_k_historico (maquina_id, produto_id, k, origem, usuario, cr
     SELECT maquina_id, produto_id, k, 'cadastro', atualizado_por, atualizado_ms FROM extrusao_vazoes;
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17]
+# Extrusão, Fase 5 (docs/PLANO_EXTRUSAO.md): a cor do produto, para o PCP pôr a fila
+# da extrusora do claro ao escuro, e a preventiva da máquina também por horas de
+# rosca ou por kg extrudados (o que vencer primeiro, junto com os dias).
+V18 = """
+ALTER TABLE produtos ADD COLUMN cor TEXT NOT NULL DEFAULT '';            -- nome da cor (ex.: Azul 2045)
+ALTER TABLE produtos ADD COLUMN cor_tom INTEGER CHECK (cor_tom BETWEEN 0 AND 9);  -- 0 = mais claro, 9 = mais escuro
+
+ALTER TABLE manut_planos ADD COLUMN intervalo_horas REAL CHECK (intervalo_horas > 0);  -- horas de rosca
+ALTER TABLE manut_planos ADD COLUMN intervalo_kg REAL CHECK (intervalo_kg > 0);        -- kg extrudados
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18]

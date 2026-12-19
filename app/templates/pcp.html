@@ -21,6 +21,8 @@
   .g-justa { background: var(--warning); color: #1f1300; }
   .g-atrasada { background: var(--danger); }
   .g-setup { background: repeating-linear-gradient(135deg, var(--border-strong) 0 4px, var(--surface-2) 4px 8px); border: 1px solid var(--border-strong); color: var(--text-subtle); box-shadow: none; }
+  .g-purga { background: repeating-linear-gradient(135deg, var(--warning) 0 4px, var(--surface-2) 4px 8px); border: 1px solid var(--warning); color: var(--text-subtle); box-shadow: none; }
+  .tom { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--border-strong); margin-right: 4px; vertical-align: -1px; }
   .legenda { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-2); font-size: var(--fs-sm); color: var(--text-subtle); }
   .legenda i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
   .filas { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--space-3); }
@@ -45,7 +47,7 @@
 <div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
   <div style="flex:1; min-width:260px;">
     <h1>PCP — programação da produção</h1>
-    <p>A fila de cada máquina vira um calendário: a OP que está rodando segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades (na extrusora, pela vazão nominal em kg/h), só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes (na extrusora, de produto ou matriz). Arraste as OPs para mudar a ordem ou a máquina.</p>
+    <p>A fila de cada máquina vira um calendário: a OP que está rodando segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades (na extrusora, pela vazão nominal em kg/h), só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes (na extrusora, de produto ou matriz, mais a purga quando volta para uma cor mais clara). Arraste as OPs para mudar a ordem ou a máquina.</p>
   </div>
   <label style="flex:0 0 150px;">Horizonte
     <select id="dias"><option value="7">7 dias</option><option value="14" selected>14 dias</option><option value="30">30 dias</option></select>
@@ -65,14 +67,14 @@
   <div class="legenda">
     <span><i class="g-rodando"></i>rodando agora</span><span><i class="g-normal"></i>na fila</span>
     <span><i class="g-justa"></i>termina a menos de 24 h do prazo</span><span><i class="g-atrasada"></i>termina depois do prazo</span>
-    <span><i class="g-setup"></i><span id="leg-setup">troca de molde</span></span><span id="leg-turno"><i class="g-fora" style="position:static; display:inline-block;"></i>fora de turno</span>
+    <span><i class="g-setup"></i><span id="leg-setup">troca de molde</span></span><span id="leg-purga" hidden><i class="g-purga"></i>troca com purga (volta para cor mais clara)</span><span id="leg-turno"><i class="g-fora" style="position:static; display:inline-block;"></i>fora de turno</span>
   </div>
   <p class="hint" id="gantt-aviso" style="margin-top:var(--space-2);"></p>
 </div>
 
 <div class="card">
   <h2 class="card-titulo">Filas por máquina</h2>
-  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está rodando fica no topo e não muda de lugar. Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde.</p>
+  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está rodando fica no topo e não muda de lugar. Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde. Na extrusora, <em>ordenar por cor</em> põe a fila do claro ao escuro pelo tom do produto (Configurações → Produtos); voltar para uma cor mais clara soma a purga (<em>PCP: purga</em>).</p>
   <p class="status" id="filas-msg"></p>
   <div class="filas" id="filas"></div>
 </div>
@@ -96,8 +98,16 @@ function classe(b) {
   if (b.folga_h != null && b.folga_h < 24) return 'justa';
   return 'normal';
 }
+const tomCor = t => `hsl(40 12% ${Math.round(95 - t * 9.5)}%)`;   // 0 = natural/claro … 9 = preto
+function corChip(b) {
+  if (!b.cor && b.cor_tom == null) return '';
+  const tit = b.cor_tom == null ? 'Sem tom no cadastro do produto: não entra na ordem por cor' : `Tom ${b.cor_tom} (0 = mais claro, 9 = mais escuro)`;
+  return `<span class="chip" title="${tit}">${b.cor_tom != null ? `<i class="tom" style="background:${tomCor(b.cor_tom)}"></i>` : ''}${esc(b.cor || 'tom ' + b.cor_tom)}</span>`;
+}
 function dica(b) {
   return [`${b.numero} — ${b.produto_codigo || ''} ${b.produto}`, b.cliente ? `Cliente: ${b.cliente}${b.pedido ? ' · pedido ' + b.pedido : ''}` : '',
+    b.cor || b.cor_tom != null ? `Cor: ${b.cor || '—'}${b.cor_tom != null ? ` (tom ${b.cor_tom} de 0 a 9)` : ''}` : '',
+    b.purga ? `Antes dela: troca com purga (volta para cor mais clara, +${dados.purga_min} min)` : '',
     b.unidade === 'KG' ? `Faltam ${num(b.restante, 3)} de ${num(b.quantidade, 3)} kg` : `Faltam ${num(b.restante)} de ${num(b.quantidade)} peças`,
     b.ritmo_h ? `${num(b.ritmo_h, b.unidade === 'KG' ? 1 : 0)} ${b.unidade === 'KG' ? 'kg' : 'peças'}/h (${b.base === 'teorico' ? (b.unidade === 'KG' ? 'vazão nominal' : 'ciclo padrão') : 'ritmo real'}) · ${num(b.horas, 1)} h` : '',
     b.inicio_ms ? `De ${quando(b.inicio_ms)} até ${quando(b.fim_ms)}` : '', b.prazo ? `Prazo: ${dataBR(b.prazo)}${b.folga_h != null ? ` (folga ${num(b.folga_h, 1)} h)` : ''}` : '',
@@ -119,7 +129,8 @@ function kpis() {
     st('Sem máquina', r.sem_maquina, r.sem_maquina ? 'warning' : '') + st('Sem ciclo padrão', r.sem_ciclo, r.sem_ciclo ? 'warning' : '') +
     (r.sem_vazao ? st('Sem vazão nominal (kg)', r.sem_vazao, 'warning') : '') +
     st('Máquina mais carregada (7 dias)', maior ? `${esc(maior.nome)} · ${maior.carga_pct}%` : '—', maior && maior.carga_pct > 100 ? 'danger' : '') +
-    st('Calendário', dados.com_turnos ? `turnos · troca ${dados.setup_min} min` : `24 h · troca ${dados.setup_min} min`);
+    st('Calendário', `${dados.com_turnos ? 'turnos' : '24 h'} · troca ${dados.setup_min} min` +
+       (ms.some(m => m.tipo === 'extrusora') ? ` · purga ${dados.purga_min} min` : ''));
 }
 
 function gantt() {
@@ -128,7 +139,7 @@ function gantt() {
   const W = Math.round(span / HORA * pxh);
   const x = t => (Math.max(ini, Math.min(fim, t)) - ini) / span * W;
   const ms = dados.maquinas;
-  $('gantt-nomes').innerHTML = '<div></div>' + ms.map(m => `<div title="${esc(m.nome)}"><strong>${esc(m.nome)}</strong><small>${m.ops.length} OP · carga 7 d ${m.carga_pct ?? '—'}%</small></div>`).join('');
+  $('gantt-nomes').innerHTML = '<div></div>' + ms.map(m => `<div title="${esc(m.nome)}"><strong>${esc(m.nome)}</strong><small>${m.ops.length} OP · carga 7 d ${m.carga_pct ?? '—'}%${m.purgas ? ` · ${m.purgas} purga${m.purgas > 1 ? 's' : ''}` : ''}</small></div>`).join('');
   let h = '';
   // eixo de dias
   const d0 = new Date(ini); d0.setHours(0, 0, 0, 0);
@@ -147,10 +158,11 @@ function gantt() {
   }
   $('leg-turno').hidden = !foras;
   $('leg-setup').textContent = ms.some(m => m.tipo === 'extrusora') ? 'troca de molde / de produto (extrusora)' : 'troca de molde';
+  $('leg-purga').hidden = !ms.some(m => m.purgas);
   ms.forEach((m, i) => {
     h += `<div class="g-linha" style="top:${30 + i * 40}px">`;
     for (const b of m.ops) {
-      if (b.setup_ini_ms && b.setup_ini_ms < fim) h += `<div class="g-barra g-setup" style="left:${x(b.setup_ini_ms)}px; width:${Math.max(2, x(b.setup_fim_ms) - x(b.setup_ini_ms))}px" title="${m.tipo === 'extrusora' ? 'Troca de produto' : 'Troca de molde'} antes da ${esc(b.numero)}"></div>`;
+      if (b.setup_ini_ms && b.setup_ini_ms < fim) h += `<div class="g-barra ${b.purga ? 'g-purga' : 'g-setup'}" style="left:${x(b.setup_ini_ms)}px; width:${Math.max(2, x(b.setup_fim_ms) - x(b.setup_ini_ms))}px" title="${b.purga ? 'Troca de produto com purga (volta para cor mais clara)' : m.tipo === 'extrusora' ? 'Troca de produto' : 'Troca de molde'} antes da ${esc(b.numero)}"></div>`;
       if (!b.inicio_ms || b.inicio_ms >= fim) continue;
       const w = Math.max(3, x(b.fim_ms) - x(b.inicio_ms));
       h += `<div class="g-barra g-${classe(b)}" style="left:${x(b.inicio_ms)}px; width:${w}px" title="${esc(dica(b))}">${w > 36 ? esc(b.numero) + (b.fim_ms > fim ? ' →' : '') : ''}</div>`;
@@ -171,21 +183,24 @@ function gantt() {
 function cartao(b) {
   const cls = classe(b), mover = PODE_MUDAR && !b.rodando;
   const chips = (b.rodando ? '<span class="chip chip-ok">rodando</span>' : '') + (b.atrasada ? '<span class="chip chip-critico">atrasa</span>' : '') +
-    (b.aviso && b.aviso !== 'sem máquina' ? `<span class="chip chip-alerta">${esc(b.aviso)}</span>` : '');
+    (b.aviso && b.aviso !== 'sem máquina' ? `<span class="chip chip-alerta">${esc(b.aviso)}</span>` : '') +
+    (b.purga ? '<span class="chip chip-alerta" title="Volta para uma cor mais clara: a troca antes dela leva a purga">purga</span>' : '');
   const opcoes = '<option value="">mover para…</option>' + dados.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('') + '<option value="sem">sem máquina</option>';
   return `<li class="op-card ${cls}" data-id="${b.ordem_id}" data-rodando="${b.rodando ? 1 : 0}" draggable="${mover}" title="${esc(dica(b))}">
     <div class="l1"><strong>${esc(b.numero)}</strong>${b.peca ? ` <span class="chip" title="Peça do conjunto">${esc(b.peca)}</span>` : ''}${chips}</div>
-    <div>${esc(b.produto)}</div>
+    <div>${esc(b.produto)}${corChip(b) ? ' ' + corChip(b) : ''}</div>
     <div class="hint">${b.restante != null ? `faltam ${b.unidade === 'KG' ? num(b.restante, 3) + ' kg' : num(b.restante) + ' pç'}` : ''}${b.horas != null ? ` · ${num(b.horas, 1)} h` : ''}${b.fim_ms ? ` · fim ${quando(b.fim_ms)}` : ''}${b.prazo ? ` · prazo ${dataBR(b.prazo)}` : ''}${b.cliente ? `<br>${esc(b.cliente)}${b.pedido ? ' · ' + esc(b.pedido) : ''}` : ''}</div>
     ${mover ? `<div class="acoes"><button type="button" class="btn-ghost" data-sobe title="Subir">▲</button><button type="button" class="btn-ghost" data-desce title="Descer">▼</button>${b.peca ? '' : `<select data-mover>${opcoes}</select>`}</div>` : ''}</li>`;
 }
 
 function filas() {
-  const cols = dados.maquinas.map(m => ({id: m.id, nome: m.nome, ops: m.ops,
-    info: m.fim_ms ? `livre ${quando(m.fim_ms)}` : 'livre'}));
+  const cols = dados.maquinas.map(m => ({id: m.id, nome: m.nome, ops: m.ops, extr: m.tipo === 'extrusora',
+    info: (m.fim_ms ? `livre ${quando(m.fim_ms)}` : 'livre') + (m.purgas ? ` · ${m.purgas} purga${m.purgas > 1 ? 's' : ''}` : '')}));
   cols.push({id: '', nome: 'Sem máquina', ops: dados.sem_maquina, info: dados.sem_maquina.length ? 'escolha uma máquina' : ''});
   $('filas').innerHTML = cols.map(c => `<div class="fila" data-maq="${c.id}"><h3>${esc(c.nome)} <small>${esc(c.info)}</small></h3>
+    ${PODE_MUDAR && c.extr && c.ops.filter(b => !b.rodando).length > 1 ? `<button type="button" class="btn-link" data-ordenar-cor="${c.id}" style="align-self:flex-start; margin:0 4px 6px;" title="Do claro ao escuro pelo tom do produto, a partir da cor que está rodando">ordenar por cor (claro → escuro)</button>` : ''}
     <ol>${c.ops.map(cartao).join('') || '<li class="hint" style="padding:6px;">vazia</li>'}</ol></div>`).join('');
+  document.querySelectorAll('[data-ordenar-cor]').forEach(bt => bt.onclick = () => ordenarCor(+bt.dataset.ordenarCor));
   if (!PODE_MUDAR) return;
   document.querySelectorAll('.op-card[draggable="true"]').forEach(li => {
     li.addEventListener('dragstart', ev => { arrastando = li; li.classList.add('arrastando'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', li.dataset.id); });
@@ -211,6 +226,20 @@ function filas() {
     f.addEventListener('dragleave', ev => { if (!f.contains(ev.relatedTarget)) f.classList.remove('alvo'); });
     f.addEventListener('drop', ev => { ev.preventDefault(); f.classList.remove('alvo'); if (arrastando) gravar(f); });
   });
+}
+
+async function ordenarCor(maquinaId) {
+  const m = dados.maquinas.find(x => x.id === maquinaId);
+  if (!confirm(`Reordenar a fila da ${m ? m.nome : 'extrusora'} do claro ao escuro?\n\nA OP que está rodando fica no topo e dá a cor de partida. O mesmo produto fica junto e, no mesmo tom, vai antes o prazo mais cedo. OPs de produto sem tom de cor vão para o fim.`)) return;
+  $('filas-msg').textContent = 'Ordenando…';
+  try {
+    const r = await fetch('/api/mes/pcp/ordenar-cor', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({maquina_id: maquinaId})});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    $('filas-msg').textContent = 'Fila ordenada por cor.' + (d.sem_tom ? ` ${d.sem_tom} OP(s) de produto sem tom de cor ficaram no fim: cadastre o tom em Configurações → Produtos.` : '');
+  } catch (e) { $('filas-msg').textContent = 'Não ordenou: ' + e.message; }
+  carregar();
 }
 
 async function gravar(fila) {
