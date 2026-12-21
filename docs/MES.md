@@ -41,7 +41,7 @@ a legenda dos cartões são configuráveis por empresa.
 | Cartão da qualidade | `quali_rfid` | aprovado / reprovado |
 | Cavidades | `cavidade` | peças por ciclo |
 | Tempo de alerta de parada | `alertaparada` | quanto recuar o início da parada (regra 3) |
-| Refugo apontado na máquina | `refugo` | refugo da OP; contexto `unidade`: `peca` ou `kilo` (seção 6c) |
+| Refugo apontado na máquina | `refugo` | refugo da OP; contexto `unidade`: `peca` ou `kilo` e, se vier, a OP (`op_rfid`) (seção 6c) |
 | Diagnóstico | `cont_bloq`, `reset_reason` | contagem bloqueada, reinícios |
 | Rotação do motor (extrusora) | `rpm` | kg, situação e paradas da extrusora (seção 6h5) |
 | Totalizador de rotações (extrusora) | `rotacoes` | kg da extrusora, quando é a fonte |
@@ -296,14 +296,20 @@ omitido para o número ficar legível de longe.
   da entrega.
 - **Refugo** apontado pela tela exige motivo (pelo ERP continua opcional).
 - **Refugo digitado na própria máquina** (firmware com tela, variável `refugo`, valor
-  e contexto `unidade`: `peca` ou `kilo`): entra sozinho como refugo da OP que estava
-  rodando naquele instante (sem OP, da máquina), sem motivo e com "máquina" em quem
-  apontou. Vale para injetora e extrusora. Kg numa OP contada em peças (ou o
-  contrário) vira a unidade da OP pelo peso da peça do produto, e a observação
-  guarda a medida original. Sem o peso (ou sem OP para tirar o produto), o refugo
-  não é lançado: o valor fica guardado e o aviso aparece em Configurações → Coleta
-  MES, para cadastrar o peso e apontar à mão. Reprocessar a coleta não duplica, e o
-  refugo que o gestor excluir não volta.
+  e contexto `unidade`: `peca` ou `kilo`): entra sozinho como refugo da OP, sem
+  motivo e com "máquina" em quem apontou. Vale para injetora e extrusora. A OP é a
+  que vier no contexto (`op_rfid`, a mesma chave do ciclo: o cartão manda); sem ela,
+  a que estava rodando no instante em que o refugo chegou (sem OP, fica na
+  máquina). Com a OP no contexto, o refugo que ficou na fila sem rede e só subiu
+  depois da troca continua na OP em que foi digitado (no último lote dela), mesmo
+  já concluída, e não a reabre. Sem ela (firmware 43B v2.4.1), o refugo digitado
+  depois de bater o cartão da OP seguinte cai na OP nova. Kg numa OP contada em
+  peças (ou o contrário) vira a unidade da OP pelo peso da peça do produto, e a
+  observação guarda a medida original. Sem o peso (ou sem OP para tirar o
+  produto), o refugo não é lançado: o valor fica guardado e o aviso aparece em
+  Configurações → Coleta MES como último erro, só até a passada seguinte (cerca de
+  1 min). Reprocessar a coleta não duplica, e o refugo que o gestor excluir não
+  volta.
 - Módulo **Manutenção** (licença): preventiva do molde a cada N batidas, alerta na
   visão geral a partir de 90% e botão "preventiva feita" (que também deixa a OS no
   histórico da aba Manutenção — ver 6h4).

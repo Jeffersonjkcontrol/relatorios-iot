@@ -1218,9 +1218,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.16.0 — Dezembro/2026
+**Versão da documentação:** 1.16.1 — Dezembro/2026
 
 ### Changelog
+
+- **1.16.1** — O **refugo digitado na máquina** passa a seguir a OP que vier no contexto (`op_rfid`, a mesma chave do ciclo), como o ciclo já seguia: o refugo que ficou na fila sem rede e só subiu depois da troca de OP continua na OP em que foi digitado, mesmo já concluída, sem reabri-la. Sem a OP no contexto (firmware 43B v2.4.1), continua valendo a OP que estava rodando quando o refugo chegou. Detalhes em [docs/MES.md](docs/MES.md)
 
 - **1.16.0** — **Injetora da jkcontrol.online** (firmware Display 43B): o **refugo digitado na tela da máquina** (variável `refugo`, contexto `unidade` `peca` ou `kilo`) entra sozinho como refugo da OP que estava rodando, sem motivo e com "máquina" em quem apontou; kg numa OP em peças vira peças pelo peso da peça do produto (sem o peso, não é lançado e o aviso aparece na coleta); reprocessar não duplica e o excluído não volta. O **tempo de alerta de parada** (`alertaparada`) passa a ser lido como o firmware lê: abaixo de 1000, segundos; de 1000 para cima, milissegundos. Detalhes em [docs/MES.md](docs/MES.md)
 - **1.15.0** — **Opcionais da extrusão** (módulo Extrusão, quinta fase, primeira rodada): **cor e tom no produto** (0 = natural ou mais claro … 9 = preto; Configurações → Produtos) e, no PCP da extrusora, a **purga** somada à troca quando a fila volta para uma cor mais clara (*PCP: purga*, padrão 60 min; barra laranja no Gantt e chip no cartão) e o botão **ordenar por cor (claro → escuro)**, que parte da cor que está rodando e junta o mesmo produto. **Preventiva da extrusora por horas de rosca e/ou kg extrudados**, além dos dias — vence o que chegar primeiro, com a data da próxima estimada pelo ritmo de uso e o aviso dizendo o que venceu. Editar um plano de preventiva sem mexer na data não regrava mais a "última feita". Detalhes em `docs/MES.md` (PCP e Manutenção)

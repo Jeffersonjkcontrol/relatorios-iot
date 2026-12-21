@@ -474,7 +474,7 @@ def processar(c: sqlite3.Connection, maquina: dict, series: dict[str, list[Ponto
         processo.ingerir(c, maquina, proc, agora)
     if trans or ser["motivo"] or ser["funcionario"]:
         associar_apontamentos(c, mid, mais_antigo, agora, opcoes.codigos_liberacao)
-    _ingerir_refugos(c, maquina, ser["refugo"], atrib, resumo, agora)
+    _ingerir_refugos(c, maquina, ser["refugo"], opcoes, atrib, ops, resumo, agora)
 
     atrib.finalizar()
     ordens.notificar_meta(c, atrib.ordens_tocadas | set(ops.sairam))

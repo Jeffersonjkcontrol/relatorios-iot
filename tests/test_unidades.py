@@ -71,7 +71,7 @@ def kg(banco, maq):
     ficha.salvar(pid, {"itens": [{"mp_id": pead, "quantidade": 1.02, "perda_pct": 0}]}, "ana")
     custos.salvar_parametros({"mps": [{"id": pead, "custo_unitario": 9.5}],
                               "maquinas": [{"id": maq["id"], "custo_hora": 80}]})
-    ped = pedidos.salvar({"cliente": "C1", "data_entrega": "2026-12-20",
+    ped = pedidos.salvar({"cliente": "C1", "data_pedido": "2026-12-01", "data_entrega": "2026-12-20",
                           "itens": [{"produto_id": pid, "quantidade": 1250.5}]})
     inj2 = cadastros.obter_maquina_por_codigo("inj02")
     tp = cadastros.salvar_produto({"codigo": "TP-28", "descricao": "Tampa 28", "ciclo_padrao_s": 30, "cavidades": 2})

@@ -659,11 +659,16 @@ def _peso_da_peca(c: sqlite3.Connection, ordem_id: int | None) -> float | None:
     return row[0] if row and row[0] and row[0] > 0 else None
 
 
-def _ingerir_refugos(c: sqlite3.Connection, maquina: dict, pontos: list[Ponto], atrib: Atribuidor,
-                     resumo: Resumo, agora: int) -> None:
+def _ingerir_refugos(c: sqlite3.Connection, maquina: dict, pontos: list[Ponto], opcoes: Opcoes,
+                     atrib: Atribuidor, ops: _Ops, resumo: Resumo, agora: int) -> None:
     """Refugo digitado na tela da própria máquina (firmware 43B): valor e o contexto
-    `unidade` ("peca" ou "kilo"). Vira apontamento de refugo da OP que estava na
-    máquina naquele instante, na unidade dela e sem motivo (a máquina não manda).
+    `unidade` ("peca" ou "kilo"). Vira apontamento de refugo da OP, na unidade dela e
+    sem motivo (a máquina não manda).
+
+    A OP é a que o dispositivo anexou ao contexto (a mesma chave do ciclo, `ctx_op`),
+    como no ciclo: o cartão manda. Sem ela, a que estava na máquina naquele instante.
+    Com a OP no contexto, o refugo que ficou na fila sem rede e só subiu depois da
+    troca de OP continua na OP em que foi digitado (e no último lote dela).
 
     O ponto bruto entra antes em `sinais`, e só o que entrou agora vira apontamento:
     reprocessar a mesma janela não duplica, e o apontamento que o gestor excluiu não
@@ -682,7 +687,8 @@ def _ingerir_refugos(c: sqlite3.Connection, maquina: dict, pontos: list[Ponto], 
                 (mid, p.ts_ms, v, un_txt[:20] or None, json.dumps(ctx, ensure_ascii=False) if ctx else None),
         ).rowcount:
             continue                                     # já lançado numa passada anterior
-        ordem_id = atrib.ordem_em(p.ts_ms)
+        numero = op_do_contexto(ctx, opcoes.ctx_op)
+        ordem_id = ops.id_de(numero, p.ts_ms) if numero else atrib.ordem_em(p.ts_ms)
         para = unidades.da_ordem(c, ordem_id, mid)
         de = _UNIDADES_REFUGO.get(un_txt, para)          # sem unidade: vale a da OP
         peso = _peso_da_peca(c, ordem_id) if de != para else None
@@ -756,7 +762,7 @@ def processar_maquina(c: sqlite3.Connection, maquina: dict, series: dict[str, li
         processo.ingerir(c, maquina, proc, agora, ciclos_de=ser["ciclo"][0].ts_ms if ser["ciclo"] else None)
     if ser["parada"] or ser["motivo"] or ser["funcionario"]:
         associar_apontamentos(c, mid, mais_antigo, agora, opcoes.codigos_liberacao)
-    _ingerir_refugos(c, maquina, ser["refugo"], atrib, resumo, agora)
+    _ingerir_refugos(c, maquina, ser["refugo"], opcoes, atrib, ops, resumo, agora)
 
     for molde_id, n in batidas.items():
         if round(n):

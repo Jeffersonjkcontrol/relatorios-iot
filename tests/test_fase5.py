@@ -34,8 +34,8 @@ def base(banco, maq):
     parceiros.salvar("clientes", {"codigo": "C1", "nome": "Cliente Um", "cidade": "Jundiaí", "uf": "SP"})
     parceiros.salvar("clientes", {"codigo": "C2", "nome": "Cliente Dois"})
     pid = salvar_produto({"codigo": "TP-28", "descricao": "Tampa 28", "peso_g": 2.5})
-    ped = pedidos.salvar({"cliente": "C1", "data_entrega": "2026-12-20", "itens": [{"produto_id": pid, "quantidade": 1000}]})
-    ped2 = pedidos.salvar({"cliente": "C2", "data_entrega": "2026-12-20", "itens": [{"produto_id": pid, "quantidade": 50}]})
+    ped = pedidos.salvar({"cliente": "C1", "data_pedido": "2026-12-01", "data_entrega": "2026-12-20", "itens": [{"produto_id": pid, "quantidade": 1000}]})
+    ped2 = pedidos.salvar({"cliente": "C2", "data_pedido": "2026-12-01", "data_entrega": "2026-12-20", "itens": [{"produto_id": pid, "quantidade": 50}]})
     item = pedidos.obter(ped)["itens"][0]
     op = pedidos.gerar_op(item["id"], {"quantidade": 1000})
     avulsa = ordens.criar({"produto_id": pid, "quantidade": 300}, "ana")        # OP de estoque, sem pedido
