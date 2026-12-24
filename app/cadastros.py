@@ -244,6 +244,14 @@ def resolve_map(tipo: str) -> dict[str, str]:
     return {r["codigo"]: r["nome"] for r in rows}
 
 
+def nome_do_codigo(tipo: str, codigo) -> str | None:
+    """Nome de um código ativo, ou None. Consulta avulsa; em massa, use resolve_map."""
+    with get_conn() as c:
+        row = c.execute("SELECT nome FROM rfid_codigos WHERE tipo = ? AND codigo = ? AND ativo = 1",
+                        (tipo, _normalize_codigo(codigo))).fetchone()
+    return row["nome"] if row else None
+
+
 def categoria_map() -> dict[str, str]:
     """Mapa codigo->categoria (só motivos ativos)."""
     with get_conn() as c:

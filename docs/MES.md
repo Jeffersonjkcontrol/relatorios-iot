@@ -197,6 +197,58 @@ tem precedência sobre o cartão.
 
 ---
 
+## 4a. Nome no painel (crachá)
+
+Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome
+cadastrado em **Configurações → Funcionários**, e o painel mostra o nome no lugar da
+matrícula. A coleta só lê; esta é a única parte do Nexus que publica em MQTT.
+
+| | Tópico | Corpo |
+|---|---|---|
+| O painel leu um crachá | `v1.6/devices/<painel>/fun_rfid` | `{"value": 1, "context": {"fun_rfid": "333333", …}}` |
+| Resposta com cadastro | `v1.6/devices/<painel>/fun_nome` | `{"value": 1, "context": {"fun_rfid": "333333", "nome": "JOAO SILVA"}}` |
+| Resposta sem cadastro | `v1.6/devices/<painel>/fun_nome` | `{"value": 0, "context": {"fun_rfid": "333333"}}` |
+
+**Ligar um painel** (Configurações → Coleta MES → Nome no painel):
+
+1. Na jkcontrol.online, abrir o painel em **Segurança e Gestão de Tokens** e criar um
+   token chamado Nexus. Não usar a senha do próprio painel: com um token separado, dá
+   para cancelar o acesso do Nexus sem parar a máquina.
+2. Colar o label do painel e o token. Em alguns segundos a situação passa a
+   **Conectado**; se não passar, a tela diz o motivo.
+3. Passar um crachá e conferir a coluna **Último crachá**.
+
+O servidor padrão é `jkcontrol.online`, porta 8883, com TLS. Para um broker na rede da
+fábrica, trocar o servidor e a porta na mesma tela. Sem TLS, só endereço da rede local
+é aceito: pela internet, o token e os nomes iriam em texto aberto.
+
+Como ele responde:
+
+- **Só os painéis da lista recebem nome**, e o nome só sai do cadastro desta
+  instalação. Matrícula é número curto e se repete entre empresas: painel fora da
+  lista não é nem consultado.
+- A matrícula volta exatamente como veio, para o painel saber de qual crachá é a
+  resposta. No cadastro, `001234` e `1234` são o mesmo funcionário.
+- O nome vai sem acento: a fonte do painel não tem letra acentuada.
+- Crachá lido com o painel sem rede, ou com o Nexus desligado, é respondido quando a
+  conexão volta, na ordem. O servidor guarda por tempo limitado (2 h no padrão do EMQX).
+- A resposta nunca é retida, e entre duas respostas ao mesmo painel passam 0,3 s: a
+  plataforma guarda só a última mensagem de cada variável a cada 250 ms.
+
+O que saber antes de ligar:
+
+- **O painel precisa do firmware 43B v2.4.9 ou mais novo**, o primeiro que trata
+  `fun_nome`. Um mais antigo ignora a resposta, e nenhum dos dois lados avisa: a tela do
+  Nexus conta como respondido. O painel guarda até 31 letras do nome.
+- **O label do painel não pode se repetir na plataforma**, nem em outro cliente: o
+  tópico só leva o label, então dois painéis iguais recebem os nomes um do outro.
+- Cada nome enviado fica no histórico da variável `fun_nome`, na plataforma.
+- O token de um painel pode publicar em qualquer variável dele: guardar como senha.
+- `MES_COLETOR=0` também desliga o nome no painel. Usar sempre que o banco for copiado
+  para outro computador: com o mesmo cadastro, um derrubaria a conexão do outro.
+
+---
+
 ## 5. OEE
 
 `OEE = Disponibilidade × Performance × Qualidade`, por máquina e período.
@@ -947,6 +999,8 @@ app/mes/
   lotes.py             atribuição de produção a OP e lote
   ingestao.py          pontos da plataforma -> ciclos, contagens, paradas
   coletor.py           laço de coleta, histórico inicial
+  cracha.py            nome no painel: responde o crachá por MQTT, uma conexão por painel (seção 4a)
+  rotas_cracha.py      /api/mes/cracha (Configurações → Coleta MES)
   producao.py          estado das máquinas, produção, paradas, OEE
   rastreabilidade.py   genealogia e etiqueta
   apontamentos.py      refugo, matéria-prima, motivo manual

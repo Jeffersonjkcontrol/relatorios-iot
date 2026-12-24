@@ -37,6 +37,11 @@ PADROES: dict[str, str] = {
     "var_rotacoes": "rotacoes",      # extrusora: totalizador de rotações do motor
     "var_corrente": "corrente",      # extrusora: corrente do motor (A) — rosca em vazio, com carga mínima
 
+    # --- nome no painel (crachá): o broker MQTT; os painéis ficam em cracha_paineis ---
+    "cracha_host": "jkcontrol.online",
+    "cracha_porta": "8883",
+    "cracha_tls": "1",
+
     # --- chaves do contexto que acompanha ciclo e contador ---
     "ctx_op": "op_rfid",             # nº da OP apontada no leitor da máquina
     "ctx_molde": "molde",            # descrição do molde ("nome|#código|#30seg")

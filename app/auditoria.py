@@ -43,6 +43,7 @@ CAMPOS = (
     "prioridade", "problema", "responsavel", "causa", "servico", "pecas", "intervalo_dias", "tarefas",
     "intervalo_horas", "intervalo_kg", "cor", "cor_tom",
     "codigos", "parada_id", "plano_id", "inicio_ms", "fim_ms", "ultima",
+    "label", "host", "porta", "tls",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -170,6 +171,9 @@ ACOES: list[tuple[str, str, str]] = [
     ("DELETE", r"/api/mes/webhooks/(?P<id>\d+)", "Excluiu webhook"),
     ("POST", r"/api/mes/ordens-csv", "Importou ordens por CSV"),
     ("POST", r"/api/mes/config", "Alterou a configuração da coleta"),
+    ("POST", r"/api/mes/cracha/servidor", "Alterou o servidor do nome no painel"),
+    ("POST", r"/api/mes/cracha/paineis", "Cadastrou painel que recebe o nome do crachá"),
+    ("DELETE", r"/api/mes/cracha/paineis/(?P<id>\d+)", "Removeu painel que recebia o nome do crachá"),
     ("POST", r"/api/mes/ativar", "Ativou a coleta do MES"),
     ("POST", r"/api/mes/desativar", "Pausou a coleta do MES"),
     ("POST", r"/api/mes/coletar-agora", "Forçou uma coleta"),

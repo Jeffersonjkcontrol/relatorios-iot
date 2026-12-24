@@ -67,9 +67,11 @@ from app.mes.rotas_processo import router as processo_router  # noqa: E402
 from app.mes.rotas_estatistica import router as estatistica_router  # noqa: E402
 from app.mes.rotas_manutencao import router as manutencao_router  # noqa: E402
 from app.mes.rotas_extrusao import router as extrusao_router  # noqa: E402
+from app.mes.rotas_cracha import router as cracha_router  # noqa: E402
 
 from app.mes.api import router as mes_api_router     # noqa: E402
 from app.mes import integracao as mes_integracao     # noqa: E402
+from app.mes import cracha as mes_cracha             # noqa: E402
 
 app.include_router(mes_router)
 app.include_router(gestao_router)                    # gestão fabril: cadastros mestres, ficha técnica, estoque, pedidos
@@ -81,6 +83,7 @@ app.include_router(processo_router)                  # processo e receitas: faix
 app.include_router(estatistica_router)               # controle estatístico: características, cartas, capacidade
 app.include_router(manutencao_router)                # manutenção: OS, planos de preventiva, MTBF/MTTR
 app.include_router(extrusao_router)                  # extrusão: tipo de máquina, parâmetros e vazões (k)
+app.include_router(cracha_router)                    # nome no painel: resposta ao crachá por MQTT
 app.include_router(mes_api_router)                   # /api/v1: ERP, autenticado por chave de API
 _mes_tarefas: list = []
 
@@ -91,11 +94,13 @@ async def _mes_iniciar():
     if mes_config.mes_ativo() and mes_config.coletor_permitido():
         mes_coletor.iniciar()
     _mes_tarefas.append(asyncio.create_task(mes_integracao.laco_de_webhooks(), name="mes-webhooks"))
+    _mes_tarefas.append(asyncio.create_task(mes_cracha.respondedor.aplicar(), name="mes-cracha-iniciar"))
 
 
 @app.on_event("shutdown")
 async def _mes_parar():
     await mes_coletor.parar()
+    await mes_cracha.respondedor.parar()
     for tarefa in _mes_tarefas:
         tarefa.cancel()
 

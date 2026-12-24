@@ -1009,4 +1009,18 @@ ALTER TABLE manut_planos ADD COLUMN intervalo_horas REAL CHECK (intervalo_horas 
 ALTER TABLE manut_planos ADD COLUMN intervalo_kg REAL CHECK (intervalo_kg > 0);        -- kg extrudados
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18]
+# Nome no painel (docs/MES.md, seção 4a): os painéis 43B que recebem o nome do
+# funcionário quando o crachá é lido. A lista é a fronteira da empresa: painel fora
+# dela não é nem consultado.
+V19 = """
+CREATE TABLE cracha_paineis (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL UNIQUE,                     -- label do device, como está no tópico MQTT
+    usuario TEXT NOT NULL DEFAULT '',               -- usuário MQTT; vazio = o próprio label
+    senha TEXT NOT NULL,                            -- token do Nexus neste painel: não volta para a tela
+    atualizado_por TEXT NOT NULL DEFAULT '',
+    atualizado_ms INTEGER NOT NULL
+);
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19]

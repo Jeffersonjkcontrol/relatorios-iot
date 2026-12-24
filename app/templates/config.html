@@ -367,6 +367,30 @@
     <div class="actions"><button type="button" class="btn-primary" id="btn-vars">Salvar variáveis</button>
       <span class="status" id="vars-msg"></span></div>
   </div>
+  <div class="card">
+    <h2 class="card-titulo">Nome no painel (crachá)</h2>
+    <p class="config-desc">Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome cadastrado em <strong>Funcionários</strong>. Só os painéis desta lista recebem nome.</p>
+    <p class="error" id="cracha-travado" hidden>A coleta está travada neste computador (MES_COLETOR=0): nenhum painel é atendido.</p>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Painel</th><th>Situação</th><th>Último crachá</th><th class="num">Respondidos</th><th class="num">Sem cadastro</th><th></th>
+    </tr></thead><tbody id="tab-cracha"></tbody></table></div>
+    <form class="linha-form" id="form-cracha" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-top:var(--space-4);">
+      <label>Label do painel<input name="label" required maxlength="100" placeholder="ex.: jkcontrol_display_43b" autocomplete="off"></label>
+      <label>Token do Nexus neste painel<input name="token" type="password" required autocomplete="new-password"></label>
+      <label>Usuário (se não for o label)<input name="usuario" autocomplete="off"></label>
+      <button type="submit" class="btn-primary">Salvar painel</button>
+    </form>
+    <p class="status" id="cracha-msg" style="margin-top:var(--space-2);"></p>
+    <p class="hint">Na jkcontrol.online, abra o painel em <strong>Segurança e Gestão de Tokens</strong>, crie um token chamado Nexus e cole aqui. Não use a senha do painel.
+      O label não pode se repetir na plataforma, nem em outro cliente: painéis com o mesmo label recebem os nomes um do outro.</p>
+    <form class="linha-form" id="form-cracha-srv" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top:var(--space-4);">
+      <label>Servidor MQTT<input name="host" required></label>
+      <label>Porta<input name="porta" type="number" min="1" max="65535" required></label>
+      <label>Conexão<select name="tls"><option value="1">Segura (TLS)</option><option value="">Sem TLS (só rede local)</option></select></label>
+      <button type="submit" class="btn-secondary">Salvar servidor</button>
+    </form>
+    <p class="status" id="cracha-srv-msg" style="margin-top:var(--space-2);"></p>
+  </div>
 </section>
 <section class="aba hidden" id="aba-integracoes">
   <div class="card">
@@ -456,7 +480,7 @@
     document.querySelectorAll('.tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.aba === nome));
     document.querySelectorAll('.aba').forEach(s => s.classList.toggle('hidden', s.id !== 'aba-' + nome));
     if (ABA_TIPO[nome]) legenda(ABA_TIPO[nome]);
-    if (nome === 'coleta') coleta();
+    if (nome === 'coleta') { coleta(); cracha(true); }
     if (nome === 'integracoes') integracoes();
     if (nome === 'produtos') produtos();
     if (nome === 'moldes') moldes();
@@ -572,6 +596,46 @@
           <td class="num">${p.existe ? p.maquinas : '<span class="chip chip-alerta">não existe na conta</span>'}</td></tr>`).join('') + '</tbody></table>';
     } catch (e) { $('col-conta').innerHTML = `<p class="error">${esc(e.message)}</p>`; }
   };
+  /* ---------- nome no painel (crachá) ---------- */
+  const SIT_CRACHA = {conectado: ['chip-ok', 'Conectado'], conectando: ['', 'Conectando…'], recusado: ['chip-critico', 'Token recusado'],
+    sem_permissao: ['chip-critico', 'Sem permissão'], sem_resposta: ['chip-critico', 'Não consegue responder'],
+    sem_conexao: ['chip-alerta', 'Sem conexão'], desligado: ['', 'Desligado']};
+  async function cracha(comServidor) {
+    const d = await jget('/api/mes/cracha');
+    $('cracha-travado').hidden = d.permitido || !d.paineis.length;
+    if (comServidor) {
+      const f = $('form-cracha-srv');
+      f.host.value = d.servidor.host; f.porta.value = d.servidor.porta; f.tls.value = d.servidor.tls ? '1' : '';
+    }
+    $('tab-cracha').innerHTML = d.paineis.map(p => {
+      const [cor, rotulo] = SIT_CRACHA[p.situacao] || ['', p.situacao], u = p.ultimo;
+      return `<tr><td><code>${esc(p.label)}</code>${p.usuario ? `<br><span class="hint">usuário ${esc(p.usuario)}</span>` : ''}</td>
+        <td><span class="chip ${cor}">${esc(rotulo)}</span>${p.detalhe ? `<br><span class="hint">${esc(p.detalhe)} Desde ${quando(p.desde_ms)}.</span>` : ''}</td>
+        <td>${u ? `${quando(u.ts_ms)}<br><span class="hint">${esc(u.matricula)} · ${u.encontrado ? 'nome enviado' : 'sem cadastro'}</span>` : '—'}</td>
+        <td class="num">${num(p.respondidos)}</td><td class="num">${num(p.sem_cadastro)}</td>
+        <td style="text-align:right;"><button class="btn-link" data-cracha="${p.id}" data-nome="${esc(p.label)}">remover</button></td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum painel cadastrado.</td></tr>';
+    document.querySelectorAll('[data-cracha]').forEach(b => b.onclick = async () => {
+      if (!confirm(`Remover o painel "${b.dataset.nome}"? Ele deixa de receber o nome, e o token sai do Nexus.`)) return;
+      await envia('/api/mes/cracha/paineis/' + b.dataset.cracha, null, 'DELETE'); cracha();
+    });
+  }
+  $('form-cracha').onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      await envia('/api/mes/cracha/paineis', Object.fromEntries(new FormData(ev.target)));
+      ev.target.reset(); $('cracha-msg').textContent = 'Painel salvo.'; cracha();
+    } catch (e) { $('cracha-msg').textContent = 'Erro: ' + e.message; }
+  };
+  $('form-cracha-srv').onsubmit = async ev => {
+    ev.preventDefault();
+    try { await envia('/api/mes/cracha/servidor', Object.fromEntries(new FormData(ev.target))); $('cracha-srv-msg').textContent = 'Servidor salvo.'; cracha(true); }
+    catch (e) { $('cracha-srv-msg').textContent = 'Erro: ' + e.message; }
+  };
+  setInterval(() => {
+    if (document.hidden || $('aba-coleta').classList.contains('hidden')) return;
+    cracha().catch(() => {});
+  }, 4000);
   /* ---------- cartões RFID ---------- */
   const AGENTE = 'http://127.0.0.1:47321';
   let rfAtivo = false, rfOpcoes = null, rfUltimoUid = null, rfLote = null;

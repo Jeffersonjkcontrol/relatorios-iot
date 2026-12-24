@@ -713,7 +713,8 @@ def api_config(user: User = Depends(require_gestor)):
 
 @router.post("/api/mes/config")
 def api_salvar_config(dados: dict = Body(...), user: User = Depends(require_gestor)):
-    permitidas = set(config.PADROES) - {"ativo"}
+    # o servidor do crachá tem rota própria, que valida (rotas_cracha)
+    permitidas = {k for k in config.PADROES if k != "ativo" and not k.startswith("cracha_")}
     for chave, valor in dados.items():
         if chave in permitidas:
             config.set_(chave, str(valor).strip())

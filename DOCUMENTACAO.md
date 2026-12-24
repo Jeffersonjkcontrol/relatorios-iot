@@ -1218,9 +1218,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.16.1 — Dezembro/2026
+**Versão da documentação:** 1.17.0 — Dezembro/2026
 
 ### Changelog
+
+- **1.17.0** — **Nome no painel (crachá)**: quando alguém passa o crachá num painel 43B, o Nexus responde por MQTT com o nome cadastrado em Funcionários (`fun_rfid` → `fun_nome`), ou avisa que a matrícula não tem cadastro. Os painéis são ligados um a um em Configurações → Coleta MES, com um token próprio da jkcontrol.online ou num broker da rede da fábrica; painel fora da lista não é nem consultado. Precisa do firmware 43B v2.4.9 ou mais novo. Detalhes em [docs/MES.md](docs/MES.md) (Nome no painel)
 
 - **1.16.1** — O **refugo digitado na máquina** passa a seguir a OP que vier no contexto (`op_rfid`, a mesma chave do ciclo), como o ciclo já seguia: o refugo que ficou na fila sem rede e só subiu depois da troca de OP continua na OP em que foi digitado, mesmo já concluída, sem reabri-la. Sem a OP no contexto (firmware 43B v2.4.1), continua valendo a OP que estava rodando quando o refugo chegou. Detalhes em [docs/MES.md](docs/MES.md)
 
