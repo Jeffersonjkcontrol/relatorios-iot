@@ -133,7 +133,7 @@
     <label>Checklist <span class="hint">(uma tarefa por linha; vira a lista da OS)</span>
       <textarea name="tarefas" rows="6" maxlength="8000" placeholder="Conferir nível do óleo hidráulico&#10;Lubrificar colunas e articulações&#10;Limpar filtro do trocador de calor"></textarea></label>
     <label style="flex-direction:row; align-items:center; gap:6px;"><input type="checkbox" name="ativo" checked style="height:auto;"> Ativo</label>
-    <p class="error" id="mp-erro"></p>
+    <p class="error" id="man-plano-erro"></p>
     <div class="actions">
       <button type="button" class="btn-secondary" id="mp-excluir" hidden style="margin-right:auto;">Excluir plano</button>
       <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
@@ -397,7 +397,7 @@ function abrirPlano(id) {
   f.intervalo_horas.value = ''; f.intervalo_kg.value = '';
   f.plano_id.value = id || '';
   $('mp-titulo').textContent = id ? 'Editar plano de preventiva' : 'Novo plano de preventiva';
-  $('mp-erro').textContent = '';
+  $('man-plano-erro').textContent = '';
   $('mp-excluir').hidden = !id;
   f.ultima.value = ''; f.ultima.dataset.orig = ''; f.ativo.checked = true;
   if (!id) {
@@ -430,12 +430,12 @@ $('form-man-plano').onsubmit = async ev => {
       ...(f.ultima.value && f.ultima.value !== f.ultima.dataset.orig ? {ultima_ms: manMs(f.ultima.value + 'T12:00')} : {})});
     $('dlg-man-plano').close();
     manutencaoAba();
-  } catch (e) { $('mp-erro').textContent = e.message; }
+  } catch (e) { $('man-plano-erro').textContent = e.message; }
 };
 $('mp-excluir').onclick = async () => {
   if (!confirm('Excluir este plano? As OS já feitas continuam no histórico.')) return;
   const r = await fetch('/api/mes/manutencao/planos/' + $('form-man-plano').plano_id.value, {method: 'DELETE'});
-  if (!r.ok) { $('mp-erro').textContent = (await r.json().catch(() => ({}))).detail || 'Falha ao excluir.'; return; }
+  if (!r.ok) { $('man-plano-erro').textContent = (await r.json().catch(() => ({}))).detail || 'Falha ao excluir.'; return; }
   $('dlg-man-plano').close();
   manutencaoAba();
 };

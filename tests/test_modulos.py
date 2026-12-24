@@ -1,5 +1,6 @@
 """Módulos licenciados: assinatura, vencimento/carência, transição, menu e rotas."""
 import base64
+import re
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -8,9 +9,10 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi.responses import HTMLResponse
 
 from app.modulos import assinatura, licenca, registro
-from app.modulos.catalogo import Modulo
+from app.modulos.catalogo import CATALOGO, Modulo
 
 HOJE = date(2026, 11, 28)
 RAIZ = Path(__file__).resolve().parent.parent
@@ -156,6 +158,20 @@ def como(cliente, usuario):
                      follow_redirects=False)
     assert r.status_code == 303
     return cliente
+
+
+def test_nenhuma_tela_repete_um_id(cliente, chave):
+    """Com um id repetido, o clique de um formulário vai parar no outro."""
+    import app.main as principal
+    licenca.instalar(emitir(chave, modulos={m.id: "proprio" for m in CATALOGO}))
+    como(cliente, "gest")
+    telas = [r.path for r in principal.app.routes
+             if "GET" in getattr(r, "methods", ()) and getattr(r, "response_class", None) is HTMLResponse and "{" not in r.path]
+    assert {"/config", "/mes", "/gestao"} <= set(telas)
+    for tela in telas:
+        html = re.sub(r"<script.*?</script>", "", cliente.get(tela).text, flags=re.S)
+        ids = re.findall(r'\bid="([^"]+)"', html)
+        assert len(ids) == len(set(ids)), (tela, sorted({i for i in ids if ids.count(i) > 1}))
 
 
 def test_moldes_bloqueado_sem_licenca_no_servidor(cliente):
