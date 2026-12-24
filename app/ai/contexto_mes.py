@@ -63,7 +63,7 @@ COMO_FAZER = {
 - Criar/editar OP: Fábrica → Ordens → Nova OP (permissão Planejar OP). Iniciar, pausar e concluir: na própria OP (permissão Executar OP) ou pelo cartão da OP na máquina.
 - Apontar refugo: Fábrica → Ordens, abra a OP → Refugo, com o motivo (permissão Apontar).
 - Etiqueta do lote: Fábrica → Rastreabilidade, abra o lote → etiqueta em PDF com QR code.
-- Cadastros (produtos, moldes, matérias-primas, turnos, códigos de parada, funcionários, cartões): menu Configurações.
+- Cadastros (produtos, moldes, matérias-primas, turnos, códigos de parada, funcionários, cartões): menu Configurações. Funcionários e códigos de parada também entram por arquivo CSV ou lista colada: Importar lista, na aba de cada um (permissão Legenda).
 - Relatórios em PDF/CSV das variáveis: menu Relatórios. A TV da fábrica: menu Ao vivo.""",
     "qualidade": "- Inspeção: Fábrica → Ordens, abra a OP em produção → Registrar inspeção (permissão Inspecionar). Plano de inspeção do produto: Configurações → Produtos.",
     "manutencao": "- Manutenção: Fábrica → Manutenção. Abrir OS (permissão Apontar ou Manutenção); atender, concluir, planos de preventiva e motivos de falha (permissão Manutenção). Preventiva de molde: menu Moldes.",

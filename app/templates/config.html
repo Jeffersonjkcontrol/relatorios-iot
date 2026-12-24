@@ -115,11 +115,25 @@
 
   <div class="card">
     <h2 class="card-titulo">Importar lista</h2>
-    <p class="config-desc">Cole uma linha por código, no formato <code>código;nome</code>{% if tipo == 'motivo' %} (opcional: <code>;tipo</code> — parada, setup, planejada ou producao){% endif %}. Pode copiar direto de uma planilha.</p>
-    <textarea rows="5" data-imp="{{ tipo }}" placeholder="{{ '10;Troca de molde;setup' if tipo == 'motivo' else '38;Maria Souza' }}"></textarea>
-    <div class="actions"><button type="button" class="btn-secondary" data-importar="{{ tipo }}">Importar</button>
+    <p class="config-desc">Escolha um arquivo CSV ou cole a lista de uma planilha, com {% if tipo == 'motivo' %}o código e o evento (opcional: o tipo — parada, setup, planejada ou producao){% else %}a matrícula e o nome{% endif %}.
+      Se as colunas têm título, a ordem não importa e as outras são ignoradas. Você confere antes de gravar, e nada do que já está cadastrado é apagado.</p>
+    <textarea rows="5" data-imp="{{ tipo }}" aria-label="Lista para importar" placeholder="{{ '10;Troca de molde;setup' if tipo == 'motivo' else '38;Maria Souza' }}"></textarea>
+    <div class="actions"><button type="button" class="btn-secondary" data-arquivo="{{ tipo }}">Escolher arquivo CSV</button>
+      <input type="file" accept=".csv,.txt,.xlsx,.xls" data-arquivo-campo="{{ tipo }}" aria-label="Arquivo CSV" hidden>
+      <button type="button" class="btn-secondary" data-conferir="{{ tipo }}">Conferir</button>
       {% if tipo == 'motivo' and mod_extr != 'desligado' %}<button type="button" class="btn-link" id="motivos-extrusao">Sugestões para extrusão</button>{% endif %}
       <span class="status" data-imp-msg="{{ tipo }}"></span></div>
+    <div data-previa="{{ tipo }}" style="margin-top:var(--space-4);" hidden>
+      <p class="config-desc" data-previa-resumo="{{ tipo }}"></p>
+      <div class="warnings" data-previa-erros="{{ tipo }}" style="margin:0 0 var(--space-3);"></div>
+      <div data-previa-gravar="{{ tipo }}">
+        <div class="table-wrap" style="max-height:320px;"><table class="moldes-table"><thead><tr>
+          <th>Código</th><th>{{ 'Evento' if tipo == 'motivo' else 'Nome' }}</th>{% if tipo == 'motivo' %}<th>Tipo</th>{% endif %}<th>No cadastro</th>
+        </tr></thead><tbody data-previa-tab="{{ tipo }}"></tbody></table></div>
+        <div class="actions"><button type="button" class="btn-primary" data-importar="{{ tipo }}"></button>
+          <button type="button" class="btn-secondary" data-previa-fechar="{{ tipo }}">Cancelar</button></div>
+      </div>
+    </div>
   </div>
 </section>
 {% endfor %}
@@ -511,10 +525,10 @@
   /* ---------- legenda dos cartões ---------- */
   const sel = (attr, tipo) => document.querySelector(`[data-${attr}="${tipo}"]`);
   const COR_CLASSE = {parada: '#ef4444', setup: '#f59e0b', planejada: '#a855f7', producao: '#10b981'};
-  let cadastrados = {};
+  let cadastrados = {}, classes = {};
   async function legenda(tipo) {
     const d = await jget('/api/mes/legenda?tipo=' + tipo);
-    cadastrados[tipo] = d.cadastrados;
+    cadastrados[tipo] = d.cadastrados; classes = d.classes;
     sel('n', tipo).textContent = `(${d.cadastrados.length})`;
     sel('tab', tipo).innerHTML = d.cadastrados.map((c, i) => `<tr>
       <td><code>${esc(c.codigo)}</code></td>
@@ -558,19 +572,77 @@
     const msg = sel('imp-msg', 'motivo');
     try {
       const lista = await jget('/api/mes/extrusao/motivos-sugeridos');
+      limpaPrevia('motivo');
       if (!lista.length) { msg.textContent = 'Todos os motivos sugeridos já estão cadastrados.'; return; }
       sel('imp', 'motivo').value = lista.map(s => `${s.codigo};${s.nome};${s.classe}`).join('\n');
-      msg.textContent = `${lista.length} sugestão(ões) na lista: confira os códigos com os cartões de motivo impressos, ajuste e clique em Importar.`;
+      msg.textContent = `${lista.length} sugestão(ões) na lista: confira os códigos com os cartões de motivo impressos, ajuste e clique em Conferir.`;
     } catch (e) { msg.textContent = 'Erro: ' + e.message; }
   };
+  /* lista de um CSV ou colada: a prévia mostra o que muda, e só o botão dela grava */
+  const limpaPrevia = tipo => { sel('previa', tipo).hidden = true; sel('imp-msg', tipo).textContent = ''; };
+  async function textoDoArquivo(arq) {
+    if (arq.size > 2e6) throw new Error('o arquivo é grande demais para uma lista de nomes.');
+    const b = new Uint8Array(await arq.arrayBuffer()), comeca = (...x) => x.every((v, i) => b[i] === v);
+    if (comeca(0x50, 0x4B, 3, 4) || comeca(0xD0, 0xCF, 0x11, 0xE0))
+      throw new Error('este arquivo é uma planilha do Excel, não um CSV. No Excel, use Arquivo → Salvar como → CSV UTF-8 e escolha o arquivo salvo.');
+    if (comeca(0xFF, 0xFE)) return new TextDecoder('utf-16le').decode(b);
+    try { return new TextDecoder('utf-8', {fatal: true}).decode(b); }
+    catch { return new TextDecoder('windows-1252').decode(b); }       // o "CSV (separado por vírgulas)" do Excel
+  }
+  async function conferirLista(tipo) {
+    const caixa = sel('imp', tipo), msg = sel('imp-msg', tipo), texto = caixa.value, paradas = tipo === 'motivo';
+    limpaPrevia(tipo);
+    msg.textContent = 'Conferindo…';
+    let r;
+    try { r = await envia('/api/mes/legenda/conferir', {tipo, texto}); }
+    catch (e) { msg.textContent = 'Erro: ' + e.message; return; }
+    if (caixa.value !== texto) return;                                 // mexeram na lista enquanto conferia
+    const lista = [...r.mudam, ...r.novos], erros = sel('previa-erros', tipo);
+    const era = i => `era ${i.era}` + (i.era_classe !== i.classe ? ` (${classes[i.era_classe] || i.era_classe})` : '');
+    sel('previa-resumo', tipo).textContent = ([
+      r.novos.length && quantas(r.novos.length, 'novo', 'novos'),
+      r.mudam.length && quantas(r.mudam.length, 'muda', 'mudam') + (paradas ? '' : ' de nome'),
+      r.iguais && quantas(r.iguais, 'já está igual no cadastro', 'já estão iguais no cadastro'),
+    ].filter(Boolean).join(', ') || 'Nenhuma linha para gravar') + '. ' + r.colunas;
+    erros.hidden = !r.erros.length;
+    erros.innerHTML = `<strong>${quantas(r.erros.length, 'linha fica', 'linhas ficam')} de fora:</strong><ul>`
+      + r.erros.slice(0, 20).map(e => `<li>${esc(e)}</li>`).join('')
+      + (r.erros.length > 20 ? `<li>e mais ${num(r.erros.length - 20)}</li>` : '') + '</ul>';
+    sel('previa-tab', tipo).innerHTML = lista.map(i => `<tr><td><code>${esc(i.codigo)}</code></td><td><strong>${esc(i.nome)}</strong></td>
+      ${paradas ? `<td><span class="chip">${esc(classes[i.classe] || i.classe)}</span></td>` : ''}
+      <td>${i.era === undefined ? '<span class="chip chip-ok">novo</span>' : `<span class="chip chip-alerta">muda</span> ${esc(era(i))}`}</td></tr>`).join('');
+    sel('importar', tipo).textContent = `Gravar ${paradas ? quantas(lista.length, 'código', 'códigos') : quantas(lista.length, 'funcionário', 'funcionários')}`;
+    sel('previa-gravar', tipo).hidden = !lista.length;
+    sel('previa', tipo).hidden = false;
+    msg.textContent = '';
+  }
+  document.querySelectorAll('[data-imp]').forEach(caixa => caixa.oninput = () => limpaPrevia(caixa.dataset.imp));
+  document.querySelectorAll('[data-conferir]').forEach(b => b.onclick = () => conferirLista(b.dataset.conferir));
+  document.querySelectorAll('[data-previa-fechar]').forEach(b => b.onclick = () => limpaPrevia(b.dataset.previaFechar));
+  document.querySelectorAll('[data-arquivo]').forEach(b => {
+    const tipo = b.dataset.arquivo, campo = sel('arquivo-campo', tipo);
+    b.onclick = () => campo.click();
+    campo.onchange = async () => {
+      const arq = campo.files[0];
+      campo.value = '';                                                // o mesmo arquivo, corrigido, pode vir de novo
+      if (!arq) return;
+      limpaPrevia(tipo);
+      try { sel('imp', tipo).value = await textoDoArquivo(arq); }
+      catch (e) { sel('imp-msg', tipo).textContent = 'Erro: ' + e.message; return; }
+      conferirLista(tipo);
+    };
+  });
   document.querySelectorAll('[data-importar]').forEach(b => b.onclick = async () => {
     const tipo = b.dataset.importar, msg = sel('imp-msg', tipo);
+    b.disabled = true;
     try {
       const r = await envia('/api/mes/legenda/importar', {tipo, texto: sel('imp', tipo).value});
-      msg.textContent = `${r.importados} importado(s)` + (r.erros.length ? ` · ${r.erros.length} com erro: ${r.erros.slice(0, 3).join(' | ')}` : '');
-      if (r.importados) sel('imp', tipo).value = '';
+      sel('imp', tipo).value = ''; limpaPrevia(tipo);
+      msg.textContent = 'Gravado: ' + ([r.novos && quantas(r.novos, 'novo', 'novos'), r.mudam && quantas(r.mudam, 'alterado', 'alterados')].filter(Boolean).join(', ') || 'nada a mudar') + '.'
+        + (r.erros ? ` ${quantas(r.erros, 'linha ficou', 'linhas ficaram')} de fora.` : '');
       legenda(tipo);
     } catch (e) { msg.textContent = 'Erro: ' + e.message; }
+    finally { b.disabled = false; }
   });
 
   /* ---------- coleta ---------- */

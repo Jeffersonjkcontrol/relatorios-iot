@@ -247,8 +247,8 @@ Conjuntos completos: 3.900
 ## 4. Legenda dos cartões
 
 **Configurações → Códigos de parada** e **→ Funcionários**. Os códigos que as
-máquinas já publicaram aparecem listados para preencher; dá para importar uma
-lista `código;nome` copiada de planilha. `06` e `6` são o mesmo código.
+máquinas já publicaram aparecem listados para preencher, um a um. `06` e `6` são o
+mesmo código. A lista inteira entra por arquivo CSV.
 
 Cada código de parada tem um tipo, que define o efeito no OEE:
 
@@ -264,6 +264,30 @@ Mudar a legenda **corrige o histórico**: as paradas dos últimos 90 dias são r
 Regra de associação: vale a última batida de cartão entre 10 minutos antes do
 início da parada e 2 minutos depois do fim. Motivo apontado manualmente na tela
 tem precedência sobre o cartão.
+
+### Importar a lista de um CSV
+
+No fim de cada uma das duas abas, em **Importar lista**: **Escolher arquivo CSV**, ou colar
+as linhas copiadas da planilha e clicar em **Conferir**. A tela mostra o que é novo, o que
+muda de nome (e qual era o anterior) e as linhas que ficam de fora, com o motivo. Só o
+botão **Gravar** muda o cadastro. Precisa da permissão Legenda.
+
+- **Colunas:** com títulos, valem em qualquer ordem e com outras no meio, como o sistema de
+  RH exporta. A do código é reconhecida por Matrícula, Crachá, Cartão, Chapa, Código ou Nº;
+  a do nome, por Nome ou Funcionário. Sem títulos, a 1ª é o código e a 2ª é o nome.
+- **Título que não dá para reconhecer:** a lista é recusada inteira, e a mensagem diz que
+  coluna faltou. Basta mudar o título na própria caixa de texto e conferir de novo.
+- **Quem já está cadastrado** e não aparece na lista continua como está: importar não apaga
+  ninguém. Matrícula que já existe com outro nome passa a ter o da lista.
+- **Matrícula repetida na lista com dois nomes:** fica a primeira, e a outra vira linha com erro.
+- **Arquivo:** CSV separado por ponto e vírgula, vírgula ou tabulação, nas codificações em
+  que o Excel salva (CSV, CSV UTF-8 e Texto Unicode). Planilha `.xlsx` não é lida: no Excel,
+  usar **Arquivo → Salvar como → CSV UTF-8**.
+- **Códigos de parada:** aceitam uma coluna Tipo (parada, setup, planejada ou producao). Sem
+  ela, o código novo entra como parada, e o que já existe mantém o seu.
+
+Para testar há uma lista pronta, com 30 nomes fictícios, em
+[exemplos/funcionarios_teste.csv](exemplos/funcionarios_teste.csv).
 
 ---
 
@@ -1107,6 +1131,7 @@ app/mes/
   api.py               /api/v1 (ERP)      rotas.py   /api/mes/* (telas)
   rotas_gestao.py      /gestao e /api/mes/{clientes,fornecedores,fichas,estoque}
 app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
+app/mes/lista_legenda.py  lê, confere e grava a lista de funcionários ou de paradas vinda de um CSV
 app/clients/nexus.py   cliente da API do jkcontrol.online ou da plataforma local (só leitura, menos criar o acesso ao crachá)
 app/clients/mqtt.py    cliente MQTT 3.1.1 mínimo, em asyncio (só o que o nome no painel usa)
 ```

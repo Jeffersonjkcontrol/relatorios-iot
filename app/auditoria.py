@@ -22,7 +22,8 @@ RETENCAO_DIAS = 365
 METODOS = {"POST", "PUT", "PATCH", "DELETE"}
 
 # POSTs que só leem ou validam (não mudam nada)
-IGNORAR = {"/api/mes/cartoes/preparar", "/api/mes/cartoes/interpretar", "/login", "/logout"}
+IGNORAR = {"/api/mes/cartoes/preparar", "/api/mes/cartoes/interpretar", "/api/mes/legenda/conferir",
+           "/login", "/logout"}
 
 # Campos que podem aparecer no detalhe. Qualquer outro fica de fora — inclusive
 # senhas, tokens e chaves, que nunca estão nesta lista.

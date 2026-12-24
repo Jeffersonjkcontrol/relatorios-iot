@@ -325,7 +325,7 @@ Reconstrói cada **evento de parada** a partir das transições da variável `pa
 Traduz os códigos brutos dos cartões em nomes legíveis:
 
 - **Motivos de parada**: código + nome + categoria (Material, Mecânica, Elétrica, Setup, Qualidade, Operacional)
-- **Funcionários**: código + nome
+- **Funcionários**: código + nome. Para cadastrar todos de uma vez, a lista entra por arquivo CSV em **Configurações → Funcionários → Importar lista**
 
 Código que aparece nas análises sem cadastro é exibido como `"Código 12345 (não cadastrado)"` — basta cadastrar aqui que as análises passam a mostrar o nome.
 
@@ -1218,9 +1218,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.19.0 — Dezembro/2026
+**Versão da documentação:** 1.20.0 — Dezembro/2026
 
 ### Changelog
+
+- **1.20.0** — **Funcionários e códigos de parada entram por arquivo CSV** (Configurações → Funcionários ou Códigos de parada → Importar lista). As colunas são reconhecidas pelo título, em qualquer ordem e com outras no meio, e os acentos saem certos nos formatos em que o Excel salva. Antes de gravar, a tela mostra quem é novo, quem muda de nome e as linhas que ficam de fora, com o motivo; ninguém é apagado. Colar a lista passa pela mesma conferência: antes, uma linha de título diferente de `codigo` virava funcionário, e nome e matrícula em ordem trocada eram gravados trocados. Lista grande entra de uma vez (mil nomes levavam quase meio minuto). Detalhes em [docs/MES.md](docs/MES.md) (Importar a lista de um CSV)
 
 - **1.19.0** — **A chave de leitura da plataforma se troca na tela** (Configurações → Coleta MES, só o gestor), sem mexer no `.env` nem reiniciar. Ela é testada antes de ser guardada, e a que pode mais do que ler (MANAGER e ADMIN) é recusada. Quando a plataforma recusa a chave em uso, o campo se abre sozinho e a **lista de máquinas não some mais**: ficam as que já estão no MES, e dá para tirar uma mesmo sem a plataforma. **Cadastrar um painel à mão** passa a recusar chave de API: a ADMIN colada ali ficava guardada. Corrigido: na Fábrica, com o módulo Manutenção à mostra, o motivo de um abastecimento de matéria-prima recusado não aparecia. Detalhes em [docs/MES.md](docs/MES.md) (Trocar a chave de leitura)
 

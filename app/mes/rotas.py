@@ -5,16 +5,13 @@ uma consulta mais pesada ao banco não trava o laço de eventos (nem o coletor).
 """
 from __future__ import annotations
 
-import csv
-import io
-
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
 from app import cadastros as legenda
 from app.auth import User, pode, require_gestor, require_perm, require_user
-from app.mes import apontamentos, cadastros, cartoes, config, conjunto, conta, eventos, ingestao, integracao, ordens, previsao, producao, qualidade, rastreabilidade
+from app.mes import apontamentos, cadastros, cartoes, config, conjunto, conta, eventos, ingestao, integracao, lista_legenda, ordens, previsao, producao, qualidade, rastreabilidade
 from app.mes.db import get_conn
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor, descrever_falha
@@ -569,33 +566,26 @@ def api_excluir_legenda(codigo_id: int, user: User = Depends(require_perm("legen
     return {"ok": True}
 
 
+@router.post("/api/mes/legenda/conferir")
+def api_conferir_lista(dados: dict = Body(...), user: User = Depends(require_perm("legenda"))):
+    """O que a lista (CSV ou texto colado) mudaria no cadastro. Não grava."""
+    try:
+        return lista_legenda.conferir(_tipo_valido(dados.get("tipo", "funcionario")), str(dados.get("texto") or ""))
+    except ValueError as e:
+        raise _erro(e)
+
+
 @router.post("/api/mes/legenda/importar")
 def api_importar_legenda(dados: dict = Body(...), user: User = Depends(require_perm("legenda"))):
-    """Importa uma lista 'código;nome' (uma por linha; aceita ; , ou tab). Para
-    paradas, uma 3ª coluna opcional traz o tipo (parada, setup, planejada, producao)."""
+    """Grava a lista que a tela conferiu. Mudar a legenda de paradas corrige o histórico."""
     tipo = _tipo_valido(dados.get("tipo", "funcionario"))
-    texto = str(dados.get("texto") or "")
-    amostra = texto[:2000]
-    sep = max(";\t,", key=amostra.count)
-    ok, erros = 0, []
-    for n, linha in enumerate(csv.reader(io.StringIO(texto), delimiter=sep), start=1):
-        campos = [x.strip() for x in linha]
-        if not any(campos):
-            continue
-        if n == 1 and campos[0].lower() in ("codigo", "código", "cod"):
-            continue                                   # cabeçalho
-        if len(campos) < 2 or not campos[0] or not campos[1]:
-            erros.append(f"linha {n}: esperado 'código{sep}nome'")
-            continue
-        try:
-            _salvar_codigo(tipo, {"codigo": campos[0], "nome": campos[1],
-                                  "classe": campos[2].lower() if len(campos) > 2 and campos[2] else None})
-            ok += 1
-        except ValueError as e:
-            erros.append(f"linha {n}: {e}")
-    if tipo == "motivo" and ok:
+    try:
+        r = lista_legenda.gravar(tipo, str(dados.get("texto") or ""))
+    except ValueError as e:
+        raise _erro(e)
+    if tipo == "motivo" and (r["novos"] or r["mudam"]):
         ingestao.reassociar_tudo()
-    return {"importados": ok, "erros": erros[:30]}
+    return r
 
 
 # ------------------------------------------------------- cartões RFID (gestor)

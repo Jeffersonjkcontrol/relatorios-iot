@@ -224,6 +224,16 @@ def update_codigo(cid: int, nome: str | None = None, categoria: str | None = Non
         c.execute(f"UPDATE rfid_codigos SET {', '.join(sets)} WHERE id = ?", vals)
 
 
+def gravar_lista(tipo: str, itens: list[dict]) -> None:
+    """Cria ou atualiza vários códigos, cada um com codigo, nome e classe. Entram todos ou nenhum."""
+    agora = time.time()
+    with get_conn() as c:
+        c.executemany(
+            "INSERT INTO rfid_codigos (tipo, codigo, nome, created_at, classe) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(tipo, codigo) DO UPDATE SET nome = excluded.nome, classe = excluded.classe, ativo = 1",
+            [(tipo, i["codigo"], i["nome"], agora, i["classe"]) for i in itens])
+
+
 def delete_codigo(cid: int):
     with get_conn() as c:
         c.execute("DELETE FROM rfid_codigos WHERE id = ?", (cid,))
