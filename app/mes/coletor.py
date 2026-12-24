@@ -165,7 +165,7 @@ class Coletor:
         agora, t0 = agora_ms(), time.monotonic()
         base_url, token = settings.platform(plataforma)
         if not token:
-            raise RuntimeError(f"Token da plataforma '{plataforma}' não configurado no .env.")
+            raise RuntimeError(config.SEM_CHAVE)
         cliente = make_client(plataforma, base_url, token)
         ultimas = await cliente.ultimas_leituras()
         maquinas = [m for m in cadastros.listar_maquinas(so_ativas=True) if m["plataforma"] == plataforma]
@@ -320,24 +320,28 @@ def anotar_entrada(ids) -> None:
 def existentes(maquinas: list[dict], ultimas: dict[str, dict[str, int]], resumo: Resumo) -> list[dict]:
     """As máquinas que têm dispositivo na conta; as outras saem no aviso da coleta.
 
-    Nenhuma ter é outra coisa: token de outra conta ou endereço errado. Aí a passada para,
+    Nenhuma ter é outra coisa: chave de outra conta ou endereço errado. Aí a passada para,
     para o cursor não andar enquanto isso."""
     na_conta = {label.lower() for label in ultimas}
     achadas = [m for m in maquinas if m["codigo"].lower() in na_conta]
     if not achadas:
-        raise RuntimeError("Nenhuma das máquinas ativas existe na conta da plataforma. Confira o token e "
-                           "o endereço no .env.")
+        raise RuntimeError("Nenhuma das máquinas ativas existe na conta da plataforma. Confira se a chave de "
+                           "leitura é da empresa certa e, no .env, o endereço.")
     resumo.erros.extend(f"{m['codigo']}: não existe na plataforma" for m in maquinas
                         if m["codigo"].lower() not in na_conta)
     return achadas
+
+
+def recusou_a_chave(e: Exception) -> bool:
+    return isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (401, 403)
 
 
 def descrever_falha(e: Exception) -> str:
     """A falha da coleta em palavras do gestor. O que não é da rede sai como veio."""
     if isinstance(e, httpx.HTTPStatusError):
         codigo = e.response.status_code
-        if codigo in (401, 403):
-            return f"A plataforma recusou o token (HTTP {codigo}). Confira JKCONTROL_TOKEN no .env."
+        if recusou_a_chave(e):
+            return f"A plataforma recusou a chave de leitura (HTTP {codigo}). {config.ONDE_COLAR}"
         return f"A plataforma respondeu com erro (HTTP {codigo}). A coleta continua de onde parou assim que ela voltar."
     if isinstance(e, httpx.TransportError):
         return "Sem resposta da plataforma. A coleta continua de onde parou assim que a conexão voltar."

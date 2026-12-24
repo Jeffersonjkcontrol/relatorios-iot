@@ -113,7 +113,7 @@ def _client(platform_id: str) -> PlatformClient:
     if not token:
         raise HTTPException(
             status_code=400,
-            detail=f"Token não configurado para '{platform_id}'. Edite o arquivo .env.",
+            detail=mes_config.SEM_CHAVE,
         )
     return make_client(platform_id, base_url, token)
 

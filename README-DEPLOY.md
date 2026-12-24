@@ -29,7 +29,8 @@ nano .env   # ou notepad .env no Windows
 ```
 
 Preencha:
-- `JKCONTROL_TOKEN` (e `JKCONTROL_BASE_URL`, se a plataforma estiver instalada na fabrica)
+- `JKCONTROL_TOKEN`: chave de leitura (VIEWER) da conta. Pode ficar em branco e ser colada depois na tela, em Configuracoes → Coleta MES
+- `JKCONTROL_BASE_URL`, se a plataforma estiver instalada na fabrica
 - `GOOGLE_API_KEY` (opcional, para IA - tier gratuito em https://aistudio.google.com/apikey)
 
 ### 3. Suba o container

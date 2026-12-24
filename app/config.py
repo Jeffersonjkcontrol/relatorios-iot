@@ -42,23 +42,29 @@ class Settings(BaseSettings):
     port: int = 8000
 
     def platform(self, name: str) -> tuple[str, str]:
+        """(endereco, chave em uso). A chave nasce no .env e o gestor pode trocar na tela."""
         if name == "jkcontrol":
-            return _strip_api_suffix(self.jkcontrol_base_url), _clean(self.jkcontrol_token)
+            from app.mes import config as mes
+            return self.endereco(), mes.chave_em_uso(_clean(self.jkcontrol_token))
         raise ValueError(f"Plataforma desconhecida: {name}")
+
+    def endereco(self) -> str:
+        return _strip_api_suffix(self.jkcontrol_base_url)
+
+    def trocar_chave(self, nova: str) -> None:
+        from app.mes import config as mes
+        mes.trocar_chave(nova, _clean(self.jkcontrol_token))
 
 
 settings = Settings()
 
 
-def _endereco(platform_id: str) -> str:
-    base, _ = settings.platform(platform_id)
-    return urlparse(base).netloc or base
-
+_ENDERECO = urlparse(settings.endereco()).netloc or settings.endereco()
 
 # O endereco aparece no topo das telas e nos relatorios: diz se os dados vem do
 # jkcontrol.online ou da plataforma instalada na fabrica
 PLATFORMS = [
-    {"id": "jkcontrol", "label": f"JKControl ({_endereco('jkcontrol')})", "endereco": _endereco("jkcontrol")},
+    {"id": "jkcontrol", "label": f"JKControl ({_ENDERECO})", "endereco": _ENDERECO},
 ]
 
 # Diretorio de dados persistentes (relatorios + SQLite). Em Docker, defina DATA_DIR=/app/data

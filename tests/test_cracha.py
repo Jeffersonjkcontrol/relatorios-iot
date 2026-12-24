@@ -357,6 +357,17 @@ def test_sem_tls_so_na_rede_local(banco):
         asyncio.run(cracha.Respondedor()._atender(acesso, cracha._Painel("p")))
 
 
+def test_chave_de_api_nao_entra_no_lugar_do_token(banco):
+    """A chave ADMIN abre a conta inteira, e o token de um painel fica guardado."""
+    chave = "ag_" + "0a1b" * 16
+    for campos in ({"token": f" {chave} "}, {"token": "x", "usuario": chave}, {"token": "x", "label": chave}):
+        with pytest.raises(ValueError, match="lista Máquinas do MES"):
+            cracha.salvar_painel({"label": A, **campos}, "ana")
+    assert cracha.listar_paineis() == []
+    cracha.salvar_painel({"label": "ag_plasticos_inj01", "token": "eyJhbGciOi.x.y"}, "ana")      # empresa com esse prefixo
+    assert [p["label"] for p in cracha.listar_paineis()] == ["ag_plasticos_inj01"]
+
+
 # ------------------------------------------------------------- telas
 def test_rotas_so_para_o_gestor_e_o_token_nunca_volta(banco, maq):
     from fastapi.testclient import TestClient

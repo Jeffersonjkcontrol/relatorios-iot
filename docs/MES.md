@@ -79,10 +79,12 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
 
 ## 2. Colocar para funcionar
 
-1. `.env` com o token da conta (`JKCONTROL_TOKEN`, começa com `ag_`). Os dados vêm do
-   jkcontrol.online ou da mesma plataforma instalada na fábrica: nesse caso,
+1. A **chave de leitura** da conta (começa com `ag_`): na plataforma, em **Segurança & API**,
+   gerar uma com o nível **VIEWER (Apenas Leitura)** e colar em **Configurações → Coleta MES →
+   Trocar a chave de leitura da plataforma**, ou no `.env` (`JKCONTROL_TOKEN`). Os dados vêm do
+   jkcontrol.online ou da mesma plataforma instalada na fábrica: nesse caso, no `.env`,
    `JKCONTROL_BASE_URL` com o endereço que se abre no navegador (ex.:
-   `http://192.168.0.10:8080`) e um token criado nela. É uma origem por vez; o topo das
+   `http://192.168.0.10:8080`), e a chave é criada nela. É uma origem por vez; o topo das
    telas mostra qual.
 2. **Configurações → Coleta MES → Máquinas do MES**: a lista traz todos os dispositivos
    da conta. Marcar os que são máquinas da fábrica e salvar; **Marcar todas que publicam
@@ -118,6 +120,22 @@ medidor de água, gateway e painel de bancada.
 - Plataforma instalada na fábrica: da versão 3.9.1 em diante (aparece na tela de login
   dela). O painel publica no servidor gravado no firmware dele: para usar a plataforma da
   fábrica, o firmware tem que apontar para ela.
+
+### Trocar a chave de leitura
+
+Quando a plataforma recusa a chave (**HTTP 401**: ela foi excluída lá, ou está errada), a
+coleta para e o campo para trocar se abre sozinho em **Configurações → Coleta MES**. Só o
+gestor troca.
+
+- A chave é **testada antes**: a tela recusa a que a plataforma não aceita e a que pode mais
+  do que ler (MANAGER e ADMIN), porque esta fica guardada. Se a nova não servir, a que estava
+  em uso não muda.
+- **Nada se perde** com a coleta parada: com a chave nova, ela segue de onde estava.
+- Enquanto isso, a lista mostra só as máquinas que já estão no MES, e ainda dá para tirar uma.
+- **Cada Nexus usa a sua chave.** Dar a ela o nome da instalação: na plataforma só o nome
+  aparece, e excluir a chave errada para a coleta de quem a usa.
+- Ela fica no `mes.db`, vai junto no backup e não aparece em tela nenhuma. Vale a mudança
+  mais recente: se `JKCONTROL_TOKEN` mudar depois no `.env`, volta a valer a de lá.
 
 ### Instalação que coletava pela Ubidots
 
@@ -275,13 +293,14 @@ precisa de um acesso em cada painel. Ele mesmo cria todos de uma vez, com uma ch
    continuam valendo.
 
 A chave ADMIN também apaga dispositivos, por isso **o Nexus não a guarda**: usa na hora e
-descarta. A do `.env` continua sendo a de leitura. Ela só é pedida de novo quando entra uma
-máquina sem acesso, ou quando o acesso de alguma foi excluído na plataforma (**Token
-recusado**). Para cancelar o acesso do Nexus a um painel sem parar a máquina, basta excluir
-esse token na plataforma, em **Segurança e Gestão de Tokens** do dispositivo.
+descarta. A que fica guardada é a de leitura (seção 2). A ADMIN só é pedida de novo quando
+entra uma máquina sem acesso, ou quando o acesso de alguma foi excluído na plataforma
+(**Token recusado**). Para cancelar o acesso do Nexus a um painel sem parar a máquina, basta
+excluir esse token na plataforma, em **Segurança e Gestão de Tokens** do dispositivo.
 
 Sem chave ADMIN, dá para ligar um painel de cada vez em **Cadastrar um painel à mão**: criar
 no dispositivo um token chamado Nexus e colar com o label. Não usar a senha do próprio painel.
+Chave de API ali é recusada: ela ficaria guardada, e abre a conta inteira.
 
 O servidor padrão é `jkcontrol.online`, porta 8883, com TLS. Para um broker na rede da
 fábrica, trocar o servidor e a porta na mesma tela. Sem TLS, só endereço da rede local
@@ -1067,7 +1086,7 @@ app/mes/
   lotes.py             atribuição de produção a OP e lote
   ingestao.py          pontos da plataforma -> ciclos, contagens, paradas
   coletor.py           laço de coleta, histórico, máquina que entra ou volta depois
-  conta.py             máquinas do MES: a lista da conta, quem entra e quem sai, acesso ao crachá
+  conta.py             máquinas do MES: a lista da conta, quem entra e quem sai, chave de leitura, acesso ao crachá
   producao.py          estado das máquinas, produção, paradas, OEE
   rastreabilidade.py   genealogia e etiqueta
   apontamentos.py      refugo, matéria-prima, motivo manual

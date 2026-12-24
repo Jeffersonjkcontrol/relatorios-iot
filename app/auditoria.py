@@ -172,6 +172,7 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/api/mes/ordens-csv", "Importou ordens por CSV"),
     ("POST", r"/api/mes/config", "Alterou a configuração da coleta"),
     ("POST", r"/api/mes/conta/maquinas", "Escolheu as máquinas do MES"),
+    ("POST", r"/api/mes/conta/chave", "Trocou a chave de leitura da plataforma"),
     ("POST", r"/api/mes/cracha/servidor", "Alterou o servidor do nome no painel"),
     ("POST", r"/api/mes/cracha/paineis", "Cadastrou painel que recebe o nome do crachá"),
     ("DELETE", r"/api/mes/cracha/paineis/(?P<id>\d+)", "Removeu painel que recebia o nome do crachá"),

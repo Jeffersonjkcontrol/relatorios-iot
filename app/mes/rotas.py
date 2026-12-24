@@ -733,7 +733,14 @@ async def _na_plataforma(consulta):
 
 @router.get("/api/mes/conta")
 async def api_conta(user: User = Depends(require_gestor)):
-    return await _na_plataforma(conta.listar(config.get("plataforma")))
+    return await conta.listar(config.get("plataforma"))
+
+
+@router.post("/api/mes/conta/chave")
+async def api_trocar_chave(dados: dict = Body(...), user: User = Depends(require_gestor)):
+    """{chave: "ag_..."}: a de leitura. Fica guardada, mas não volta em resposta nenhuma nem vai
+    para a auditoria."""
+    return await _na_plataforma(conta.trocar_chave(config.get("plataforma"), str(dados.get("chave") or "").strip()))
 
 
 @router.post("/api/mes/conta/maquinas")

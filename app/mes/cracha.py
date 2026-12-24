@@ -50,6 +50,7 @@ ESPERA_MIN_S, ESPERA_MAX_S = 2, 30                 # reconexão: dobra a cada fa
 TENTATIVAS = 3                                     # por crachá, se o broker derruba na resposta
 PENDENTES_MAX = 1000
 MATRICULA_MAX = 64
+CHAVE_DE_API = re.compile(r"ag_[0-9a-f]{32}")      # a da conta inteira; o token de um painel é um JWT
 
 
 # ------------------------------------------------------------- contrato com o painel
@@ -138,6 +139,9 @@ def salvar_painel(dados: dict, autor: str = "") -> int:
     if len(senha.encode()) > 65535:
         raise ValueError("Token inválido.")
     usuario = str(dados.get("usuario") or "").strip()[:200]
+    if any(CHAVE_DE_API.match(campo) for campo in (label, usuario, senha)):       # aqui ela ficaria guardada
+        raise ValueError("Esta é uma chave de API, e aqui vai o token criado no próprio painel. A chave ADMIN se cola "
+                         "na lista Máquinas do MES: marque a máquina, e o campo aparece embaixo da lista.")
     with get_conn() as c:
         return c.execute(
             "INSERT INTO cracha_paineis (label, usuario, senha, atualizado_por, atualizado_ms) VALUES (?, ?, ?, ?, ?) "

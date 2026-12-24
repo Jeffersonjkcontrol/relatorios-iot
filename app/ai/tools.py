@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 from app.ai.providers import ToolDef
 from app.clients import date_to_ms, make_client
 from app.config import PLATFORMS, settings
+from app.mes import config as mes_config
 from app.oee import compute_oee, to_dict as oee_to_dict
 from app.transforms import apply_value, format_br, get_transform
 
@@ -28,7 +29,7 @@ PLATFORM_IDS = [p["id"] for p in PLATFORMS]
 def _client(platform: str):
     base_url, token = settings.platform(platform)
     if not token:
-        raise ValueError(f"Token não configurado para a plataforma '{platform}'")
+        raise ValueError(mes_config.SEM_CHAVE)
     return make_client(platform, base_url, token)
 
 

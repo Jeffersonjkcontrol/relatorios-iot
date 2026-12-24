@@ -41,7 +41,7 @@ Uso, na raiz do projeto:
     ./python_runtime/python.exe tools/simular_extrusora.py              # publica as últimas 24 h
     ./python_runtime/python.exe tools/simular_extrusora.py --ao-vivo    # ... e segue em tempo real
 
-Endereço e token: JKCONTROL_BASE_URL e JKCONTROL_TOKEN do .env.
+Endereço (JKCONTROL_BASE_URL, no .env) e chave: os que o Nexus deste computador usa.
 """
 from __future__ import annotations
 
@@ -609,7 +609,7 @@ async def principal(a: argparse.Namespace) -> None:
         existe, variaveis, ultimo = await situacao(NexusCoreClient(base, token), a.rotulo, agora)
     except httpx.HTTPStatusError as e:
         raise SystemExit(f"O jkcontrol.online recusou a leitura (HTTP {e.response.status_code}). "
-                         "Confira o JKCONTROL_TOKEN do .env.") from None
+                         "Confira a chave de leitura do Nexus.") from None
 
     desde = max(agora - int(a.horas * HORA_MS), origem)
     if ultimo is not None and ultimo > desde:

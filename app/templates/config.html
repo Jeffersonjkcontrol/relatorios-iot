@@ -44,11 +44,11 @@
 
 <div class="card">
   <h2 class="card-titulo">Origem dos dados</h2>
-  <p class="config-desc">As leituras das máquinas vêm do jkcontrol.online ou da mesma plataforma instalada na rede da fábrica. Para trocar, edite no <code>.env</code> o endereço (<code>JKCONTROL_BASE_URL</code>) e o token (<code>JKCONTROL_TOKEN</code>) e reinicie o servidor.</p>
+  <p class="config-desc">As leituras das máquinas vêm do jkcontrol.online ou da mesma plataforma instalada na rede da fábrica. A chave de leitura se troca na aba <strong>Coleta MES</strong>. O endereço fica no <code>.env</code> (<code>JKCONTROL_BASE_URL</code>); depois de mudar, reinicie o servidor.</p>
   <ul class="config-list">
     {% for p in platforms %}
     <li><strong>{{ p.label }}</strong> ·
-      {% if p.id in com_token %}<span style="color: var(--success);">token configurado ✓</span>{% else %}<span style="color: var(--text-subtle);">sem token</span>{% endif %}</li>
+      {% if p.id in com_token %}<span style="color: var(--success);">chave configurada ✓</span>{% else %}<span style="color: var(--text-subtle);">sem chave</span>{% endif %}</li>
     {% endfor %}
   </ul>
 </div>
@@ -70,7 +70,7 @@
 <div class="card">
   <h2 class="card-titulo">Sobre</h2>
   <ul class="config-list">
-    <li>Configuração de credenciais: arquivo <code>.env</code> na raiz do projeto</li>
+    <li>Endereço da plataforma e chaves de IA: arquivo <code>.env</code> na raiz do projeto</li>
     <li>Transformações de unidade: <code>app/transforms.py</code></li>
     <li>Fuso horário: America/Sao_Paulo</li>
   </ul>
@@ -348,6 +348,14 @@
     </div>
     <p class="error" id="col-erro" hidden></p>
     <p class="hint" id="col-aviso" hidden></p>
+    <details class="oee-formula" id="col-chave"><summary>Trocar a chave de leitura da plataforma</summary>
+      <form class="linha-form" id="form-leitura" style="grid-template-columns: minmax(0, 520px) auto; justify-content: start; margin-top:var(--space-2);">
+        <label>Chave de API VIEWER<input name="chave" required autocomplete="off" spellcheck="false" placeholder="ag_…" style="-webkit-text-security: disc;"></label>
+        <button type="submit" class="btn-secondary">Testar e trocar</button>
+      </form>
+      <div class="status" id="leitura-msg" style="margin-top:var(--space-2);"></div>
+      <p class="hint">É com ela que o Nexus lê as máquinas em <strong>{{ platforms[0].endereco }}</strong>. Lá, em <strong>Segurança &amp; API</strong>, gere uma com o nível <strong>VIEWER (Apenas Leitura)</strong>, dê a ela o nome deste Nexus e cole aqui. Ela é testada antes e fica guardada. Cada Nexus usa a sua: se for excluída na plataforma, a coleta para.</p>
+    </details>
   </div>
   <div class="card">
     <h2 class="card-titulo">Máquinas do MES</h2>
@@ -382,7 +390,7 @@
   </div>
   <div class="card">
     <h2 class="card-titulo">Nome no painel (crachá)</h2>
-    <p class="config-desc">Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome cadastrado em <strong>Funcionários</strong>. O acesso a cada painel é criado na lista de máquinas, acima.</p>
+    <p class="config-desc">Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome cadastrado em <strong>Funcionários</strong>. O acesso a cada painel é criado na lista de máquinas, acima: marque a máquina e cole a chave ADMIN no campo que aparece embaixo da lista.</p>
     <p class="error" id="cracha-travado" hidden>A coleta está travada neste computador (MES_COLETOR=0): nenhum painel é atendido.</p>
     <div class="table-wrap"><table class="moldes-table"><thead><tr>
       <th>Painel</th><th>Situação</th><th>Último crachá</th><th class="num">Respondidos</th><th class="num">Sem cadastro</th><th></th>
@@ -395,7 +403,7 @@
       <label>Usuário (se não for o label)<input name="usuario" autocomplete="off"></label>
       <button type="submit" class="btn-secondary">Salvar painel</button>
     </form>
-    <p class="hint">Sem a chave ADMIN, dá para ligar um painel de cada vez: na plataforma, abra o painel em <strong>Segurança e Gestão de Tokens</strong>, crie um token chamado Nexus e cole aqui. Não use a senha do painel.
+    <p class="hint">Sem a chave ADMIN, dá para ligar um painel de cada vez: na plataforma, abra o painel em <strong>Segurança e Gestão de Tokens</strong>, crie um token chamado Nexus e cole aqui. Não use a senha do painel nem uma chave de API.
       O label não pode se repetir na plataforma, nem em outro cliente: painéis com o mesmo label recebem os nomes um do outro.</p>
     <form class="linha-form" id="form-cracha-srv" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top:var(--space-4);">
       <label>Servidor MQTT<input name="host" required></label>
@@ -631,6 +639,10 @@
     $('maq-msg').textContent = 'Consultando a plataforma…';
     try {
       const c = await jget('/api/mes/conta');
+      if (c.erro && conta.length) {                         // sem a plataforma, fica a lista que já estava na tela
+        const noMes = new Set(c.dispositivos.map(d => d.label));
+        c.dispositivos = conta.map(d => ({...d, no_mes: noMes.has(d.label)}));
+      }
       const entra = new Set(entram().map(d => d.label)), sai = new Set(saem().map(d => d.label));      // marcas ainda não salvas
       const ordem = d => nova(d) ? 0 : d.no_mes ? 1 : d.tipo ? 2 : 3;
       conta = c.dispositivos.sort((a, b) => ordem(a) - ordem(b) || a.name.localeCompare(b.name, 'pt-BR', {numeric: true}));
@@ -641,20 +653,36 @@
       $('tab-maquinas').innerHTML = conta.map((d, i) => `<tr>
         <td><input type="checkbox" id="maq-${i}" data-maq="${i}" style="height:auto; margin:0;"${marcadas.has(d.label) ? ' checked' : ''}></td>
         <td><label for="maq-${i}" style="display:inline; cursor:pointer;"><strong>${esc(d.name)}</strong> <code>${esc(d.label)}</code></label></td>
-        <td>${!d.existe ? '<span class="chip chip-critico">não existe mais na plataforma</span>' : d.tipo === 'injetora' ? 'Ciclo' : d.tipo ? 'Rotação (extrusora)' : '<span class="hint">não publica ciclo</span>'}</td>
+        <td>${d.existe === null ? '—' : !d.existe ? '<span class="chip chip-critico">não existe mais na plataforma</span>' : d.tipo === 'injetora' ? 'Ciclo' : d.tipo ? 'Rotação (extrusora)' : '<span class="hint">não publica ciclo</span>'}</td>
         <td>${quando(d.ultimo_ms)}${d.calado ? ' <span class="chip">há mais de 30 dias</span>' : ''}</td><td data-painel="${i}"></td></tr>`).join('');
       document.querySelectorAll('[data-maq]').forEach(cx => cx.onchange = () => {
         marcadas[cx.checked ? 'add' : 'delete'](conta[cx.dataset.maq].label); selecao();
       });
-      $('col-conta').hidden = false;
-      $('tab-papeis').innerHTML = Object.values(c.papeis).filter(p => p.label).map(p => `<tr><td>${esc(p.descricao)}</td><td><code>${esc(p.label)}</code></td>
-        <td class="num">${p.existe ? p.maquinas : '<span class="chip chip-alerta">não existe na conta</span>'}</td></tr>`).join('');
+      if (!c.erro) {
+        $('col-conta').hidden = false;
+        $('tab-papeis').innerHTML = Object.values(c.papeis).filter(p => p.label).map(p => `<tr><td>${esc(p.descricao)}</td><td><code>${esc(p.label)}</code></td>
+          <td class="num">${p.existe ? p.maquinas : '<span class="chip chip-alerta">não existe na conta</span>'}</td></tr>`).join('');
+      }
       $('maq-msg').textContent = '';
+      erroMaquinas(!c.erro ? [] : c.pede_chave ? [c.erro, 'Cole uma chave no alto desta página.'] : [c.erro]);
+      if (c.pede_chave) $('col-chave').open = true;
       selecao();
     } catch (e) { $('maq-msg').textContent = ''; erroMaquinas([e.message]); }
   }
   function erroMaquinas(erros) { $('maq-erro').hidden = !erros.length; $('maq-erro').textContent = erros.join(' '); }
   $('btn-lista').onclick = () => { erroMaquinas([]); maquinas(); };
+  $('form-leitura').onsubmit = async ev => {
+    ev.preventDefault();
+    const diz = (texto, erro) => { $('leitura-msg').className = erro ? 'error' : 'status'; $('leitura-msg').textContent = texto; };
+    diz('Testando a chave na plataforma…');
+    try {
+      const r = await envia('/api/mes/conta/chave', Object.fromEntries(new FormData(ev.target)));
+      ev.target.reset();
+      diz(`Chave trocada: ${r.dispositivos ? quantas(r.dispositivos, 'dispositivo', 'dispositivos') : 'nenhum dispositivo ainda'} na conta.`);
+      jget('/api/mes/status').then(situacaoColeta).catch(() => {});
+      maquinas();
+    } catch (e) { diz(`${e.message} A chave não foi trocada.`, true); ev.target.chave.select(); }      // colar de novo substitui
+  };
   $('btn-todas').onclick = () => {
     conta.forEach((d, i) => { if (nova(d)) { marcadas.add(d.label); $('maq-' + i).checked = true; } });
     selecao();
@@ -676,7 +704,7 @@
       const feito = [r.entraram && quantas(r.entraram, 'máquina entrou', 'máquinas entraram'), r.sairam && quantas(r.sairam, 'máquina saiu', 'máquinas saíram'),
         r.acessos.criados && quantas(r.acessos.criados, 'acesso ao crachá criado', 'acessos ao crachá criados')].filter(Boolean).join(', ');
       $('maq-msg').textContent = feito && feito + (r.entraram && !coletaLigada ? '. Agora clique em Ativar coleta, no alto da página.' : '.');
-      erroMaquinas(erros);
+      if (erros.length) erroMaquinas(erros);
     } catch (e) { $('maq-msg').textContent = ''; erroMaquinas([e.message]); }
     selecao();
   };

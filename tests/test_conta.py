@@ -13,18 +13,30 @@ from test_coletor import SEM_REDE, coleta, cursor, erro_http  # noqa: F401 (fixt
 from test_cracha import ate, fun_rfid, funcionario, lido
 from test_fase1 import chave, cliente, como  # noqa: F401 (fixtures)
 
-ADMIN, LEITURA = "ag_" + "a" * 64, "ag_teste"            # a de leitura é a do .env nos testes
+ADMIN, NOVA = "ag_" + "a" * 64, "ag_" + "b" * 64
+LEITURA = "ag_teste"                                      # a do .env nos testes
 NADA = {"criados": 0, "falhas": [], "erro": ""}
 
 
 class PelaChave:
-    """A conta como uma chave de API a vê: cria acesso só a que é ADMIN, e do dono do dispositivo."""
+    """A conta como uma chave de API a vê: a excluída não lê nada, e só a ADMIN cria acesso."""
 
     def __init__(self, plataforma, chave):
         self.plataforma, self.chave = plataforma, chave
 
     def __getattr__(self, nome):
         return getattr(self.plataforma, nome)
+
+    async def conta(self):
+        if self.chave in self.plataforma.excluidas:
+            raise erro_http(401)
+        return await self.plataforma.conta()
+
+    async def ultimas_leituras(self):
+        return {d["label"]: d["leituras"] for d in await self.conta()}
+
+    async def so_le(self, _label):
+        return self.chave != ADMIN
 
     async def criar_token(self, label, nome):
         p = self.plataforma
@@ -38,9 +50,10 @@ class PelaChave:
 
 @pytest.fixture()
 def nexus(coleta, monkeypatch):
-    coleta.plataforma.pedidos, coleta.plataforma.recusas = [], {}
-    coleta.plataforma.nomes = {"inj03": "Injetora 03"}
-    monkeypatch.setattr(conta, "make_client", lambda _plataforma, _url, chave: PelaChave(coleta.plataforma, chave))
+    p = coleta.plataforma
+    p.pedidos, p.recusas, p.excluidas, p.nomes = [], {}, set(), {"inj03": "Injetora 03"}
+    for m in (mod, conta):
+        monkeypatch.setattr(m, "make_client", lambda _plataforma, _url, chave: PelaChave(p, chave))
     return coleta
 
 
@@ -80,8 +93,100 @@ def test_a_lista_mostra_a_conta_e_quem_esta_no_mes(nexus):
     assert (parada["label"], parada["existe"], parada["maquinas"]) == ("parada", False, 0)
 
     p.leituras = {}
-    with pytest.raises(ValueError, match="nenhum dispositivo"):
-        asyncio.run(conta.listar("jkcontrol"))
+    r = asyncio.run(conta.listar("jkcontrol"))
+    assert "nenhum dispositivo" in r["erro"] and not r["pede_chave"]
+
+
+def test_sem_a_plataforma_ainda_da_para_tirar(nexus, cliente):
+    p = nexus.plataforma
+    p.publicar("inj03", "ciclo", (t(7, 50), 30000))
+    p.fora_do_ar = SEM_REDE
+    como(cliente, "gest")
+    r = cliente.get("/api/mes/conta").json()
+    assert "Sem resposta da plataforma" in r["erro"] and (r["pede_chave"], r["papeis"]) == (False, {})
+    assert [(d["label"], d["no_mes"], d["existe"]) for d in r["dispositivos"]] == [("inj01", True, None), ("inj02", True, None)]
+    url = "/api/mes/conta/maquinas"
+    r = cliente.post(url, json={"incluir": ["inj03"], "tirar": ["inj01"]})
+    assert r.status_code == 502 and "Sem resposta da plataforma" in r.json()["detail"]
+    assert no_mes() == ["inj01", "inj02"]
+    assert cliente.post(url, json={"tirar": ["inj01"]}).json()["sairam"] == 1 and no_mes() == ["inj02"]
+
+
+# ------------------------------------------------------------- a chave de leitura
+def em_uso():
+    return mod.settings.platform("jkcontrol")[1]
+
+
+def test_a_chave_recusada_se_troca_na_tela(nexus, cliente, caplog):
+    caplog.set_level("DEBUG")
+    p, url = nexus.plataforma, "/api/mes/conta/chave"
+    p.publicar("inj01", "ciclo", (t(7, 50), 30000))
+    p.excluidas = {LEITURA}                                # alguém excluiu a chave na plataforma
+    with pytest.raises(httpx.HTTPStatusError):
+        nexus(t(8))
+    for papel in ("oper", "supe"):
+        como(cliente, papel)
+        assert cliente.post(url, json={"chave": NOVA}).status_code == 403
+    como(cliente, "gest")
+    r = cliente.get("/api/mes/conta").json()
+    assert (r["erro"], r["pede_chave"]) == ("A plataforma recusou a chave de leitura (HTTP 401).", True)
+    assert [d["label"] for d in r["dispositivos"]] == ["inj01", "inj02"]
+
+    mod.coletor._acordar.clear()
+    mod.coletor._registrar_erro(erro_http(401))
+    trocada = cliente.post(url, json={"chave": f" {NOVA}\n"})
+    assert (trocada.status_code, trocada.json()) == (200, {"dispositivos": 2})
+    assert em_uso() == NOVA and mod.coletor._acordar.is_set()
+    situacao = cliente.get("/api/mes/status").json()
+    assert (situacao["fase"], situacao["ultimo_erro"]) == ("parado", "")
+    assert cliente.get("/api/mes/conta").json()["erro"] == ""
+    assert nexus(t(8, 1)).ciclos == 1                      # a coleta segue de onde estava
+
+    # guardada, mas não aparece em tela, registro nem auditoria
+    from app import auditoria
+    assert [(x["usuario"], x["detalhe"]) for x in auditoria.listar()
+            if x["acao"] == "Trocou a chave de leitura da plataforma" and x["status"] < 400] == [("gest", "")]
+    telas = [cliente.get(u).text for u in ("/config", "/api/mes/config", "/api/mes/conta", "/api/mes/cracha", "/api/mes/status")]
+    for onde in (trocada.text, *telas, caplog.text, json.dumps(auditoria.listar(), default=str), json.dumps(config.todas())):
+        assert NOVA not in onde and NOVA[:12] not in onde
+    assert cliente.post("/api/mes/config", json={config.CHAVE_TROCADA: "x"}).status_code == 200 and em_uso() == NOVA
+
+
+@pytest.mark.parametrize("ruim, falha, texto", [
+    (ADMIN, None, "nível VIEWER"), (NOVA, erro_http(401), "não reconheceu a chave"), (NOVA, erro_http(403), "conta está ativa"),
+    (NOVA, erro_http(503), "HTTP 503"), (NOVA, SEM_REDE, "Sem resposta"), ("", None, "começa com ag_"),
+    ("mes_abc", None, "começa com ag_"), ("ag_com espaço", None, "começa com ag_"), ("ag_x\nHost: y", None, "começa com ag_")])
+def test_so_guarda_a_chave_que_funciona_e_que_so_le(nexus, cliente, ruim, falha, texto):
+    nexus.plataforma.fora_do_ar = falha
+    como(cliente, "gest")
+    r = cliente.post("/api/mes/conta/chave", json={"chave": ruim})
+    assert r.status_code == 400 and texto in r.json()["detail"]
+    assert em_uso() == LEITURA and config.get(config.CHAVE_TROCADA) == ""
+
+
+def test_vale_a_chave_que_mudou_por_ultimo(nexus, monkeypatch):
+    asyncio.run(conta.trocar_chave("jkcontrol", NOVA))
+    assert em_uso() == NOVA
+    outra = "ag_" + "c" * 64
+    monkeypatch.setattr(mod.settings, "jkcontrol_token", outra)      # trocada depois no .env
+    assert em_uso() == outra
+    asyncio.run(conta.trocar_chave("jkcontrol", NOVA))
+    assert em_uso() == NOVA
+
+
+def test_instalacao_nova_sem_chave_no_env(nexus, cliente, monkeypatch):
+    monkeypatch.setattr(mod.settings, "jkcontrol_token", "")
+    como(cliente, "gest")
+    r = cliente.get("/api/mes/conta").json()
+    assert (r["erro"], r["pede_chave"]) == ("Falta a chave de leitura da plataforma.", True)
+    for resposta in (cliente.post("/api/mes/ativar"), cliente.get("/api/devices", params={"platform": "jkcontrol"})):
+        assert resposta.status_code == 400 and resposta.json()["detail"] == config.SEM_CHAVE
+    with pytest.raises(RuntimeError, match="Coleta MES"):
+        nexus(t(8))
+    assert "sem chave" in cliente.get("/config").text
+    assert cliente.post("/api/mes/conta/chave", json={"chave": NOVA}).status_code == 200
+    assert em_uso() == NOVA and "chave configurada" in cliente.get("/config").text
+    assert nexus(t(8, 1)) is not None
 
 
 # ------------------------------------------------------------- entra
@@ -370,10 +475,6 @@ def test_a_chave_admin_nao_fica_em_lugar_nenhum(nexus, cliente, caplog):
     for ruim in ({"chave": "mes_abc"}, {"chave": "ag_com espaço"}, {"chave": "ag_x\nHost: y"}, {"incluir": "inj03"}, {"tirar": [1]}):
         assert cliente.post(url, json={"tirar": ["inj03"], **ruim}).status_code == 400, ruim
     assert p.pedidos == [] and no_mes() == ["inj03"]
-    for falha, texto in ((SEM_REDE, "Sem resposta da plataforma"), (erro_http(401), "recusou o token")):
-        p.fora_do_ar = falha
-        r = cliente.get("/api/mes/conta")
-        assert r.status_code == 502 and texto in r.json()["detail"]
 
 
 def test_trinta_paineis_cada_um_recebe_o_seu_nome(nexus, monkeypatch):
@@ -455,3 +556,20 @@ def test_cliente_cria_o_acesso_numa_tentativa_so(monkeypatch):
     for estranha in (httpx.Response(201, json={}), httpx.Response(200, text="<html>"), httpx.Response(200, json=[])):
         with pytest.raises(ValueError, match="inesperada"):
             criar(estranha)
+
+
+def test_cliente_reconhece_a_chave_que_so_le(monkeypatch):
+    from app.clients import nexus as modulo
+    original, pedidos = httpx.AsyncClient, []
+
+    def so_le(codigo, label="inj01"):
+        def responder(request):
+            pedidos.append(request)
+            return httpx.Response(codigo, json=[])
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(responder)))
+        return asyncio.run(modulo.NexusCoreClient("https://nexus.exemplo", NOVA).so_le(label))
+    assert so_le(403, "inj 01/a") is True
+    assert (pedidos[0].method, pedidos[0].url.raw_path) == ("GET", b"/api/devices/inj%2001%2Fa/tokens")
+    assert (so_le(200), so_le(404)) == (False, False)      # 404: a chave passou, só o dispositivo não existe
+    with pytest.raises(httpx.HTTPStatusError):
+        so_le(401)

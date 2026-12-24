@@ -235,7 +235,7 @@ sudo systemctl restart relatorios-iot
 
 | Token | Onde gerar |
 |---|---|
-| `JKCONTROL_TOKEN` | https://jkcontrol.online → Tokens de Acesso → Criar token organizacional |
+| `JKCONTROL_TOKEN` | https://jkcontrol.online → Segurança & API → Gerar Chave de API, nível VIEWER (Apenas Leitura). Também dá para deixar em branco e colar na tela: Configurações → Coleta MES |
 | `ANTHROPIC_API_KEY` | https://console.anthropic.com → API Keys → Create Key |
 | `GOOGLE_API_KEY` | https://aistudio.google.com/apikey → Create API key (free tier) |
 | `OPENAI_API_KEY` | https://platform.openai.com/api-keys → Create new secret key |
@@ -1218,9 +1218,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.18.0 — Dezembro/2026
+**Versão da documentação:** 1.19.0 — Dezembro/2026
 
 ### Changelog
+
+- **1.19.0** — **A chave de leitura da plataforma se troca na tela** (Configurações → Coleta MES, só o gestor), sem mexer no `.env` nem reiniciar. Ela é testada antes de ser guardada, e a que pode mais do que ler (MANAGER e ADMIN) é recusada. Quando a plataforma recusa a chave em uso, o campo se abre sozinho e a **lista de máquinas não some mais**: ficam as que já estão no MES, e dá para tirar uma mesmo sem a plataforma. **Cadastrar um painel à mão** passa a recusar chave de API: a ADMIN colada ali ficava guardada. Corrigido: na Fábrica, com o módulo Manutenção à mostra, o motivo de um abastecimento de matéria-prima recusado não aparecia. Detalhes em [docs/MES.md](docs/MES.md) (Trocar a chave de leitura)
 
 - **1.18.0** — **Dados só do jkcontrol.online ou da plataforma local**: a Ubidots saiu do app (cliente, tokens, seletor de plataforma, telas e os exemplos com máquinas daquela época). Instalação que coletava de lá fica com a coleta desligada até o gestor ativar na origem nova; aí as máquinas antigas saem dos painéis, com o histórico guardado. **O gestor escolhe as máquinas**: Configurações → Coleta MES lista os dispositivos da conta, e só entra no MES o que for marcado, um a um ou todos de uma vez; o novo aparece na lista e espera. Dá para tirar e pôr de volta sem perder o histórico. Na mesma tela, com uma chave ADMIN da plataforma usada na hora e nunca guardada, o Nexus **cria o acesso ao crachá de todas as máquinas marcadas de uma vez**, sem gerar um token para cada. "Ciclos da máquina por leitura de ciclo publicada" passa a vir em 1, o valor do Display 43B (com painéis V12.x, mudar para 2). **Coleta refeita**: uma consulta leve por minuto diz o que tem leitura nova, e só isso é buscado; queda da rede ou da plataforma não deixa mais buraco (antes, a leitura de uma consulta que falhasse no jkcontrol.online se perdia); a primeira coleta e a máquina que entra depois trazem o estado em que a máquina já estava, sem o refugo digitado antes do histórico. No jkcontrol.online, `ciclo` passa a aparecer **em segundos** em Relatórios, OEE, Ao vivo, Moldes e IA (saía em milissegundos, e o OEE saía errado). Corrigidos: mínimo, máximo e média da prévia do relatório, que saíam divididos por 1000 duas vezes; "Dias de histórico" em 0, que impedia a coleta de começar; e o código do lote, que saía cortado nas etiquetas quando o nome do dispositivo é longo. Detalhes em [docs/MES.md](docs/MES.md) (Colocar para funcionar)
 

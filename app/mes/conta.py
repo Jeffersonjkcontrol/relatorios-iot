@@ -1,11 +1,13 @@
-"""As máquinas do MES: quais dispositivos da conta entram, e o acesso do Nexus ao crachá de cada uma.
+"""As máquinas do MES: quais dispositivos da conta entram, e o acesso do Nexus à plataforma e ao crachá.
 
 Quem escolhe é o gestor, na lista de Configurações → Coleta MES. Dispositivo novo aparece lá e
 espera: a conta também tem o que não é máquina (gateway, medidor de água, painel de bancada).
 
-Para responder o crachá, o Nexus precisa de uma credencial em cada dispositivo, e a plataforma só
-deixa criar com uma chave de API ADMIN. Essa chave também apaga dispositivo, então não fica
-guardada: chega do navegador, é usada e descartada, sem passar por banco, log, auditoria ou resposta.
+São duas chaves de API. A de leitura (VIEWER) lê as máquinas a cada minuto e fica guardada: vem do
+.env ou é trocada na tela. Para responder o crachá, o Nexus precisa também de uma credencial em
+cada dispositivo, que a plataforma só deixa criar com uma chave ADMIN. Essa apaga dispositivo, então
+não fica guardada: chega do navegador, é usada e descartada, sem passar por banco, log, auditoria
+ou resposta.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ import httpx
 from app.clients import make_client
 from app.config import settings
 from app.mes import cadastros, config, cracha, ordens
-from app.mes.coletor import DIA_MS, anotar_entrada, coletor, inicio_do_historico
+from app.mes.coletor import DIA_MS, anotar_entrada, coletor, descrever_falha, inicio_do_historico, recusou_a_chave
 from app.mes.db import agora_ms, get_conn
 
 log = logging.getLogger("mes.conta")
@@ -29,11 +31,23 @@ NOME_DO_ACESSO = "Nexus MES"         # como a credencial aparece na plataforma, 
 ACESSOS_EM_PARALELO = 4
 
 
-def _cliente(plataforma: str, chave: str | None = None):
-    base_url, token = settings.platform(plataforma)
-    if not token:
-        raise ValueError(f"Token da plataforma '{plataforma}' não configurado no .env.")
-    return make_client(plataforma, base_url, chave or token)
+class SemChave(ValueError):
+    pass
+
+
+def _cliente(plataforma: str, chave: str = ""):
+    base_url, em_uso = settings.platform(plataforma)
+    if not (chave or em_uso):
+        raise SemChave(config.SEM_CHAVE)
+    return make_client(plataforma, base_url, chave or em_uso)
+
+
+async def _da_plataforma(plataforma: str) -> list[dict]:
+    conta = await _cliente(plataforma).conta()
+    if not conta:
+        raise ValueError("A conta ainda não tem nenhum dispositivo. Crie o primeiro na plataforma, "
+                         "ou confira se a chave de leitura é da empresa certa.")
+    return conta
 
 
 def _ativas(plataforma: str) -> list[dict]:
@@ -84,11 +98,17 @@ def _adotar_nomes(papeis: dict[str, dict]) -> None:
 
 async def listar(plataforma: str) -> dict:
     """Os dispositivos da conta, com o que cada um publica e se já está no MES. No fim, a máquina
-    que não existe mais na plataforma (apagada, ou com outro label), para o gestor poder tirar."""
-    conta = await _cliente(plataforma).conta()
-    if not conta:
-        raise ValueError("A conta ainda não tem nenhum dispositivo. Crie o primeiro na plataforma, "
-                         "ou confira se o token é da empresa certa.")
+    que não existe mais na plataforma (apagada, ou com outro label), para o gestor poder tirar.
+
+    Sem a plataforma, vêm só as máquinas do MES, que ainda dá para tirar, e o motivo em `erro`.
+    `pede_chave`: a chave de leitura falta, ou a plataforma a recusa."""
+    conta, erro, pede_chave = [], "", False
+    try:
+        conta = await _da_plataforma(plataforma)
+    except (httpx.HTTPError, ValueError) as e:
+        pede_chave = isinstance(e, SemChave) or recusou_a_chave(e)
+        erro = str(e) if isinstance(e, ValueError) else descrever_falha(e)
+        erro = erro.removesuffix(config.ONDE_COLAR).strip()        # quem lê já está nessa tela
     cfg = config.todas()
     sinais, limite = _sinais(cfg), agora_ms() - CALADO_DIAS * DIA_MS
     no_mes = {m["codigo"].lower(): m for m in _ativas(plataforma)}
@@ -101,8 +121,9 @@ async def listar(plataforma: str) -> dict:
             "ultimo_ms": ultimo, "calado": ultimo is not None and ultimo < limite,
             "no_mes": maquina is not None, "existe": True})
     dispositivos += [{"label": m["codigo"], "name": m["nome"], "tipo": "", "ultimo_ms": None, "calado": False,
-                      "no_mes": True, "existe": False} for m in no_mes.values()]
-    return {"dispositivos": dispositivos, "papeis": _papeis(conta, cfg)}
+                      "no_mes": True, "existe": None if erro else False} for m in no_mes.values()]
+    return {"dispositivos": dispositivos, "papeis": {} if erro else _papeis(conta, cfg),
+            "erro": erro, "pede_chave": pede_chave}
 
 
 # ------------------------------------------------------------- quem entra e quem sai
@@ -188,8 +209,8 @@ async def escolher(plataforma: str, incluir: list[str], tirar: list[str], chave:
 
     Acesso que não sai não desfaz a escolha: a máquina é coletada do mesmo jeito, o motivo volta
     na resposta e basta tentar de novo."""
-    if chave and not re.fullmatch(r"ag_[!-~]+", chave):
-        raise ValueError("Chave inválida: a chave de API da plataforma começa com ag_.")
+    if chave:
+        _conferir_formato(chave)
     conta = {d["label"].lower(): d for d in await _cliente(plataforma).conta()} if incluir or chave else {}
     sumiram = [label for label in incluir if label.lower() not in conta]
     if sumiram:
@@ -209,6 +230,33 @@ async def escolher(plataforma: str, incluir: list[str], tirar: list[str], chave:
     await cracha.respondedor.aplicar()
     coletor.acordar()
     return {"entraram": entraram, "sairam": sairam, "acessos": acessos}
+
+
+# ------------------------------------------------------------- a chave de leitura
+def _conferir_formato(chave: str) -> None:
+    if not re.fullmatch(r"ag_[!-~]+", chave):
+        raise ValueError("Chave inválida: a chave de API da plataforma começa com ag_.")
+
+
+async def trocar_chave(plataforma: str, chave: str) -> dict:
+    """Passa a ler a plataforma com outra chave. Esta fica guardada, então só entra a que a
+    plataforma aceita e que não serve para mais nada além de ler."""
+    _conferir_formato(chave)
+    cliente = _cliente(plataforma, chave)
+    try:
+        conta = await cliente.conta()
+        so_le = await cliente.so_le(conta[0]["label"] if conta else "nenhum")
+    except httpx.HTTPError as e:
+        raise ValueError(_por_que(e, RECUSAS_AO_LER)) from None
+    if not so_le:
+        raise ValueError("Esta chave pode mais do que ler, e aqui ela ficaria guardada. Gere outra com o nível "
+                         "VIEWER (Apenas Leitura). A chave ADMIN é pedida na lista de máquinas, depois de marcar uma.")
+    settings.trocar_chave(chave)
+    log.info("Chave de leitura da plataforma trocada")
+    if coletor.fase == "erro":           # o erro era da chave antiga
+        coletor.fase, coletor.ultimo_erro = "parado", ""
+    coletor.acordar()
+    return {"dispositivos": len(conta)}
 
 
 # ------------------------------------------------------------- acesso ao crachá
@@ -233,7 +281,7 @@ async def _criar_acessos(cliente, labels: list[str], autor: str) -> dict:
             except httpx.HTTPStatusError as e:
                 if e.response.status_code in (401, 403):
                     raise                        # é a chave, não o dispositivo: não adianta seguir
-                falhas.append({"label": label, "motivo": _por_que(e)})
+                falhas.append({"label": label, "motivo": _por_que(e, RECUSAS_AO_CRIAR)})
                 return
         cracha.salvar_painel({"label": label, "token": token}, autor)
         criados.append(label)
@@ -245,18 +293,24 @@ async def _criar_acessos(cliente, labels: list[str], autor: str) -> dict:
             for label in labels[1:]:
                 grupo.create_task(criar(label))
     except* (httpx.HTTPError, ValueError) as g:
-        erro = _por_que(g.exceptions[0])
+        erro = _por_que(g.exceptions[0], RECUSAS_AO_CRIAR)
     return {"criados": len(criados), "falhas": falhas, "erro": erro}
 
 
-def _por_que(e: Exception) -> str:
-    """Por que a plataforma não criou o acesso, em palavras do gestor."""
+RECUSAS_AO_LER = {
+    401: "A plataforma não reconheceu a chave. Confira se ela foi copiada inteira.",
+    403: "A plataforma não deixou esta chave ler os dispositivos. Confira se a conta está ativa."}
+RECUSAS_AO_CRIAR = {
+    401: RECUSAS_AO_LER[401],
+    403: "Esta chave não pode criar acessos. Gere uma com o nível ADMIN (Total).",
+    404: "A chave não alcança este dispositivo: ela tem que ser do usuário que criou o dispositivo na plataforma."}
+
+
+def _por_que(e: Exception, recusas: dict[int, str]) -> str:
+    """Por que a plataforma não fez o que se pediu com a chave, em palavras do gestor."""
     if isinstance(e, httpx.HTTPStatusError):
-        return {401: "A plataforma não reconheceu a chave. Confira se ela foi copiada inteira.",
-                403: "Esta chave não pode criar acessos. Gere uma com o nível ADMIN (Total).",
-                404: "A chave não alcança este dispositivo: ela tem que ser do usuário que criou o "
-                     "dispositivo na plataforma.",
-                }.get(e.response.status_code, f"A plataforma respondeu com erro (HTTP {e.response.status_code}).")
+        codigo = e.response.status_code
+        return recusas.get(codigo, f"A plataforma respondeu com erro (HTTP {codigo}).")
     return "Sem resposta da plataforma. Tente de novo em instantes." if isinstance(e, httpx.HTTPError) else str(e)
 
 
@@ -264,7 +318,7 @@ def _por_que(e: Exception) -> str:
 async def ativar(plataforma: str) -> dict:
     """Liga a coleta das máquinas escolhidas e dispara o histórico inicial. Quem era coletado de
     outra plataforma sai dos painéis, com o histórico guardado."""
-    _adotar_nomes((await listar(plataforma))["papeis"])
+    _adotar_nomes(_papeis(await _da_plataforma(plataforma), config.todas()))
     outras = [m for m in cadastros.listar_maquinas(so_ativas=True) if m["plataforma"] != plataforma]
     ate, turnos = _coletado_ate(), cadastros.turnos_ativos()
     with get_conn() as c:

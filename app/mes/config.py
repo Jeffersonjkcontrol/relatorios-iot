@@ -8,6 +8,8 @@ próprios labels. Os padrões abaixo são os do firmware JKControl (V12.x e Disp
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 
 from app.mes.db import agora_ms, get_conn
@@ -77,6 +79,9 @@ ALTERNATIVAS: dict[str, list[str]] = {
     "var_contador": ["injecao_hora", "producao"],
 }
 
+# Fica na mesma tabela, mas não sai em `todas()`: aquilo vai inteiro para o navegador
+CHAVE_TROCADA = "chave_plataforma"
+
 DESCRICOES: dict[str, str] = {
     "backfill_dias": "Dias de histórico trazidos ao ativar",
     "var_ciclo": "Tempo de ciclo",
@@ -140,10 +145,10 @@ def set_(chave: str, valor) -> None:
 
 
 def todas() -> dict[str, str]:
-    """Padrões sobrepostos pelo que está gravado."""
+    """Padrões sobrepostos pelo que está gravado, sem a chave da plataforma."""
     out = dict(PADROES)
     with get_conn() as c:
-        for row in c.execute("SELECT chave, valor FROM config"):
+        for row in c.execute("SELECT chave, valor FROM config WHERE chave <> ?", (CHAVE_TROCADA,)):
             out[row["chave"]] = row["valor"]
     return out
 
@@ -153,6 +158,26 @@ def variaveis(cfg: dict[str, str] | None = None) -> dict[str, str]:
     cfg = cfg or todas()
     return {papel: cfg[chave].strip() for papel, chave in PAPEL_PARA_CONFIG.items()
             if cfg.get(chave, "").strip()}
+
+
+# ------------------------------------------------------------- a chave da plataforma
+ONDE_COLAR = "Cole uma chave em Configurações → Coleta MES."
+SEM_CHAVE = f"Falta a chave de leitura da plataforma. {ONDE_COLAR}"
+
+
+def chave_em_uso(do_env: str) -> str:
+    """A chave com que o Nexus lê a plataforma: a do .env ou a que o gestor pôs no lugar dela
+    pela tela. Vale a mudança mais recente: se o .env mudar depois, volta a valer a de lá."""
+    trocada = json.loads(get(CHAVE_TROCADA) or "{}")
+    return trocada["chave"] if trocada.get("no_lugar_de") == _resumo(do_env) else do_env
+
+
+def trocar_chave(nova: str, do_env: str) -> None:
+    set_(CHAVE_TROCADA, json.dumps({"chave": nova, "no_lugar_de": _resumo(do_env)}))
+
+
+def _resumo(chave: str) -> str:
+    return hashlib.sha256(chave.encode()).hexdigest()
 
 
 def coletor_permitido() -> bool:

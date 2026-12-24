@@ -37,7 +37,7 @@ class NexusCoreClient:
 
     def __init__(self, base_url: str, token: str, timeout: float = 25.0):
         if not token:
-            raise ValueError("Token vazio. Configure o .env antes de usar.")
+            raise ValueError("Falta a chave de leitura da plataforma. Cole uma chave em Configurações → Coleta MES.")
         self.host = base_url.rstrip("/")
         self.api = f"{self.host}/api"
         self.token = token
@@ -148,6 +148,18 @@ class NexusCoreClient:
     async def ultimas_leituras(self) -> dict[str, dict[str, int]]:
         """{dispositivo: {variável: instante da última leitura}} da conta."""
         return {d["label"]: d["leituras"] for d in await self.conta()}
+
+    async def so_le(self, device_label: str) -> bool:
+        """A chave só serve para ler? As credenciais de um dispositivo a plataforma mostra a quem
+        pode mexer nele (MANAGER e ADMIN) e nega às outras com 403, antes de procurar o dispositivo."""
+        try:
+            await self._get(f"{self.api}/devices/{quote(device_label, safe='')}/tokens")
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 403:
+                return True
+            if e.response.status_code != 404:
+                raise
+        return False
 
     async def criar_token(self, device_label: str, nome: str) -> str:
         """Cria uma credencial do dispositivo e devolve o valor dela, que só aparece aqui.

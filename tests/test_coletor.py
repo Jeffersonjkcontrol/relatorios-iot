@@ -237,7 +237,7 @@ def test_uma_consulta_que_falha_segura_a_passada_inteira(coleta):
 def test_o_laco_mostra_a_falha_em_palavras(coleta):
     col = coleta.coletor
     casos = [(SEM_REDE, "Sem resposta da plataforma"), (httpx.ReadTimeout("demorou"), "Sem resposta da plataforma"),
-             (erro_http(401), "recusou o token (HTTP 401)"), (erro_http(503), "respondeu com erro (HTTP 503)"),
+             (erro_http(401), "recusou a chave de leitura (HTTP 401)"), (erro_http(503), "respondeu com erro (HTTP 503)"),
              (ValueError("outra coisa"), "ValueError: outra coisa")]
     for falha, texto in casos:
         col._registrar_erro(falha)
@@ -251,8 +251,8 @@ def test_maquina_que_nao_existe_na_conta(coleta):
     assert coleta(t(8)).ciclos == 1                        # a que existe é coletada
     assert coleta.coletor.ultimo_erro == "inj02: não existe na plataforma"
 
-    p.leituras = {"de_outra_empresa": {}}                  # token trocado: nenhuma existe
-    with pytest.raises(RuntimeError, match="Confira o token"):
+    p.leituras = {"de_outra_empresa": {}}                  # chave de outra conta: nenhuma existe
+    with pytest.raises(RuntimeError, match="chave de leitura é da empresa certa"):
         coleta(t(9))
     assert cursor() == t(8)
 

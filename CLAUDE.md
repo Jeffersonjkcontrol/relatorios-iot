@@ -32,7 +32,7 @@ relatorios_ubidots/
 ## Origem dos dados: JKControl (NEXUS CORE)
 
 - `jkcontrol.online` ou a plataforma local: muda so o endereco (`JKCONTROL_BASE_URL`) e o token
-- Auth: header `Authorization: Bearer ag_...`
+- Auth: header `Authorization: Bearer ag_...`. A chave em uso (`settings.platform()`) e a do `.env` ou a que o gestor trocou na tela, guardada na config do `mes.db` (`CHAVE_TROCADA`, fora de `config.todas()`): vale a mudanca mais recente
 - Base REST: `/api` (sem prefixo de versao)
 - `GET /api/devices` retorna ARRAY direto com variaveis **embutidas** (`{label, name, variables: [{label, unit, data: [...]}]}`)
 - `GET /api/devices/data`: so a ultima leitura de cada variavel de todos os dispositivos (base da coleta do MES)
@@ -58,7 +58,7 @@ Aplicado em preview, CSV (coluna `valor_convertido`) e PDF (cabecalho "Valor (un
 ## Como rodar
 
 1. Duplo-clique em `run.bat` (cria `.env` na 1a vez)
-2. Edite `.env` com o token
+2. Edite `.env` com o token, ou cole a chave na tela (Configuracoes -> Coleta MES)
 3. http://127.0.0.1:8000
 4. Fluxo: Grupo (opcional) -> Dispositivo -> Variavel -> Datas -> **Visualizar** -> **Baixar PDF/CSV**
 
