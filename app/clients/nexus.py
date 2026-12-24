@@ -192,9 +192,10 @@ class NexusCoreClient:
         if end_ms is not None:
             params["endDate"] = _ms_to_iso(end_ms)
         data = await self._get(url, params)
-        # NexusCore devolve array direto (sem withMeta / versão antiga) OU {data: [...], truncated, ...}
+        # {data: [...], truncated, ...} com withMeta; sem ele, ou antes da v3.10 da plataforma, só a
+        # lista: aí, vindo o limite cheio, pode ter havido corte
         items = data if isinstance(data, list) else data.get("data", [])
-        cortada = isinstance(data, dict) and bool(data.get("truncated"))
+        cortada = bool(data.get("truncated")) if isinstance(data, dict) else len(items) >= limite
         points: list[ValuePoint] = []
         for item in items:
             ts_ms = _parse_ts(item.get("timestamp"))

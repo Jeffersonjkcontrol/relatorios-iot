@@ -347,7 +347,7 @@ async function geral() {
     stat('Produzindo', `${m.produzindo} de ${r.total_maquinas}`) + stat('Paradas', m.parada) + stat('Ociosas', m.ociosa) +
     stat(temKg(o.totais) ? 'Produção no período' : 'Peças no período', fmtTotais(o.totais)) + stat('OEE', pct(o.oee)) + stat('OPs em produção', r.ops_em_producao) +
     stat('Paradas com motivo', r.paradas.pct_apontadas == null ? '—' : String(r.paradas.pct_apontadas).replace('.', ',') + '%');
-  $('mes-sub').textContent = r.periodo.rotulo + ' · ' + r.total_maquinas + ' máquinas';
+  $('mes-sub').textContent = r.periodo.rotulo + ' · ' + r.total_maquinas + (r.total_maquinas === 1 ? ' máquina' : ' máquinas');
   grade();
   $('geral-status').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR');
   alertasPreventiva();

@@ -52,7 +52,7 @@ PADROES: dict[str, str] = {
     "auto_iniciar_op": "1",          # OP liberada inicia quando o molde dela começa a ciclar
     "auto_concluir_na_troca": "1",   # OP substituída na máquina com a meta batida é concluída
     "auto_concluir_dias": "7",       # OP pausada sem produção há N dias é encerrada (0 = nunca)
-    "ciclos_por_publicacao": "2",    # o firmware publica 1 leitura de ciclo a cada N ciclos (V12.x: 2; Display 43B: 1)
+    "ciclos_por_publicacao": "1",    # o firmware publica 1 leitura de ciclo a cada N ciclos (Display 43B: 1; V12.x: 2)
     "ocioso_min": "3",               # sem ciclo há N minutos (e sem parada) = ociosa
     "retencao_ciclos_dias": "400",   # ciclos brutos mais velhos que isso são apagados (0 = nunca)
     "retencao_processo_dias": "365", # Processo: leituras automáticas mais velhas são apagadas (0 = nunca)

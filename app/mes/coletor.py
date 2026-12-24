@@ -14,8 +14,8 @@ Estratégia:
 Cada passada refaz os últimos minutos (sobreposição) para pegar pontos que
 chegaram atrasados; a ingestão é idempotente, então isso não duplica nada.
 Na ativação (ou depois de o app ficar desligado), a lacuna é percorrida em
-fatias de 6 h — é o "histórico inicial". A máquina que entra com a coleta já
-andando traz o mesmo histórico, só o dela.
+fatias de 6 h — é o "histórico inicial". Dispositivo novo na conta vira máquina
+sozinho quando publica o primeiro ciclo, e traz o mesmo histórico, só o dele.
 """
 from __future__ import annotations
 
@@ -42,6 +42,8 @@ DIA_MS = 86400 * 1000
 # Até onde olhar para achar o estado anterior ao histórico (última cavidade, base do
 # contador, se a máquina já estava parada...)
 SEMENTE_DIAS = 400
+# Dispositivo sem ciclo há mais que isso não vira máquina: entra quando voltar a publicar
+CALADO_DIAS = 30
 CHAVE_ENTRANDO = "coletor_entrando"  # config: ids das máquinas que ainda vão trazer o histórico
 
 
@@ -147,7 +149,6 @@ class Coletor:
             "cursor_ms": int(config.get("coletor_cursor_ms", "0") or 0) or None,
             "ultima_passada": self.ultima_passada,
             "acumulado": self.acumulado.as_dict(),
-            "sem_origem": cadastros.contar_sem_origem(config.get("plataforma")),
         }
 
     # ------------------------------------------------------------------ passada
@@ -167,20 +168,23 @@ class Coletor:
             return [m for m in cadastros.listar_maquinas(so_ativas=True) if m["plataforma"] == plataforma]
 
         total = Resumo()
-        maquinas, esperando = ativas(), cadastros.contar_sem_origem(plataforma)
         agora, t0 = agora_ms(), time.monotonic()
-        if maquinas or esperando:
-            base_url, token = settings.platform(plataforma)
-            if not token:
-                raise RuntimeError(f"Token da plataforma '{plataforma}' não configurado no .env.")
-            cliente = make_client(plataforma, base_url, token)
-            ultimas = await cliente.ultimas_leituras()
-            if esperando:                # o dispositivo de alguma delas apareceu na conta?
-                anotar_entrada(cadastros.continuar_maquinas(plataforma, list(ultimas)))
-                maquinas = ativas()
+        base_url, token = settings.platform(plataforma)
+        if not token:
+            raise RuntimeError(f"Token da plataforma '{plataforma}' não configurado no .env.")
+        cliente = make_client(plataforma, base_url, token)
+        ultimas = await cliente.ultimas_leituras()
+        tipos = classificar(ultimas, cfg)
+        novos = cadastros.ainda_fora(plataforma, [d for d, tipo in tipos.items() if tipo in MAQUINA])
+        if novos:
+            nomes = {d.get("label"): d.get("name") for d in await cliente.list_devices()}
+            cadastrar_dispositivos(plataforma, [{"label": d, "name": nomes.get(d), "tipo": tipos[d]} for d in novos])
+            log.info("Entraram no MES: %s", ", ".join(novos))
+        maquinas = ativas()
         if not maquinas:
-            self.fase = "ao_vivo"
-            self.ultima_passada = {"aviso": "Nenhuma máquina ativa para coletar."}
+            self.fase, self.ultimo_ok_ms, self.ultimo_erro = "ao_vivo", agora_ms(), ""
+            self.ultima_passada = {"aviso": "Nenhuma máquina ainda. A primeira entra sozinha quando o "
+                                            "dispositivo dela publicar um ciclo."}
             return total
         maquinas = existentes(maquinas, ultimas, total)
         opcoes = Opcoes.da_config(cfg)
@@ -197,6 +201,8 @@ class Coletor:
         inicio = cursor - SOBREPOSICAO_MS if cursor > 0 else historico
         pendentes = _ids(config.get(CHAVE_ENTRANDO, ""))
         entrando = [m for m in maquinas if cursor <= 0 or m["id"] in pendentes]
+        if len(entrando) == len(maquinas):       # todas novas: o tempo desde o cursor não é de nenhuma
+            inicio = max(inicio, historico)
 
         # Um caminho só no tempo: parte do histórico de quem está entrando e, do ponto em que
         # a coleta estava (`inicio`) em diante, segue com todas. O cursor só anda nesse trecho.
@@ -360,90 +366,97 @@ def variaveis_da_passada(maquinas: list[dict], variaveis: dict[str, str]) -> dic
     return {papel: label for papel, label in variaveis.items() if _coleta(papel, papeis)}
 
 
-# ------------------------------------------------------------ ativação do MES
+# --------------------------------------------- dispositivos da conta e ativação do MES
+MAQUINA = ("injetora", "rotacoes", "rpm")
+
+
+def classificar(ultimas: dict[str, dict[str, int]], cfg: dict) -> dict[str, str]:
+    """O que cada dispositivo da conta é para o MES, pelo que publica: {label: tipo}.
+
+    'injetora' publica o ciclo; 'rotacoes' e 'rpm', a rotação do motor da extrusora (só com o
+    módulo Extrusão na licença); 'calado' já publicou, mas não nos últimos CALADO_DIAS; e
+    'sem_ciclo' é o resto (esteira, gateway...)."""
+    from app.modulos import registro
+    sinais = {"injetora": cfg["var_ciclo"].strip()}
+    if registro.liberado("extrusao", escrita=True):
+        sinais |= {"rotacoes": cfg["var_rotacoes"].strip(), "rpm": cfg["var_rpm"].strip()}
+    limite = agora_ms() - CALADO_DIAS * DIA_MS
+
+    def tipo(lidas: dict[str, int]) -> str:
+        achados = [t for t, label in sinais.items() if label in lidas]
+        if not achados:
+            return "sem_ciclo"
+        return achados[0] if max(lidas[sinais[t]] for t in achados) >= limite else "calado"
+    return {d: tipo(lidas) for d, lidas in ultimas.items()}
+
+
 async def reconhecer_conta(plataforma: str) -> dict:
-    """Olha a conta na plataforma e diz o que o MES consegue coletar dela:
-    quais dispositivos existem e quais variáveis (por papel) estão publicadas."""
+    """Olha a conta na plataforma e diz o que o MES consegue coletar dela: o que cada
+    dispositivo é e quais variáveis (por papel) estão publicadas."""
     base_url, token = settings.platform(plataforma)
     if not token:
         raise ValueError(f"Token da plataforma '{plataforma}' não configurado no .env.")
     cliente = make_client(plataforma, base_url, token)
-    dispositivos = await cliente.list_devices()
+    dispositivos = [d for d in await cliente.list_devices() if d.get("label")]
     if not dispositivos:
-        raise ValueError("A plataforma não devolveu nenhum dispositivo — confira o token.")
+        raise ValueError("A conta ainda não tem nenhum dispositivo. Crie o primeiro na plataforma, "
+                         "ou confira se o token é da empresa certa.")
+    ultimas = await cliente.ultimas_leituras()
+    publicadas = set().union(*ultimas.values())
 
     cfg = config.todas()
-    labels_por_dispositivo: dict[str, set[str]] = {}
-    for v in await cliente.list_variables():
-        d = v.get("device")
-        d = d.get("label") if isinstance(d, dict) else None
-        if d and v.get("label"):
-            labels_por_dispositivo.setdefault(d, set()).add(v["label"])
-    existentes = set().union(*labels_por_dispositivo.values()) if labels_por_dispositivo else set()
-
     papeis = {}
     for papel, chave in config.PAPEL_PARA_CONFIG.items():
         label = cfg.get(chave, "").strip()
-        sugestao = label
-        if label and label not in existentes:
+        if label and label not in publicadas:
             # o label padrão não existe nesta conta: outro firmware pode usar outro nome
-            sugestao = next((alt for alt in config.ALTERNATIVAS.get(chave, []) if alt in existentes), label)
+            label = next((alt for alt in config.ALTERNATIVAS.get(chave, []) if alt in publicadas), label)
         papeis[papel] = {
             "chave": chave, "descricao": config.DESCRICOES.get(chave, papel),
-            "label": sugestao, "existe": sugestao in existentes,
-            "maquinas": sum(1 for s in labels_por_dispositivo.values() if sugestao in s),
+            "label": label, "existe": label in publicadas,
+            "maquinas": sum(1 for lidas in ultimas.values() if label in lidas),
         }
-    ciclo, rpm, rotacoes = (papeis[p]["label"] for p in ("ciclo", "rpm", "rotacoes"))
+    tipos = classificar(ultimas, cfg)
     return {
         "plataforma": plataforma,
-        "dispositivos": [
-            {"label": d.get("label"), "name": d.get("name") or d.get("label"),
-             "tem_ciclo": ciclo in labels_por_dispositivo.get(d.get("label"), set()),
-             "tem_rpm": bool(rpm) and rpm in labels_por_dispositivo.get(d.get("label"), set()),
-             "tem_rotacoes": bool(rotacoes) and rotacoes in labels_por_dispositivo.get(d.get("label"), set())}
-            for d in dispositivos if d.get("label")],
+        "dispositivos": [{"label": d["label"], "name": d.get("name") or d["label"],
+                          "tipo": tipos.get(d["label"], "sem_ciclo")} for d in dispositivos],
         "papeis": papeis,
     }
 
 
+def cadastrar_dispositivos(plataforma: str, dispositivos: list[dict]) -> dict:
+    """Quem publica o ciclo (ou a rotação do motor) vira máquina, e a próxima passada traz o
+    histórico dela. Os outros ficam de fora."""
+    def coletadas() -> set[int]:
+        return {m["id"] for m in cadastros.listar_maquinas(so_ativas=True) if m["plataforma"] == plataforma}
+
+    antes = coletadas()
+    entram = [d for d in dispositivos if d["tipo"] in MAQUINA]
+    sairam = cadastros.trocar_de_origem(plataforma, [d["label"] for d in entram])
+    cadastros.sincronizar_maquinas(plataforma, entram)
+    cadastros.marcar_extrusoras(plataforma, {d["label"]: d["tipo"] for d in entram if d["tipo"] != "injetora"})
+    agora = coletadas()
+    anotar_entrada(agora - antes)
+    calados = [d["label"] for d in dispositivos if d["tipo"] == "calado"]    # a que já é máquina fica
+    return {"maquinas": len(agora), "novas": len(agora - antes), "sairam": sairam,
+            "sem_ciclo": sum(1 for d in dispositivos if d["tipo"] == "sem_ciclo"),
+            "calados": len(cadastros.ainda_fora(plataforma, calados))}
+
+
 async def ativar_mes(plataforma: str) -> dict:
-    """Liga o MES: cadastra as máquinas da plataforma e dispara o histórico inicial. Máquina
-    que já existia de quando a coleta vinha de outra origem continua a mesma."""
+    """Liga o MES: cadastra os dispositivos da conta e dispara o histórico inicial."""
     conta = await reconhecer_conta(plataforma)
     for papel in conta["papeis"].values():
         if papel["existe"] and papel["label"] != config.get(papel["chave"]):
             config.set_(papel["chave"], papel["label"])      # ex.: contador 'producao' em vez de 'injecao_hora'
-
-    def daqui() -> set[int]:
-        return {m["id"] for m in cadastros.listar_maquinas() if m["plataforma"] == plataforma}
-
-    antes = daqui()
-    continuam = cadastros.continuar_maquinas(plataforma, [d["label"] for d in conta["dispositivos"]])
-    resultado = cadastros.sincronizar_maquinas(plataforma, conta["dispositivos"])
-    anotar_entrada(daqui() - antes)
-    # Sem ciclo mas com a rotação do motor: extrusora (só com o módulo Extrusão na licença)
-    from app.modulos import registro
-    extrusoras = {}
-    if registro.liberado("extrusao", escrita=True):
-        extrusoras = {d["label"]: "rotacoes" if d.get("tem_rotacoes") else "rpm" for d in conta["dispositivos"]
-                      if not d["tem_ciclo"] and (d.get("tem_rpm") or d.get("tem_rotacoes"))}
-    marcadas = cadastros.marcar_extrusoras(plataforma, extrusoras) if extrusoras else 0
-    # Dispositivo sem variável de ciclo (nem de rotação) não é máquina de produção (esteira, gateway...)
-    sem_ciclo = [d["label"] for d in conta["dispositivos"] if not d["tem_ciclo"] and d["label"] not in extrusoras]
-    desativadas = cadastros.desativar_recem_criadas(plataforma, sem_ciclo) if sem_ciclo else 0
+    resultado = cadastrar_dispositivos(plataforma, conta["dispositivos"])
     config.set_("plataforma", plataforma)
     config.set_("ativo", True)
+    coletor.fase = "parado"              # "Começando…" na tela até a primeira passada
     coletor.iniciar()
     coletor.acordar()
-    return {**resultado, "continuam": len(continuam), "sem_ciclo": sem_ciclo, "desativadas": desativadas,
-            "extrusoras": sorted(extrusoras), "extrusoras_marcadas": marcadas}
-
-
-async def sincronizar_maquinas() -> dict:
-    plataforma = config.get("plataforma")
-    base_url, token = settings.platform(plataforma)
-    cliente = make_client(plataforma, base_url, token)
-    return cadastros.sincronizar_maquinas(plataforma, await cliente.list_devices())
+    return resultado
 
 
 def desativar_mes() -> None:

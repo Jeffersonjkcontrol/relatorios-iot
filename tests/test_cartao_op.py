@@ -305,11 +305,3 @@ def test_opcoes_vem_da_configuracao(banco, maq):
     o = Opcoes.da_config()
     assert o.variaveis["contador"] == "producao" and "cod_fun" not in o.variaveis
     assert (o.ctx_op, o.alerta_padrao_ms, o.auto_concluir_na_troca) == ("op_rfid", 180000, True)
-
-
-def test_dispositivo_sem_ciclo_e_desativado_na_ativacao(banco, maq):
-    cadastros.sincronizar_maquinas("jkcontrol", [{"label": "esteira02", "name": "Esteira 02"}])
-    ingerir(banco, maq, ciclo=[C(t(8), 17000)])                       # inj01 já tem ciclos: não mexe
-    cadastros.atualizar_maquina(cadastros.obter_maquina_por_codigo("inj02")["id"], {"setor": "Galpão 2"})
-    assert cadastros.desativar_recem_criadas("jkcontrol", ["esteira02", "inj01", "inj02"]) == 1
-    assert [m["codigo"] for m in cadastros.listar_maquinas(so_ativas=True)] == ["inj01", "inj02"]

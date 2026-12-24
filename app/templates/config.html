@@ -313,7 +313,7 @@
       <th class="num">Rotação máxima (rpm)</th><th class="num">Redução motor ÷ rosca</th><th class="num">Carga mínima (A)</th><th></th>
     </tr></thead><tbody id="tab-extr-maq"></tbody></table></div>
     <p class="status" id="extr-maq-msg"></p>
-    <p class="hint">Máquina nova cujo dispositivo publica <code>rpm</code> ou <code>rotacoes</code> e não tem ciclo já entra como extrusora ao ativar a coleta. A rotação máxima é o teto do salto do totalizador (vazio = 6.000 rpm); a redução só mostra a rpm da rosca no painel. A carga mínima usa a corrente do motor (variável <code>corrente</code> do dispositivo, em A): girando com a corrente abaixo dela é rosca em vazio (purga, sem material) — não conta kg e vira parada; vazio = não usa a corrente.{% if mod_extr != 'ativo' %} <strong>Licença vencida: só consulta.</strong>{% endif %}</p>
+    <p class="hint">Máquina nova cujo dispositivo publica <code>rpm</code> ou <code>rotacoes</code> e não tem ciclo já entra como extrusora. A rotação máxima é o teto do salto do totalizador (vazio = 6.000 rpm); a redução só mostra a rpm da rosca no painel. A carga mínima usa a corrente do motor (variável <code>corrente</code> do dispositivo, em A): girando com a corrente abaixo dela é rosca em vazio (purga, sem material) — não conta kg e vira parada; vazio = não usa a corrente.{% if mod_extr != 'ativo' %} <strong>Licença vencida: só consulta.</strong>{% endif %}</p>
   </div>
   <div class="card">
     <h2 class="card-titulo">Vazão específica (k) por produto</h2>
@@ -339,7 +339,7 @@
 <section class="aba hidden" id="aba-coleta">
   <div class="card">
     <h2 class="card-titulo">Coleta do MES</h2>
-    <p class="config-desc">Quando ligada, o app busca os dados das máquinas na plataforma a cada minuto e os grava aqui, para os painéis da <a href="/mes">Fábrica</a>.</p>
+    <p class="config-desc">Quando ligada, o app busca os dados das máquinas na plataforma a cada minuto e os grava aqui, para os painéis da <a href="/mes">Fábrica</a>. Dispositivo novo entra sozinho, no minuto seguinte ao primeiro ciclo publicado.</p>
     <div class="stats-grid" id="col-kpis"></div>
     <div class="actions">
       <button type="button" class="btn-primary" id="btn-ativar">Ativar coleta</button>
@@ -348,7 +348,7 @@
       <span class="status" id="col-msg"></span>
     </div>
     <p class="error" id="col-erro" hidden></p>
-    <p class="hint" id="col-origem" style="margin-top:var(--space-3);" hidden></p>
+    <p class="hint" id="col-aviso" hidden></p>
     <div id="col-conta" style="margin-top:var(--space-4);"></div>
   </div>
   <div class="card">
@@ -555,10 +555,8 @@
     $('btn-ativar').hidden = s.ativo; $('btn-desativar').hidden = !s.ativo;
     $('col-erro').hidden = !s.ultimo_erro;
     $('col-erro').textContent = s.ultimo_erro ? 'Último erro: ' + s.ultimo_erro : '';
-    $('col-origem').hidden = !s.sem_origem;
-    $('col-origem').textContent = s.sem_origem === 1
-      ? 'Uma máquina ativa ainda não está na plataforma dos dados e fica sem coleta. O histórico dela continua aqui. Com a coleta ligada, ela volta a ser coletada sozinha quando o dispositivo aparecer lá com o mesmo nome (label).'
-      : `${s.sem_origem} máquinas ativas ainda não estão na plataforma dos dados e ficam sem coleta. O histórico delas continua aqui. Com a coleta ligada, cada uma volta a ser coletada sozinha quando o dispositivo dela aparecer lá com o mesmo nome (label).`;
+    const aviso = s.ativo && s.fase === 'ao_vivo' && s.ultima_passada.aviso;     // some assim que a primeira entra
+    $('col-aviso').hidden = !aviso; $('col-aviso').textContent = aviso || '';
   }
   async function coleta() {
     const d = await jget('/api/mes/config');
@@ -570,7 +568,9 @@
     $('col-msg').textContent = 'Consultando a plataforma…';
     try {
       const r = await envia('/api/mes/ativar', {});
-      $('col-msg').textContent = `Coleta ligada: ${r.total} dispositivo(s)` + (r.continuam ? (r.continuam === 1 ? ', 1 segue com o histórico anterior' : `, ${r.continuam} seguem com o histórico anterior`) : '') + (r.desativadas ? `, ${r.desativadas} sem ciclo ficaram de fora` : '') + '. O histórico leva alguns minutos.';
+      const fora = [r.sem_ciclo && `${r.sem_ciclo} sem variável de ciclo`, r.calados && `${r.calados} sem ciclo há mais de 30 dias`].filter(Boolean);
+      $('col-msg').textContent = `Coleta ligada: ${r.maquinas || 'nenhuma'} máquina${r.maquinas > 1 ? 's' : ''}.` + (fora.length ? ` De fora: ${fora.join(' e ')}.` : '') +
+        (r.sairam ? ` Da origem anterior, ${r.sairam} ${r.sairam > 1 ? 'saíram' : 'saiu'} dos painéis; o histórico fica.` : '') + (r.maquinas ? ' O histórico leva alguns minutos.' : '');
       coleta();
     } catch (e) { $('col-msg').textContent = 'Erro: ' + e.message; }
   };
@@ -583,9 +583,12 @@
     $('col-conta').innerHTML = '<p class="hint">Consultando…</p>';
     try {
       const c = await jget('/api/mes/conta');
-      const semCiclo = c.dispositivos.filter(d => !d.tem_ciclo).map(d => d.name);
-      $('col-conta').innerHTML = `<p><strong>${c.dispositivos.length}</strong> dispositivo(s) na conta` +
-        (semCiclo.length ? ` — sem variável de ciclo: ${esc(semCiclo.join(', '))}` : '') + `.</p>
+      const lista = (tipo, rotulo) => {
+        const nomes = c.dispositivos.filter(d => d.tipo === tipo).map(d => d.name);
+        return nomes.length ? ` ${rotulo}: ${esc(nomes.join(', '))}.` : '';
+      };
+      $('col-conta').innerHTML = `<p><strong>${c.dispositivos.length}</strong> dispositivo(s) na conta.` +
+        lista('calado', 'Sem ciclo há mais de 30 dias') + lista('sem_ciclo', 'Sem variável de ciclo') + `</p>
         <table class="moldes-table"><thead><tr><th>Dado</th><th>Variável</th><th class="num">Máquinas que publicam</th></tr></thead><tbody>` +
         Object.values(c.papeis).filter(p => p.label).map(p => `<tr><td>${esc(p.descricao)}</td><td><code>${esc(p.label)}</code></td>
           <td class="num">${p.existe ? p.maquinas : '<span class="chip chip-alerta">não existe na conta</span>'}</td></tr>`).join('') + '</tbody></table>';

@@ -6,10 +6,8 @@ Erros de validação saem como ValueError com mensagem pronta para o usuário.
 """
 from __future__ import annotations
 
-import os.path
 import re
 import sqlite3
-import unicodedata
 
 from app.mes import tempo, unidades
 from app.mes.db import agora_ms, get_conn
@@ -115,7 +113,8 @@ def obter_maquina_por_codigo(codigo: str, plataforma: str | None = None) -> dict
 def sincronizar_maquinas(plataforma: str, dispositivos: list[dict]) -> dict:
     """Cadastra os dispositivos da plataforma que ainda não são máquinas.
 
-    Não altera as existentes — o gestor pode ter renomeado ou desativado.
+    Não altera as existentes — o gestor pode ter renomeado ou desativado. Só volta a que ficou
+    inativa ao ser cadastrada, por não ter ciclo (versões até a 1.17), e nunca foi editada.
     """
     novas = 0
     agora = agora_ms()
@@ -126,8 +125,8 @@ def sincronizar_maquinas(plataforma: str, dispositivos: list[dict]) -> dict:
                 continue
             nome = str(d.get("name") or codigo).strip()[:120]
             cur = c.execute(
-                "INSERT OR IGNORE INTO maquinas (plataforma, codigo, nome, criado_ms, atualizado_ms) "
-                "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO maquinas (plataforma, codigo, nome, criado_ms, atualizado_ms) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (plataforma, codigo) DO UPDATE SET ativo = 1 WHERE ativo = 0 AND criado_ms = atualizado_ms",
                 (plataforma, codigo, nome, agora, agora),
             )
             novas += cur.rowcount
@@ -137,74 +136,34 @@ def sincronizar_maquinas(plataforma: str, dispositivos: list[dict]) -> dict:
     return {"novas": novas, "total": total}
 
 
-def _slug(texto: str) -> str:
-    """O nome como o jkcontrol.online o grava no label: minúsculas, sem acento, `_` no resto."""
-    sem_acento = "".join(ch for ch in unicodedata.normalize("NFD", texto) if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9]+", "_", sem_acento.lower()).strip("_")
-
-
-def continuar_maquinas(plataforma: str, labels: list[str]) -> list[int]:
-    """Máquina cadastrada quando a coleta vinha de outra plataforma passa a coletar desta,
-    com o histórico, as OPs e as manutenções que já tinha, quando o dispositivo dela aparece
-    aqui. `labels`: todos os dispositivos da conta. Devolve os ids das que passaram.
-
-    Vale o mesmo label, com ou sem o prefixo da empresa (`inj01` -> `empresa_inj01`). O
-    jkcontrol.online põe esse prefixo em todos os dispositivos da conta: só conta como
-    prefixo o que todos têm em comum. Havendo mais de um candidato não adivinha."""
-    agora, passaram = agora_ms(), []
-    comum = os.path.commonprefix([_slug(label) for label in labels])
-    prefixos = [comum[:i + 1] for i, ch in enumerate(comum) if ch == "_"]
+def trocar_de_origem(plataforma: str, codigos: list[str]) -> int:
+    """Quem coletava de outra plataforma passa a coletar só desta: as máquinas de lá ficam
+    inativas, com o histórico guardado. A que tem o código de uma que está entrando (`codigos`)
+    é a mesma, e segue com o que já tinha. Devolve quantas saíram dos painéis."""
+    agora = agora_ms()
     with get_conn() as c:
-        antigas = {r["id"]: _slug(r["codigo"]) for r in c.execute(
-            "SELECT id, codigo FROM maquinas WHERE plataforma <> ?", (plataforma,))}
-        if not antigas:
-            return []
-        ja_tem = {r["codigo"].lower() for r in c.execute(
-            "SELECT codigo FROM maquinas WHERE plataforma = ?", (plataforma,))}
-        candidatas: dict[str, list[int]] = {}
-        for label in labels:
-            if label.lower() in ja_tem:
-                continue
-            alvo = _slug(label)
-            iguais = [i for i, cod in antigas.items() if cod and cod == alvo]
-            candidatas[label] = iguais or [i for i, cod in antigas.items() if cod and alvo in {p + cod for p in prefixos}]
-        pedidos = [i for ids in candidatas.values() for i in ids]
-        for label, ids in candidatas.items():
-            if len(ids) == 1 and pedidos.count(ids[0]) == 1:
-                c.execute("UPDATE maquinas SET plataforma = ?, codigo = ?, atualizado_ms = ? WHERE id = ?",
-                          (plataforma, label, agora, ids[0]))
-                passaram.append(ids[0])
-    return passaram
+        for codigo in codigos:
+            c.execute("UPDATE maquinas SET plataforma = ?, ativo = 1, atualizado_ms = ? "
+                      "WHERE plataforma <> ? AND codigo = ? AND NOT EXISTS "
+                      "(SELECT 1 FROM maquinas m WHERE m.plataforma = ? AND m.codigo = maquinas.codigo)",
+                      (plataforma, agora, plataforma, codigo, plataforma))
+        return c.execute("UPDATE maquinas SET ativo = 0, atualizado_ms = ? WHERE plataforma <> ? AND ativo = 1",
+                         (agora, plataforma)).rowcount
 
 
-def contar_sem_origem(plataforma: str) -> int:
-    """Máquinas ativas cadastradas quando os dados vinham de outra plataforma e que ainda não
-    apareceram nesta: ficam com o histórico, sem coleta."""
+def ainda_fora(plataforma: str, codigos: list[str]) -> list[str]:
+    """Os que ainda não são máquina aqui. A que o gestor desativou não conta: a decisão foi dele."""
     with get_conn() as c:
-        return c.execute("SELECT COUNT(*) FROM maquinas WHERE ativo = 1 AND plataforma <> ?",
-                         (plataforma,)).fetchone()[0]
-
-
-def desativar_recem_criadas(plataforma: str, codigos: list[str]) -> int:
-    """Desativa máquinas recém-cadastradas que não são de produção (dispositivo sem
-    variável de ciclo: esteira, gateway...). Não toca em máquina que o gestor já
-    editou nem em máquina que já tem ciclos coletados."""
-    if not codigos:
-        return 0
-    marcas = ",".join("?" * len(codigos))
-    with get_conn() as c:
-        return c.execute(
-            f"UPDATE maquinas SET ativo = 0 WHERE plataforma = ? AND codigo IN ({marcas}) "
-            "AND criado_ms = atualizado_ms "
-            "AND NOT EXISTS (SELECT 1 FROM ciclos x WHERE x.maquina_id = maquinas.id)",
-            [plataforma, *codigos]).rowcount
+        dentro = {r["codigo"].lower() for r in c.execute(
+            "SELECT codigo FROM maquinas WHERE plataforma = ? AND (ativo = 1 OR criado_ms <> atualizado_ms)",
+            (plataforma,))}
+    return [cod for cod in codigos if cod.lower() not in dentro]
 
 
 def marcar_extrusoras(plataforma: str, fontes: dict[str, str]) -> int:
     """Marca como extrusora as máquinas recém-cadastradas cujo dispositivo publica a
-    rotação do motor e não tem ciclo ({código: 'rpm' | 'rotacoes'}). Como em
-    `desativar_recem_criadas`: não toca em máquina editada nem com ciclos coletados,
-    e não muda se ela está ativa."""
+    rotação do motor e não tem ciclo ({código: 'rpm' | 'rotacoes'}). Não toca em máquina
+    que o gestor já editou nem na que tem ciclos coletados."""
     n = 0
     with get_conn() as c:
         for codigo, fonte in fontes.items():

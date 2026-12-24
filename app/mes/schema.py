@@ -1025,8 +1025,8 @@ CREATE TABLE cracha_paineis (
 
 # Fim da coleta pela Ubidots (docs/MES.md, seção 2): os dados vêm só do jkcontrol.online
 # ou da instalação local dele. Quem coletava de lá fica com a coleta desligada, até o
-# gestor ativar na origem nova. O histórico não muda, e as máquinas guardam a origem
-# antiga até o dispositivo delas aparecer aqui (cadastros.continuar_maquinas).
+# gestor ativar na origem nova. O histórico não muda; na ativação as máquinas de lá saem
+# dos painéis (cadastros.trocar_de_origem).
 V20 = """
 UPDATE config SET valor = '0'
     WHERE chave = 'ativo' AND EXISTS (SELECT 1 FROM config WHERE chave = 'plataforma' AND valor <> 'jkcontrol');

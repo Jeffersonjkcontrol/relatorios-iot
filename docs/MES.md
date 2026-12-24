@@ -58,12 +58,12 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
 
 ### Três regras que explicam os números
 
-1. **As peças vêm do totalizador, não da contagem de ciclos.** O firmware V12.x
-   publica `ciclo` a cada 2 ciclos da máquina; contar leituras daria metade da
-   produção. O Display 43B (desde a v2.2.2) publica a cada injeção: nele, "Ciclos da
-   máquina por leitura de ciclo publicada"
-   (Configurações → Coleta MES) vai para 1, senão a saúde da contagem acusa perda
-   que não existe.
+1. **As peças vêm do totalizador, não da contagem de ciclos.** Quantas leituras de
+   `ciclo` a máquina publica depende do firmware: o Display 43B (desde a v2.2.2), uma por
+   injeção; o V12.x, uma a cada 2, e contar leituras daria metade da produção. O Nexus vem
+   ajustado para o 43B. Com painéis V12.x, "Ciclos da máquina por leitura de ciclo
+   publicada" (Configurações → Coleta MES) vai para 2, senão a saúde da contagem não
+   percebe a perda. É um valor só para a instalação inteira.
 2. **Cada leitura do totalizador vale para o intervalo que ela cobre.** A leitura
    das 14:00 conta o que foi feito das 13:45 às 14:00, então pertence ao turno que
    terminou às 14:00 — não ao seguinte.
@@ -85,36 +85,42 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
    telas mostra qual.
 2. **Configurações → Coleta MES → Verificar a conta**: mostra os dispositivos e
    quais variáveis existem.
-3. **Ativar coleta**. Dispositivo sem variável de ciclo (esteira, gateway) fica de fora;
-   com o módulo Extrusão, o que publica `rpm` ou `rotacoes` entra como extrusora
-   (seção 6h5).
+3. **Ativar coleta**. Vira máquina o dispositivo que publicou ciclo nos últimos 30 dias; com
+   o módulo Extrusão, o que publica `rpm` ou `rotacoes` entra como extrusora (seção 6h5).
+   Os outros ficam de fora: esteira, gateway, painel de teste parado há meses.
 4. **Configurações → Códigos de parada**: dar nome aos códigos (seção 4).
 5. Abrir **Fábrica** (`/mes`).
 
 Desligar de emergência sem mexer na tela: variável de ambiente `MES_COLETOR=0`.
 
+### Dispositivo novo
+
+Com a coleta ligada não há nada para clicar no Nexus: basta criar o dispositivo na
+plataforma e ligar o painel. No minuto seguinte ao primeiro ciclo publicado ele vira
+máquina, já com o que tinha publicado nos últimos dias ("Dias de histórico trazidos ao
+ativar"). A coleta pode ser ligada antes de existir a primeira.
+
+- **Acertar o nome e o label antes do primeiro ciclo.** O label é o código da máquina: sai
+  nos lotes, nas etiquetas e nas integrações. O nome é copiado quando ela entra e não
+  acompanha o que mudar depois na plataforma.
+- Dispositivo sem ciclo há mais de 30 dias fica de fora e entra quando voltar a publicar.
+  Quem já é máquina não sai por ficar parada.
+- Plataforma instalada na fábrica: usar a versão 3.10 ou mais nova (aparece na tela de
+  login dela).
+
 ### Instalação que coletava pela Ubidots
 
-Desde a versão 1.18.0 (24/12/2026) a Ubidots não é mais uma origem de dados. Ao
-atualizar uma instalação que coletava de lá:
+Desde a versão 1.18.0 (24/12/2026) a Ubidots não é mais uma origem de dados: entram só os
+dispositivos do jkcontrol.online ou da plataforma da fábrica. **Enquanto for preciso
+acompanhar as máquinas que publicam na Ubidots, não atualizar essa instalação.** Ao
+atualizar:
 
-- A **coleta fica desligada** até o gestor clicar em **Ativar coleta**. Histórico, OPs,
-  lotes e manutenções não mudam.
-- **Cada máquina continua a mesma**, com tudo o que já tinha, quando o dispositivo dela
-  aparece na conta com o mesmo nome (o label), com ou sem o prefixo da empresa que o
-  jkcontrol.online põe em todos (`inj01` → `empresa_inj01`). Com a coleta ligada isso é
-  automático, conforme cada uma migra, e vêm junto as leituras que ela publicou lá nos
-  últimos dias ("Dias de histórico trazidos ao ativar").
-- O **código da máquina** é o label. Se ele ganhou o prefixo, é o novo (`empresa_inj01`) que
-  sai nos lotes dali em diante e nas integrações por código (ERP e API). Label que já
-  começava com o prefixo não muda. O nome que aparece nas telas também não, e os lotes
-  antigos e as etiquetas já impressas continuam valendo.
-- Enquanto o dispositivo não aparece, a máquina fica nos painéis com o que já tinha, sem
-  coleta. A aba Coleta MES diz quantas faltam. A que não vai migrar, desativar.
-- Dispositivo com **outro nome** não é reconhecido: entra como máquina nova quando a
-  coleta é ativada, e o histórico fica na antiga. Vale acertar o nome antes.
-- Painel trocado para o Display 43B: "Ciclos da máquina por leitura de ciclo publicada"
-  vai para 1 (regra 1 acima).
+- A **coleta fica desligada** até o gestor clicar em **Ativar coleta**. Antes disso,
+  concluir as OPs que ainda estiverem em produção nas máquinas antigas.
+- Na ativação, as **máquinas antigas saem dos painéis e do OEE**. OPs, lotes, paradas e
+  rastreabilidade delas continuam nas telas de consulta.
+- Dispositivo com o **mesmo label** de uma máquina antiga é a mesma máquina: segue com o
+  nome e o histórico que ela já tinha. Com outro label, é uma máquina nova.
 - Voltar para a versão anterior só restaurando o backup de antes da atualização.
 
 ---
@@ -333,7 +339,7 @@ um QR code que abre essa página.
 
 Compara duas medidas independentes do mesmo dispositivo: as **peças do
 totalizador** e as **leituras de ciclo**. Cada leitura publicada vale N ciclos da
-máquina (2 no firmware JKControl V12.x; ajustável em `ciclos_por_publicacao`) e cada
+máquina (1 no Display 43B, 2 no V12.x; ajustável em `ciclos_por_publicacao`) e cada
 ciclo vale `cavidades` peças. Então:
 
 ```
@@ -746,9 +752,9 @@ Cartões de OP, motivo, operador e qualidade, execuções, lotes, refugo e webho
 são os mesmos das injetoras. O plano completo, com as próximas fases, está em
 `docs/PLANO_EXTRUSAO.md`.
 
-- **Entrar no MES**: com o módulo na licença, **Ativar coleta** marca como
-  extrusora o dispositivo que publica `rpm` ou `rotacoes` e não tem `ciclo` (sem o
-  módulo, ele fica de fora, como antes). Tipo e parâmetros ficam em
+- **Entrar no MES**: com o módulo na licença, o dispositivo que publica `rpm` ou
+  `rotacoes` e não tem `ciclo` entra como extrusora, sozinho como os outros (seção 2).
+  Sem o módulo, fica de fora. Tipo e parâmetros ficam em
   **Configurações → Extrusoras**: de onde sai o kg (rpm do inversor ou
   totalizador), rotação mínima (padrão 50 rpm), parada após (padrão 120 s), rotação
   máxima (teto do salto do totalizador; vazio = 6.000 rpm) e redução motor ÷ rosca

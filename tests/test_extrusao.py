@@ -369,6 +369,24 @@ def test_coleta_pede_a_cada_tipo_so_o_que_ele_usa(banco, maq):
     assert cadastros.obter_maquina(editado["id"])["tipo"] == "injetora"
 
 
+def test_dispositivo_com_rotacao_vira_extrusora_com_o_modulo(banco, chave):
+    from app.mes import coletor, config
+    from app.mes.db import agora_ms
+    agora = agora_ms()
+    conta = {"ext01": {"rpm": agora}, "ext02": {"rpm": agora, "rotacoes": agora}, "ext03": {"rpm": agora - 40 * 24 * HORA},
+             "inj01": {"ciclo": agora, "rpm": agora}, "porta": {"aberta": agora}, "nova": {}}
+    licenciar(chave)                                           # sem o módulo, rotação não diz nada
+    assert set(coletor.classificar(conta, config.todas()).values()) == {"injetora", "sem_ciclo"}
+    licenciar(chave, "extrusao")
+    tipos = coletor.classificar(conta, config.todas())
+    assert tipos == {"ext01": "rpm", "ext02": "rotacoes", "ext03": "calado", "inj01": "injetora",
+                     "porta": "sem_ciclo", "nova": "sem_ciclo"}
+    r = coletor.cadastrar_dispositivos("jkcontrol", [{"label": d, "name": d, "tipo": tipo} for d, tipo in tipos.items()])
+    assert r == {"maquinas": 3, "novas": 3, "sairam": 0, "sem_ciclo": 2, "calados": 1}
+    assert [(m["codigo"], m["tipo"], m["extr_fonte"]) for m in cadastros.listar_maquinas()] == \
+        [("ext01", "extrusora", "rpm"), ("ext02", "extrusora", "rotacoes"), ("inj01", "injetora", "rpm")]
+
+
 def test_api_e_licenca(cliente, banco, chave):
     (m,) = maquinas("ext01")
     gest = como(cliente, "gest")
@@ -496,8 +514,10 @@ def test_cliente_jkcontrol_nao_perde_o_comeco_da_janela_cortada():
     assert [p.timestamp_ms for p in pontos] == leituras[-100:] and len(pedidos) == 1
     assert "withMeta" not in pedidos[0]                         # o pedido de sempre
 
-    async def versao_antiga(url, params=None):                # lista direta, sem withMeta
-        return [{"timestamp": ts, "value": 1200} for ts in leituras[:50]]
+    # a plataforma local de antes da v3.10 não conhece `withMeta`: devolve a lista cortada e não avisa
+    async def versao_antiga(url, params=None):
+        return await api(url, {k: v for k, v in params.items() if k != "withMeta"})
 
     cli._get = versao_antiga
-    assert len(asyncio.run(cli.get_values_completos("ext01", "rpm", ini, ini + 2 * HORA))) == 50
+    pontos = asyncio.run(cli.get_values_completos("ext01", "rpm", ini, ini + 2 * HORA, page_size=100))
+    assert [p.timestamp_ms for p in pontos] == leituras
