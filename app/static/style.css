@@ -104,7 +104,9 @@
    =================================================================== */
 * { box-sizing: border-box; }
 
-html { color-scheme: light dark; }
+/* caixas de seleção, datas e barras de rolagem seguem o tema do app, não o do Windows */
+html { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
 
 body {
   margin: 0;

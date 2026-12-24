@@ -1,4 +1,6 @@
 """Auditoria: toda ação que altera algo fica registrada, sem senhas."""
+import json
+
 import pytest
 
 from app import auditoria
@@ -32,6 +34,10 @@ def test_descrever_e_resumir_sem_senhas():
     assert auditoria.resumir(b'[{"numero": 1}, {"numero": 2}]', "application/json") == "2 item(ns)"
     assert auditoria.resumir(b'{"tipo": "funcionario", "texto": "1;A\\n2;B"}', "application/json") == "tipo=funcionario; 2 linha(s)"
     assert auditoria.resumir(b"nao e json", "application/json") == ""
+    # as máquinas escolhidas saem por nome; a chave ADMIN que veio junto, não
+    maquinas = [f"empresa_inj{n:02}" for n in range(1, 21)]
+    d = auditoria.resumir(json.dumps({"incluir": maquinas, "tirar": [], "chave": "ag_abc"}).encode(), "application/json")
+    assert d.startswith("incluir=empresa_inj01, empresa_inj02, ") and d.endswith("(20 no total)") and "ag_" not in d
 
 
 def test_acoes_pela_tela_ficam_registradas(cliente, banco):

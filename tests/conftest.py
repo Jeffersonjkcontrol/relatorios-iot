@@ -45,7 +45,8 @@ def banco(tmp_path):
 @pytest.fixture()
 def maq(banco):
     """Duas injetoras cadastradas; devolve a primeira."""
-    from app.mes import cadastros
-    cadastros.sincronizar_maquinas("jkcontrol", [
+    from app.mes import cadastros, coletor, config, conta
+    conta.incluir_maquinas("jkcontrol", [
         {"label": "inj01", "name": "Injetora 01"}, {"label": "inj02", "name": "Injetora 02"}])
+    config.set_(coletor.CHAVE_ENTRANDO, "")          # já coletadas: o histórico delas não está para vir
     return cadastros.obter_maquina_por_codigo("inj01")

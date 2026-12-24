@@ -8,15 +8,16 @@ from __future__ import annotations
 import csv
 import io
 
+import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
 from app import cadastros as legenda
 from app.auth import User, pode, require_gestor, require_perm, require_user
-from app.mes import apontamentos, cadastros, cartoes, config, conjunto, eventos, ingestao, integracao, ordens, previsao, producao, qualidade, rastreabilidade
+from app.mes import apontamentos, cadastros, cartoes, config, conjunto, conta, eventos, ingestao, integracao, ordens, previsao, producao, qualidade, rastreabilidade
 from app.mes.db import get_conn
 from app.modulos import registro as modulos
-from app.mes.coletor import ativar_mes, coletor, desativar_mes, reconhecer_conta
+from app.mes.coletor import coletor, descrever_falha
 
 router = APIRouter()
 
@@ -721,29 +722,40 @@ def api_salvar_config(dados: dict = Body(...), user: User = Depends(require_gest
     return {"ok": True}
 
 
-@router.get("/api/mes/conta")
-async def api_conta(user: User = Depends(require_gestor)):
+async def _na_plataforma(consulta):
     try:
-        return await reconhecer_conta(config.get("plataforma"))
+        return await consulta
     except ValueError as e:
         raise _erro(e)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Falha ao consultar a plataforma: {e}")
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Falha ao consultar a plataforma: {descrever_falha(e)}")
+
+
+@router.get("/api/mes/conta")
+async def api_conta(user: User = Depends(require_gestor)):
+    return await _na_plataforma(conta.listar(config.get("plataforma")))
+
+
+@router.post("/api/mes/conta/maquinas")
+async def api_escolher_maquinas(dados: dict = Body(...), user: User = Depends(require_gestor)):
+    """{incluir: [labels], tirar: [labels], chave: "ag_..."}. A chave ADMIN cria os acessos do
+    crachá e é descartada: não se grava, não vai para a auditoria nem volta na resposta."""
+    listas = [dados.get(campo) or [] for campo in ("incluir", "tirar")]
+    if not all(isinstance(lista, list) and all(isinstance(x, str) for x in lista) for lista in listas):
+        raise HTTPException(status_code=400, detail="Lista de máquinas inválida.")
+    incluir, tirar = (list(dict.fromkeys(lista)) for lista in listas)
+    chave = str(dados.get("chave") or "").strip()
+    return await _na_plataforma(conta.escolher(config.get("plataforma"), incluir, tirar, chave, user.username))
 
 
 @router.post("/api/mes/ativar")
 async def api_ativar(user: User = Depends(require_gestor)):
-    try:
-        return await ativar_mes(config.get("plataforma"))
-    except ValueError as e:
-        raise _erro(e)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Falha ao consultar a plataforma: {e}")
+    return await _na_plataforma(conta.ativar(config.get("plataforma")))
 
 
 @router.post("/api/mes/desativar")
 def api_desativar(user: User = Depends(require_gestor)):
-    desativar_mes()
+    conta.desativar()
     return {"ok": True}
 
 

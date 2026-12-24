@@ -6,7 +6,7 @@ contexto, `producao` como totalizador, `parada` 0/1.
 import pytest
 
 from apoio import MOLDE, MOLDE_B, P, ingerir, lote, t, todas, um
-from app.mes import apontamentos, cadastros, ingestao, ordens
+from app.mes import apontamentos, cadastros, conta, ingestao, ordens
 from app.mes.ingestao import calcular_delta
 
 
@@ -446,9 +446,8 @@ def test_validacoes_de_cadastro(banco, maq):
     with pytest.raises(ValueError, match="não existe"):
         cadastros.salvar_molde({"codigo": "M3", "descricao": "Molde 3", "produto_id": 999})
 
-    assert cadastros.sincronizar_maquinas("jkcontrol", [{"label": "inj01"}, {"label": "inj03", "name": "Nova"}]) \
-        == {"novas": 1, "total": 3}
+    assert len(conta.incluir_maquinas("jkcontrol", [{"label": "inj01"}, {"label": "inj03", "name": "Nova"}])) == 1
     cadastros.atualizar_maquina(maq["id"], {"nome": "Injetora 01 — Haitian", "ativo": 0})
     assert [m["codigo"] for m in cadastros.listar_maquinas(so_ativas=True)] == ["inj02", "inj03"]
-    with pytest.raises(ValueError, match="desativada"):
+    with pytest.raises(ValueError, match="fora do MES"):
         ordens.iniciar(nova_op(banco, maq), inicio_ms=t(8))

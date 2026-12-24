@@ -43,7 +43,7 @@ CAMPOS = (
     "prioridade", "problema", "responsavel", "causa", "servico", "pecas", "intervalo_dias", "tarefas",
     "intervalo_horas", "intervalo_kg", "cor", "cor_tom",
     "codigos", "parada_id", "plano_id", "inicio_ms", "fim_ms", "ultima",
-    "label", "host", "porta", "tls",
+    "label", "host", "porta", "tls", "tirar", "incluir",
 )
 
 # (método, padrão do caminho, descrição). A primeira que casar vale.
@@ -171,6 +171,7 @@ ACOES: list[tuple[str, str, str]] = [
     ("DELETE", r"/api/mes/webhooks/(?P<id>\d+)", "Excluiu webhook"),
     ("POST", r"/api/mes/ordens-csv", "Importou ordens por CSV"),
     ("POST", r"/api/mes/config", "Alterou a configuração da coleta"),
+    ("POST", r"/api/mes/conta/maquinas", "Escolheu as máquinas do MES"),
     ("POST", r"/api/mes/cracha/servidor", "Alterou o servidor do nome no painel"),
     ("POST", r"/api/mes/cracha/paineis", "Cadastrou painel que recebe o nome do crachá"),
     ("DELETE", r"/api/mes/cracha/paineis/(?P<id>\d+)", "Removeu painel que recebia o nome do crachá"),
@@ -192,6 +193,14 @@ def descrever(metodo: str, caminho: str) -> tuple[str, str]:
     return f"{metodo} {caminho}", ""
 
 
+def _valor(v) -> str:
+    """Lista de nomes sai por extenso (que máquinas entraram?); o resto, só o começo."""
+    if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+        nomes = ", ".join(v)
+        return nomes if len(nomes) <= 240 else f"{nomes[:220]}… ({len(v)} no total)"
+    return str(v)[:60]
+
+
 def resumir(corpo: bytes, tipo_conteudo: str) -> str:
     """Campos permitidos do corpo da requisição, em texto curto."""
     if not corpo:
@@ -208,7 +217,7 @@ def resumir(corpo: bytes, tipo_conteudo: str) -> str:
         return f"{len(dados)} item(ns)"
     if not isinstance(dados, dict):
         return ""
-    partes = [f"{k}={str(dados[k])[:60]}" for k in CAMPOS if k in dados and str(dados[k]).strip() != ""]
+    partes = [f"{k}={_valor(dados[k])}" for k in CAMPOS if k in dados and dados[k] != [] and str(dados[k]).strip() != ""]
     if "texto" in dados:                                   # importações: só o tamanho
         partes.append(f"{len(str(dados['texto']).strip().splitlines())} linha(s)")
     return "; ".join(partes)[:500]

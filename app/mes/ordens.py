@@ -782,7 +782,7 @@ def _iniciar_na_maquina(c: sqlite3.Connection, o: dict, mid: int, inicio: int, u
     if not maquina:
         raise ValueError("Máquina informada não existe.")
     if not maquina["ativo"]:
-        raise ValueError(f"A máquina {maquina['nome']} está desativada para coleta — ative-a em Cadastros.")
+        raise ValueError(f"A máquina {maquina['nome']} está fora do MES. Marque-a em Configurações → Coleta MES.")
 
     ocupante = c.execute(
         "SELECT e.ordem_id, e.inicio_ms, x.numero FROM ordem_execucoes e "
@@ -820,6 +820,16 @@ def pausar(ordem_id: int, usuario: str = "", fim_ms: int | None = None, observac
             raise ValueError(f"OP {o['numero']} está {o['status_rotulo'].lower()} — só uma OP em produção pode ser pausada.")
         _encerrar(c, ordem_id, "pausada", _validar_instante(fim_ms, "O fim"), usuario, turnos,
                   observacao, maquina_id=maquina_id)
+
+
+def pausar_na_maquina(c: sqlite3.Connection, maquina_id: int, fim_ms: int, turnos: list, usuario: str,
+                      detalhe: str) -> None:
+    """A máquina saiu do MES: a OP que rodava nela pausa, ou segue só nas outras máquinas."""
+    ex = c.execute("SELECT ordem_id, inicio_ms FROM ordem_execucoes WHERE maquina_id = ? AND fim_ms IS NULL",
+                   (maquina_id,)).fetchone()
+    if ex:
+        _encerrar(c, ex["ordem_id"], "pausada", max(fim_ms, ex["inicio_ms"]), usuario, turnos, detalhe,
+                  maquina_id=maquina_id)
 
 
 def concluir(ordem_id: int, usuario: str = "", fim_ms: int | None = None, observacao: str = "") -> None:

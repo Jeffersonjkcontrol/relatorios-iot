@@ -27,7 +27,8 @@ a legenda dos cartões são configuráveis por empresa.
   plataforma.
 - Na ativação ele traz o histórico (3 dias por padrão; "Dias de histórico trazidos ao
   ativar") e o estado em que cada máquina já estava: cavidades, base do totalizador, se
-  estava parada. Máquina que entra depois traz o mesmo histórico, só o dela.
+  estava parada. Refugo digitado antes desse período não entra. Máquina que entra depois
+  traz o mesmo histórico, só o dela.
 - Se o app ficar desligado, ou a rede ou a plataforma cair, a coleta recomeça do ponto
   em que parou quando voltar: a lacuna é preenchida. Enquanto dura, a aba Coleta MES
   mostra o erro.
@@ -83,30 +84,40 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
    `JKCONTROL_BASE_URL` com o endereço que se abre no navegador (ex.:
    `http://192.168.0.10:8080`) e um token criado nela. É uma origem por vez; o topo das
    telas mostra qual.
-2. **Configurações → Coleta MES → Verificar a conta**: mostra os dispositivos e
-   quais variáveis existem.
-3. **Ativar coleta**. Vira máquina o dispositivo que publicou ciclo nos últimos 30 dias; com
-   o módulo Extrusão, o que publica `rpm` ou `rotacoes` entra como extrusora (seção 6h5).
-   Os outros ficam de fora: esteira, gateway, painel de teste parado há meses.
+2. **Configurações → Coleta MES → Máquinas do MES**: a lista traz todos os dispositivos
+   da conta. Marcar os que são máquinas da fábrica e salvar; **Marcar todas que publicam
+   ciclo** marca de uma vez as que produziram nos últimos 30 dias. Para o nome aparecer no
+   painel quando alguém passa o crachá, colar também a chave ADMIN (seção 4a).
+3. **Ativar coleta**, no alto da mesma página.
 4. **Configurações → Códigos de parada**: dar nome aos códigos (seção 4).
 5. Abrir **Fábrica** (`/mes`).
 
 Desligar de emergência sem mexer na tela: variável de ambiente `MES_COLETOR=0`.
 
-### Dispositivo novo
+### Escolher as máquinas
 
-Com a coleta ligada não há nada para clicar no Nexus: basta criar o dispositivo na
-plataforma e ligar o painel. No minuto seguinte ao primeiro ciclo publicado ele vira
-máquina, já com o que tinha publicado nos últimos dias ("Dias de histórico trazidos ao
-ativar"). A coleta pode ser ligada antes de existir a primeira.
+Só é coletado o que está marcado na lista **Máquinas do MES**. O dispositivo criado depois na
+plataforma aparece nela e espera o gestor: a conta também tem o que não é máquina, como
+medidor de água, gateway e painel de bancada.
 
-- **Acertar o nome e o label antes do primeiro ciclo.** O label é o código da máquina: sai
-  nos lotes, nas etiquetas e nas integrações. O nome é copiado quando ela entra e não
-  acompanha o que mudar depois na plataforma.
-- Dispositivo sem ciclo há mais de 30 dias fica de fora e entra quando voltar a publicar.
-  Quem já é máquina não sai por ficar parada.
-- Plataforma instalada na fábrica: usar a versão 3.10 ou mais nova (aparece na tela de
-  login dela).
+- **Incluir** (marcar e salvar): a máquina entra na hora, já com o que publicou nos últimos
+  dias ("Dias de histórico trazidos ao ativar"). Com o módulo Extrusão, a que publica `rpm`
+  ou `rotacoes` e não tem `ciclo` entra como extrusora (seção 6h5).
+- **Acertar o nome e o label antes de incluir.** O label é o código da máquina: sai nos
+  lotes, nas etiquetas e nas integrações. O nome é copiado quando ela entra e não acompanha
+  o que mudar depois na plataforma.
+- **Tirar** (desmarcar e salvar): a máquina sai dos painéis e do OEE, a OP que estiver
+  rodando nela é pausada e o painel deixa de receber o nome. O histórico fica nas telas de
+  consulta.
+- **Pôr de volta** (marcar de novo): ela continua com o nome, o histórico e o acesso ao
+  crachá que tinha. A OP não recomeça sozinha: iniciar na tela, ou passar o cartão. Se a
+  máquina ficou fora por mais tempo que os "Dias de histórico", só esses últimos dias entram:
+  o que ela fez antes deles, fora do MES, não vira produção nem parada.
+- Máquina não sai da lista por ficar parada. A que foi apagada na plataforma aparece como
+  **não existe mais na plataforma**: desmarcar.
+- Plataforma instalada na fábrica: da versão 3.9.1 em diante (aparece na tela de login
+  dela). O painel publica no servidor gravado no firmware dele: para usar a plataforma da
+  fábrica, o firmware tem que apontar para ela.
 
 ### Instalação que coletava pela Ubidots
 
@@ -115,12 +126,13 @@ dispositivos do jkcontrol.online ou da plataforma da fábrica. **Enquanto for pr
 acompanhar as máquinas que publicam na Ubidots, não atualizar essa instalação.** Ao
 atualizar:
 
-- A **coleta fica desligada** até o gestor clicar em **Ativar coleta**. Antes disso,
-  concluir as OPs que ainda estiverem em produção nas máquinas antigas.
-- Na ativação, as **máquinas antigas saem dos painéis e do OEE**. OPs, lotes, paradas e
-  rastreabilidade delas continuam nas telas de consulta.
-- Dispositivo com o **mesmo label** de uma máquina antiga é a mesma máquina: segue com o
-  nome e o histórico que ela já tinha. Com outro label, é uma máquina nova.
+- A **coleta fica desligada** até o gestor marcar as máquinas novas na lista e clicar em
+  **Ativar coleta**.
+- Na ativação, as **máquinas antigas saem dos painéis e do OEE**, e a OP que ainda constar
+  como rodando nelas é pausada. OPs, lotes, paradas e rastreabilidade delas continuam nas
+  telas de consulta.
+- Dispositivo com o **mesmo label** de uma máquina antiga é a mesma máquina: marcado na
+  lista, segue com o nome e o histórico que ela já tinha. Com outro label, é uma máquina nova.
 - Voltar para a versão anterior só restaurando o backup de antes da atualização.
 
 ---
@@ -249,14 +261,27 @@ matrícula. A coleta só lê; esta é a única parte do Nexus que publica em MQT
 | Resposta com cadastro | `v1.6/devices/<painel>/fun_nome` | `{"value": 1, "context": {"fun_rfid": "333333", "nome": "JOAO SILVA"}}` |
 | Resposta sem cadastro | `v1.6/devices/<painel>/fun_nome` | `{"value": 0, "context": {"fun_rfid": "333333"}}` |
 
-**Ligar um painel** (Configurações → Coleta MES → Nome no painel):
+**Ligar os painéis** (Configurações → Coleta MES → Máquinas do MES). Para responder, o Nexus
+precisa de um acesso em cada painel. Ele mesmo cria todos de uma vez, com uma chave ADMIN:
 
-1. Na jkcontrol.online, abrir o painel em **Segurança e Gestão de Tokens** e criar um
-   token chamado Nexus. Não usar a senha do próprio painel: com um token separado, dá
-   para cancelar o acesso do Nexus sem parar a máquina.
-2. Colar o label do painel e o token. Em alguns segundos a situação passa a
-   **Conectado**; se não passar, a tela diz o motivo.
-3. Passar um crachá e conferir a coluna **Último crachá**.
+1. Na plataforma, em **Segurança & API**, gerar uma chave com o nível **ADMIN (Total)**,
+   entrando com o mesmo usuário que criou os dispositivos.
+2. No Nexus, marcar as máquinas, colar a chave e salvar. Cada máquina marcada que ainda não
+   tem acesso ganha o dela, chamado `Nexus MES` e o código da instalação. Com 30 máquinas
+   leva uns 10 segundos.
+3. A coluna **Nome no painel** passa a **Conectado**; se não passar, a tabela no fim da página
+   diz o motivo. Passar um crachá e conferir nela a coluna **Último crachá**.
+4. Excluir a chave ADMIN na plataforma, se ela não tiver outro uso. Os acessos já criados
+   continuam valendo.
+
+A chave ADMIN também apaga dispositivos, por isso **o Nexus não a guarda**: usa na hora e
+descarta. A do `.env` continua sendo a de leitura. Ela só é pedida de novo quando entra uma
+máquina sem acesso, ou quando o acesso de alguma foi excluído na plataforma (**Token
+recusado**). Para cancelar o acesso do Nexus a um painel sem parar a máquina, basta excluir
+esse token na plataforma, em **Segurança e Gestão de Tokens** do dispositivo.
+
+Sem chave ADMIN, dá para ligar um painel de cada vez em **Cadastrar um painel à mão**: criar
+no dispositivo um token chamado Nexus e colar com o label. Não usar a senha do próprio painel.
 
 O servidor padrão é `jkcontrol.online`, porta 8883, com TLS. Para um broker na rede da
 fábrica, trocar o servidor e a porta na mesma tela. Sem TLS, só endereço da rede local
@@ -283,7 +308,10 @@ O que saber antes de ligar:
 - **O label do painel não pode se repetir na plataforma**, nem em outro cliente: o
   tópico só leva o label, então dois painéis iguais recebem os nomes um do outro.
 - Cada nome enviado fica no histórico da variável `fun_nome`, na plataforma.
-- O token de um painel pode publicar em qualquer variável dele: guardar como senha.
+- O token de um painel pode publicar em qualquer variável dele: guardar como senha. Ele fica
+  no `mes.db` e vai junto no backup.
+- **Só uma instalação do Nexus atende cada painel.** Duas ligadas à mesma conta respondem as
+  duas, cada uma com o seu cadastro de funcionários.
 - `MES_COLETOR=0` também desliga o nome no painel. Usar sempre que o banco for copiado
   para outro computador: com o mesmo cadastro, um derrubaria a conexão do outro.
 
@@ -753,8 +781,8 @@ são os mesmos das injetoras. O plano completo, com as próximas fases, está em
 `docs/PLANO_EXTRUSAO.md`.
 
 - **Entrar no MES**: com o módulo na licença, o dispositivo que publica `rpm` ou
-  `rotacoes` e não tem `ciclo` entra como extrusora, sozinho como os outros (seção 2).
-  Sem o módulo, fica de fora. Tipo e parâmetros ficam em
+  `rotacoes` e não tem `ciclo` aparece na lista de máquinas como **Rotação (extrusora)** e
+  entra como extrusora ao ser marcado (seção 2). Tipo e parâmetros ficam em
   **Configurações → Extrusoras**: de onde sai o kg (rpm do inversor ou
   totalizador), rotação mínima (padrão 50 rpm), parada após (padrão 120 s), rotação
   máxima (teto do salto do totalizador; vazio = 6.000 rpm) e redução motor ÷ rosca
@@ -1039,6 +1067,7 @@ app/mes/
   lotes.py             atribuição de produção a OP e lote
   ingestao.py          pontos da plataforma -> ciclos, contagens, paradas
   coletor.py           laço de coleta, histórico, máquina que entra ou volta depois
+  conta.py             máquinas do MES: a lista da conta, quem entra e quem sai, acesso ao crachá
   producao.py          estado das máquinas, produção, paradas, OEE
   rastreabilidade.py   genealogia e etiqueta
   apontamentos.py      refugo, matéria-prima, motivo manual
@@ -1059,7 +1088,7 @@ app/mes/
   api.py               /api/v1 (ERP)      rotas.py   /api/mes/* (telas)
   rotas_gestao.py      /gestao e /api/mes/{clientes,fornecedores,fichas,estoque}
 app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
-app/clients/nexus.py   cliente da API do jkcontrol.online ou da plataforma local (só leitura)
+app/clients/nexus.py   cliente da API do jkcontrol.online ou da plataforma local (só leitura, menos criar o acesso ao crachá)
 app/clients/mqtt.py    cliente MQTT 3.1.1 mínimo, em asyncio (só o que o nome no painel usa)
 ```
 

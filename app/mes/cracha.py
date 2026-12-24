@@ -16,7 +16,8 @@ O que foi combinado com o firmware:
 
 Uma instalação do Nexus é uma empresa. Só recebe nome o painel cadastrado aqui, e o nome
 só sai da legenda daqui. Matrícula é número curto e se repete entre clientes: por isso
-painel fora da lista não é nem consultado.
+painel fora da lista não é nem consultado. O acesso a cada painel nasce na escolha das
+máquinas (app/mes/conta.py) ou é cadastrado à mão.
 """
 from __future__ import annotations
 
@@ -130,7 +131,7 @@ def salvar_painel(dados: dict, autor: str = "") -> int:
     """Cadastra o painel ou, se o label já existe, troca o login dele."""
     label = str(dados.get("label") or "").strip()
     if not label or len(label) > 100 or re.search(r"[+#/\x00-\x1f]", label):
-        raise ValueError("Label inválido: use o label do painel na plataforma (ex.: jkcontrol_display_43b).")
+        raise ValueError("Label inválido: use o label do painel na plataforma (ex.: empresa_inj01).")
     senha = str(dados.get("token") or "").strip()
     if not senha:
         raise ValueError("Cole o token criado para o Nexus neste painel.")
@@ -172,9 +173,13 @@ def _client_id(label: str) -> str:
 
 def acessos() -> list[Acesso]:
     """Uma conexão por painel, mesmo com o login repetido: o broker derruba quem pede um tópico
-    que não é seu, e assim um painel mal cadastrado não leva os outros junto."""
+    que não é seu, e assim um painel mal cadastrado não leva os outros junto. O da máquina que
+    saiu do MES fica guardado, sem conexão: se ela voltar, volta sem pedir a chave de novo."""
     with get_conn() as c:
-        paineis = c.execute("SELECT label, usuario, senha FROM cracha_paineis ORDER BY label").fetchall()
+        paineis = c.execute(
+            "SELECT label, usuario, senha FROM cracha_paineis p WHERE NOT EXISTS (SELECT 1 FROM maquinas m "
+            "WHERE m.codigo = p.label AND m.plataforma = ? AND m.ativo = 0) ORDER BY label",
+            (config.get("plataforma"),)).fetchall()
     onde = servidor()
     return [Acesso(label=p["label"], **onde, client_id=_client_id(p["label"]),
                    usuario=p["usuario"] or p["label"], senha=p["senha"]) for p in paineis]

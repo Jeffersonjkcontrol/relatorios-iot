@@ -447,7 +447,10 @@ def instante_de_atribuicao(ts_anterior: int | None, ts_ms: int) -> int:
     return ts_ms - min((ts_ms - ts_anterior) // 2, MEIO_INTERVALO_MAX_MS)
 
 
-def _ingerir_contador(c, maquina, pontos, opcoes, atrib, ops, molde_atual, resumo, batidas) -> None:
+def _ingerir_contador(c, maquina, pontos, opcoes, atrib, ops, molde_atual, resumo, batidas,
+                      so_base: bool = False) -> None:
+    """Peças pelas diferenças do totalizador. `so_base`: a leitura só marca de onde contar — o
+    que a máquina fez até ali, enquanto estava fora do MES, não é produção daquele turno."""
     if not pontos or maquina["fonte_contagem"] != "contador":
         return
     mid = maquina["id"]
@@ -467,7 +470,7 @@ def _ingerir_contador(c, maquina, pontos, opcoes, atrib, ops, molde_atual, resum
         # O firmware zera o totalizador quando entra outra OP
         trocou_op = ts_ant is not None and (numero or "").lower() != (op_ant or "").lower()
         intervalo_s = (p.ts_ms - ts_ant) / 1000 if ts_ant is not None else 0
-        pecas, anomalia = calcular_delta(val_ant, valor, intervalo_s, zerou=trocou_op)
+        pecas, anomalia = (0, 0) if so_base else calcular_delta(val_ant, valor, intervalo_s, zerou=trocou_op)
         ref_ms = instante_de_atribuicao(ts_ant, p.ts_ms)
 
         ordem_id = ops.id_de(numero, p.ts_ms) if numero else atrib.ordem_em(ref_ms)
@@ -722,12 +725,14 @@ def _ingerir_refugos(c: sqlite3.Connection, maquina: dict, pontos: list[Ponto], 
 
 # ------------------------------------------------------------------ orquestração
 def processar_maquina(c: sqlite3.Connection, maquina: dict, series: dict[str, list[Ponto]],
-                      opcoes: Opcoes, turnos: list[tempo.Turno], agora: int | None = None) -> Resumo:
-    """Ingere as séries de UMA máquina dentro da transação de `c`."""
+                      opcoes: Opcoes, turnos: list[tempo.Turno], agora: int | None = None,
+                      so_base: bool = False) -> Resumo:
+    """Ingere as séries de UMA máquina dentro da transação de `c`. `so_base`: são as últimas
+    leituras de antes do histórico, o estado em que a máquina já estava."""
     agora = agora or agora_ms()
     if maquina.get("tipo") == "extrusora":
         from app.mes import extrusao                     # kg pela rotação do motor
-        return extrusao.processar(c, maquina, series, opcoes, turnos, agora)
+        return extrusao.processar(c, maquina, series, opcoes, turnos, agora, so_base)
     resumo = Resumo(maquinas=1)
     mid = maquina["id"]
     ser = {papel: _ordenados(series.get(papel)) for papel in PAPEIS}
@@ -756,7 +761,7 @@ def processar_maquina(c: sqlite3.Connection, maquina: dict, series: dict[str, li
 
     _ingerir_ciclos(c, maquina, ser["ciclo"], opcoes, atrib, ops, molde_atual, cav, resumo, agora,
                     batidas, turnos)
-    _ingerir_contador(c, maquina, ser["contador"], opcoes, atrib, ops, molde_atual, resumo, batidas)
+    _ingerir_contador(c, maquina, ser["contador"], opcoes, atrib, ops, molde_atual, resumo, batidas, so_base)
     _ingerir_paradas(c, maquina, ser["parada"], opcoes, atrib, alerta, resumo, agora)
     if opcoes.processo:
         processo.ingerir(c, maquina, proc, agora, ciclos_de=ser["ciclo"][0].ts_ms if ser["ciclo"] else None)

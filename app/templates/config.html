@@ -339,17 +339,36 @@
 <section class="aba hidden" id="aba-coleta">
   <div class="card">
     <h2 class="card-titulo">Coleta do MES</h2>
-    <p class="config-desc">Quando ligada, o app busca os dados das máquinas na plataforma a cada minuto e os grava aqui, para os painéis da <a href="/mes">Fábrica</a>. Dispositivo novo entra sozinho, no minuto seguinte ao primeiro ciclo publicado.</p>
+    <p class="config-desc">Quando ligada, o app busca os dados das máquinas na plataforma a cada minuto e os grava aqui, para os painéis da <a href="/mes">Fábrica</a>. Só entram as máquinas marcadas na lista abaixo.</p>
     <div class="stats-grid" id="col-kpis"></div>
     <div class="actions">
       <button type="button" class="btn-primary" id="btn-ativar">Ativar coleta</button>
       <button type="button" class="btn-secondary" id="btn-desativar">Pausar coleta</button>
-      <button type="button" class="btn-secondary" id="btn-verificar">Verificar a conta</button>
       <span class="status" id="col-msg"></span>
     </div>
     <p class="error" id="col-erro" hidden></p>
     <p class="hint" id="col-aviso" hidden></p>
-    <div id="col-conta" style="margin-top:var(--space-4);"></div>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo">Máquinas do MES</h2>
+    <p class="config-desc">Estes são os dispositivos da conta na plataforma. Marque os que são máquinas da fábrica e salve. Dispositivo novo aparece aqui e só entra no MES quando você marcar.</p>
+    <p class="hint" id="maq-novas" hidden></p>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th style="width:1%;"></th><th>Dispositivo</th><th>Publica</th><th>Último ciclo</th><th>Nome no painel</th>
+    </tr></thead><tbody id="tab-maquinas"></tbody></table></div>
+    <div id="maq-acesso" style="margin-top:var(--space-4);" hidden>
+      <label>Chave de API ADMIN, para o nome no painel
+        <input id="maq-chave" autocomplete="off" spellcheck="false" placeholder="ag_…" style="-webkit-text-security: disc; max-width: 520px;"></label>
+      <p class="hint" style="margin-top:var(--space-2);"><span id="maq-sem"></span> O Nexus cria esse acesso sozinho, mas a plataforma só deixa com uma chave ADMIN:
+        lá, em <strong>Segurança &amp; API</strong>, gere uma com o nível <strong>ADMIN (Total)</strong> e cole aqui. Ela é usada na hora e não fica guardada; depois pode ser excluída na plataforma. Sem ela a máquina entra do mesmo jeito, só não recebe o nome.</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn-primary" id="btn-maquinas" disabled>Salvar</button>
+      <button type="button" class="btn-secondary" id="btn-todas" hidden>Marcar todas que publicam ciclo</button>
+      <button type="button" class="btn-secondary" id="btn-lista">Atualizar lista</button>
+      <span class="status" id="maq-msg"></span>
+    </div>
+    <p class="error" id="maq-erro" hidden></p>
   </div>
   <div class="card">
     <h2 class="card-titulo">Variáveis lidas das máquinas</h2>
@@ -357,22 +376,26 @@
     <form id="form-vars" class="grid"></form>
     <div class="actions"><button type="button" class="btn-primary" id="btn-vars">Salvar variáveis</button>
       <span class="status" id="vars-msg"></span></div>
+    <details class="oee-formula" id="col-conta" hidden><summary>O que a conta publica</summary>
+      <div class="table-wrap"><table class="moldes-table"><thead><tr><th>Dado</th><th>Variável</th><th class="num">Dispositivos que publicam</th></tr></thead>
+        <tbody id="tab-papeis"></tbody></table></div></details>
   </div>
   <div class="card">
     <h2 class="card-titulo">Nome no painel (crachá)</h2>
-    <p class="config-desc">Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome cadastrado em <strong>Funcionários</strong>. Só os painéis desta lista recebem nome.</p>
+    <p class="config-desc">Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome cadastrado em <strong>Funcionários</strong>. O acesso a cada painel é criado na lista de máquinas, acima.</p>
     <p class="error" id="cracha-travado" hidden>A coleta está travada neste computador (MES_COLETOR=0): nenhum painel é atendido.</p>
     <div class="table-wrap"><table class="moldes-table"><thead><tr>
       <th>Painel</th><th>Situação</th><th>Último crachá</th><th class="num">Respondidos</th><th class="num">Sem cadastro</th><th></th>
     </tr></thead><tbody id="tab-cracha"></tbody></table></div>
-    <form class="linha-form" id="form-cracha" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-top:var(--space-4);">
-      <label>Label do painel<input name="label" required maxlength="100" placeholder="ex.: jkcontrol_display_43b" autocomplete="off"></label>
+    <p class="status" id="cracha-msg" style="margin-top:var(--space-2);"></p>
+    <details class="oee-formula"><summary>Cadastrar um painel à mão, ou trocar o servidor MQTT</summary>
+    <form class="linha-form" id="form-cracha" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-top:var(--space-2);">
+      <label>Label do painel<input name="label" required maxlength="100" placeholder="ex.: empresa_inj01" autocomplete="off"></label>
       <label>Token do Nexus neste painel<input name="token" type="password" required autocomplete="new-password"></label>
       <label>Usuário (se não for o label)<input name="usuario" autocomplete="off"></label>
-      <button type="submit" class="btn-primary">Salvar painel</button>
+      <button type="submit" class="btn-secondary">Salvar painel</button>
     </form>
-    <p class="status" id="cracha-msg" style="margin-top:var(--space-2);"></p>
-    <p class="hint">Na jkcontrol.online, abra o painel em <strong>Segurança e Gestão de Tokens</strong>, crie um token chamado Nexus e cole aqui. Não use a senha do painel.
+    <p class="hint">Sem a chave ADMIN, dá para ligar um painel de cada vez: na plataforma, abra o painel em <strong>Segurança e Gestão de Tokens</strong>, crie um token chamado Nexus e cole aqui. Não use a senha do painel.
       O label não pode se repetir na plataforma, nem em outro cliente: painéis com o mesmo label recebem os nomes um do outro.</p>
     <form class="linha-form" id="form-cracha-srv" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top:var(--space-4);">
       <label>Servidor MQTT<input name="host" required></label>
@@ -381,6 +404,7 @@
       <button type="submit" class="btn-secondary">Salvar servidor</button>
     </form>
     <p class="status" id="cracha-srv-msg" style="margin-top:var(--space-2);"></p>
+    </details>
   </div>
 </section>
 <section class="aba hidden" id="aba-integracoes">
@@ -464,7 +488,7 @@
     document.querySelectorAll('.tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.aba === nome));
     document.querySelectorAll('.aba').forEach(s => s.classList.toggle('hidden', s.id !== 'aba-' + nome));
     if (ABA_TIPO[nome]) legenda(ABA_TIPO[nome]);
-    if (nome === 'coleta') { coleta(); cracha(true); }
+    if (nome === 'coleta') { coleta(); cracha(true); maquinas(); }
     if (nome === 'integracoes') integracoes();
     if (nome === 'produtos') produtos();
     if (nome === 'moldes') moldes();
@@ -545,7 +569,9 @@
   const FASE = {historico: 'Trazendo histórico', ao_vivo: 'Ao vivo', erro: 'Com erro'};
   const quando = ms => ms ? new Date(ms).toLocaleString('pt-BR') : '—';
   const stat = (l, v) => `<div class="stat"><span class="lbl">${l}</span><span class="val">${v}</span></div>`;
+  let coletaLigada = false;
   function situacaoColeta(s) {
+    coletaLigada = s.ativo;
     // ligada e ainda "parado": o coletor vai começar a primeira passada
     const fase = !s.ativo ? 'Desligada' : !s.permitido ? 'Travada neste computador' : s.fase === 'parado' ? 'Começando…'
       : (FASE[s.fase] || s.fase) + (s.fase === 'historico' ? ` ${Math.round(s.progresso * 100)}%` : '');
@@ -568,10 +594,9 @@
     $('col-msg').textContent = 'Consultando a plataforma…';
     try {
       const r = await envia('/api/mes/ativar', {});
-      const fora = [r.sem_ciclo && `${r.sem_ciclo} sem variável de ciclo`, r.calados && `${r.calados} sem ciclo há mais de 30 dias`].filter(Boolean);
-      $('col-msg').textContent = `Coleta ligada: ${r.maquinas || 'nenhuma'} máquina${r.maquinas > 1 ? 's' : ''}.` + (fora.length ? ` De fora: ${fora.join(' e ')}.` : '') +
-        (r.sairam ? ` Da origem anterior, ${r.sairam} ${r.sairam > 1 ? 'saíram' : 'saiu'} dos painéis; o histórico fica.` : '') + (r.maquinas ? ' O histórico leva alguns minutos.' : '');
-      coleta();
+      $('col-msg').textContent = (r.maquinas ? `Coleta ligada: ${quantas(r.maquinas, 'máquina', 'máquinas')}. O histórico leva alguns minutos.` : 'Coleta ligada. Falta marcar as máquinas na lista abaixo.') +
+        (r.sairam ? ` Da origem anterior, ${quantas(r.sairam, 'saiu', 'saíram')} dos painéis; o histórico fica.` : '');
+      coleta(); maquinas();
     } catch (e) { $('col-msg').textContent = 'Erro: ' + e.message; }
   };
   $('btn-desativar').onclick = async () => { await envia('/api/mes/desativar', {}); $('col-msg').textContent = ''; coleta(); };
@@ -579,20 +604,81 @@
     try { await envia('/api/mes/config', Object.fromEntries(new FormData($('form-vars')))); $('vars-msg').textContent = 'Salvo. Vale a partir da próxima coleta.'; }
     catch (e) { $('vars-msg').textContent = 'Erro: ' + e.message; }
   };
-  $('btn-verificar').onclick = async () => {
-    $('col-conta').innerHTML = '<p class="hint">Consultando…</p>';
+  /* ---------- máquinas do MES ---------- */
+  const quantas = (n, um, varios) => `${num(n)} ${n === 1 ? um : varios}`;
+  let conta = [], marcadas = new Set(), paineis = {};       // dispositivos da plataforma · o que está marcado · painéis por label
+  const entram = () => conta.filter(d => !d.no_mes && marcadas.has(d.label));
+  const saem = () => conta.filter(d => d.no_mes && !marcadas.has(d.label));
+  const nova = d => !d.no_mes && d.tipo && !d.calado;
+  const semAcesso = d => !paineis[d.label] || ['recusado', 'sem_permissao'].includes(paineis[d.label].situacao);
+  function chipCracha(p) {
+    const [cor, rotulo] = p ? SIT_CRACHA[p.situacao] || ['', p.situacao] : ['chip-alerta', 'Sem acesso'];
+    return `<span class="chip ${cor}">${esc(rotulo)}</span>`;
+  }
+  function selecao() {                                      // o que muda conforme as marcas e a situação dos painéis
+    document.querySelectorAll('[data-painel]').forEach(td => {
+      const d = conta[td.dataset.painel];
+      td.innerHTML = d.no_mes && d.existe ? chipCracha(paineis[d.label]) : '—';
+    });
+    const e = entram().length, s = saem().length, sem = conta.filter(d => d.existe && marcadas.has(d.label) && semAcesso(d));
+    $('maq-acesso').hidden = !sem.length;
+    $('maq-sem').textContent = `${quantas(sem.length, 'máquina marcada está', 'máquinas marcadas estão')} sem acesso ao crachá.`;
+    $('btn-maquinas').textContent = e || s ? `Salvar: ${[e && quantas(e, 'entra', 'entram'), s && quantas(s, 'sai', 'saem')].filter(Boolean).join(', ')}` : sem.length ? 'Criar o acesso' : 'Salvar';
+    $('btn-maquinas').disabled = !(e || s || (sem.length && $('maq-chave').value.trim()));
+    $('btn-todas').hidden = !conta.some(d => nova(d) && !marcadas.has(d.label));
+  }
+  async function maquinas() {
+    $('maq-msg').textContent = 'Consultando a plataforma…';
     try {
       const c = await jget('/api/mes/conta');
-      const lista = (tipo, rotulo) => {
-        const nomes = c.dispositivos.filter(d => d.tipo === tipo).map(d => d.name);
-        return nomes.length ? ` ${rotulo}: ${esc(nomes.join(', '))}.` : '';
-      };
-      $('col-conta').innerHTML = `<p><strong>${c.dispositivos.length}</strong> dispositivo(s) na conta.` +
-        lista('calado', 'Sem ciclo há mais de 30 dias') + lista('sem_ciclo', 'Sem variável de ciclo') + `</p>
-        <table class="moldes-table"><thead><tr><th>Dado</th><th>Variável</th><th class="num">Máquinas que publicam</th></tr></thead><tbody>` +
-        Object.values(c.papeis).filter(p => p.label).map(p => `<tr><td>${esc(p.descricao)}</td><td><code>${esc(p.label)}</code></td>
-          <td class="num">${p.existe ? p.maquinas : '<span class="chip chip-alerta">não existe na conta</span>'}</td></tr>`).join('') + '</tbody></table>';
-    } catch (e) { $('col-conta').innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+      const entra = new Set(entram().map(d => d.label)), sai = new Set(saem().map(d => d.label));      // marcas ainda não salvas
+      const ordem = d => nova(d) ? 0 : d.no_mes ? 1 : d.tipo ? 2 : 3;
+      conta = c.dispositivos.sort((a, b) => ordem(a) - ordem(b) || a.name.localeCompare(b.name, 'pt-BR', {numeric: true}));
+      marcadas = new Set(conta.filter(d => d.no_mes ? !sai.has(d.label) : entra.has(d.label)).map(d => d.label));
+      const novas = conta.filter(nova).length;
+      $('maq-novas').hidden = !novas;
+      $('maq-novas').textContent = `${quantas(novas, 'dispositivo publica', 'dispositivos publicam')} ciclo e ainda não ${novas === 1 ? 'está' : 'estão'} no MES.`;
+      $('tab-maquinas').innerHTML = conta.map((d, i) => `<tr>
+        <td><input type="checkbox" id="maq-${i}" data-maq="${i}" style="height:auto; margin:0;"${marcadas.has(d.label) ? ' checked' : ''}></td>
+        <td><label for="maq-${i}" style="display:inline; cursor:pointer;"><strong>${esc(d.name)}</strong> <code>${esc(d.label)}</code></label></td>
+        <td>${!d.existe ? '<span class="chip chip-critico">não existe mais na plataforma</span>' : d.tipo === 'injetora' ? 'Ciclo' : d.tipo ? 'Rotação (extrusora)' : '<span class="hint">não publica ciclo</span>'}</td>
+        <td>${quando(d.ultimo_ms)}${d.calado ? ' <span class="chip">há mais de 30 dias</span>' : ''}</td><td data-painel="${i}"></td></tr>`).join('');
+      document.querySelectorAll('[data-maq]').forEach(cx => cx.onchange = () => {
+        marcadas[cx.checked ? 'add' : 'delete'](conta[cx.dataset.maq].label); selecao();
+      });
+      $('col-conta').hidden = false;
+      $('tab-papeis').innerHTML = Object.values(c.papeis).filter(p => p.label).map(p => `<tr><td>${esc(p.descricao)}</td><td><code>${esc(p.label)}</code></td>
+        <td class="num">${p.existe ? p.maquinas : '<span class="chip chip-alerta">não existe na conta</span>'}</td></tr>`).join('');
+      $('maq-msg').textContent = '';
+      selecao();
+    } catch (e) { $('maq-msg').textContent = ''; erroMaquinas([e.message]); }
+  }
+  function erroMaquinas(erros) { $('maq-erro').hidden = !erros.length; $('maq-erro').textContent = erros.join(' '); }
+  $('btn-lista').onclick = () => { erroMaquinas([]); maquinas(); };
+  $('btn-todas').onclick = () => {
+    conta.forEach((d, i) => { if (nova(d)) { marcadas.add(d.label); $('maq-' + i).checked = true; } });
+    selecao();
+  };
+  $('maq-chave').oninput = selecao;
+  $('btn-maquinas').onclick = async () => {
+    const entra = entram(), sai = saem(), chave = $('maq-acesso').hidden ? '' : $('maq-chave').value.trim();
+    if (sai.length && !confirm(`Tirar do MES: ${sai.map(d => d.name).join(', ')}?\n\nSai dos painéis, a OP que estiver rodando fica pausada e o painel deixa de receber o nome. O histórico fica guardado.`)) return;
+    $('btn-maquinas').disabled = true; erroMaquinas([]);
+    $('maq-msg').textContent = chave ? 'Criando o acesso ao crachá na plataforma…' : 'Salvando…';
+    try {
+      const r = await envia('/api/mes/conta/maquinas', {incluir: entra.map(d => d.label), tirar: sai.map(d => d.label), chave});
+      const motivos = {};                                   // {motivo: [máquinas]}
+      r.acessos.falhas.forEach(f => (motivos[f.motivo] ||= []).push(f.label));
+      const erros = Object.entries(motivos).map(([motivo, labels]) => `Sem acesso em ${labels.join(', ')}. ${motivo}`);
+      if (r.acessos.erro) erros.unshift('O acesso ao crachá não foi criado. ' + r.acessos.erro);
+      if (!erros.length) $('maq-chave').value = '';
+      await Promise.all([cracha(), maquinas()]);
+      const feito = [r.entraram && quantas(r.entraram, 'máquina entrou', 'máquinas entraram'), r.sairam && quantas(r.sairam, 'máquina saiu', 'máquinas saíram'),
+        r.acessos.criados && quantas(r.acessos.criados, 'acesso ao crachá criado', 'acessos ao crachá criados')].filter(Boolean).join(', ');
+      $('maq-msg').textContent = feito && feito + (r.entraram && !coletaLigada ? '. Agora clique em Ativar coleta, no alto da página.' : '.');
+      erroMaquinas(erros);
+    } catch (e) { $('maq-msg').textContent = ''; erroMaquinas([e.message]); }
+    selecao();
   };
   /* ---------- nome no painel (crachá) ---------- */
   const SIT_CRACHA = {conectado: ['chip-ok', 'Conectado'], conectando: ['', 'Conectando…'], recusado: ['chip-critico', 'Token recusado'],
@@ -605,10 +691,12 @@
       const f = $('form-cracha-srv');
       f.host.value = d.servidor.host; f.porta.value = d.servidor.porta; f.tls.value = d.servidor.tls ? '1' : '';
     }
+    paineis = Object.fromEntries(d.paineis.map(p => [p.label, p]));
+    selecao();
     $('tab-cracha').innerHTML = d.paineis.map(p => {
-      const [cor, rotulo] = SIT_CRACHA[p.situacao] || ['', p.situacao], u = p.ultimo;
+      const u = p.ultimo;
       return `<tr><td><code>${esc(p.label)}</code>${p.usuario ? `<br><span class="hint">usuário ${esc(p.usuario)}</span>` : ''}</td>
-        <td><span class="chip ${cor}">${esc(rotulo)}</span>${p.detalhe ? `<br><span class="hint">${esc(p.detalhe)} Desde ${quando(p.desde_ms)}.</span>` : ''}</td>
+        <td>${chipCracha(p)}${p.detalhe ? `<br><span class="hint">${esc(p.detalhe)}${p.desde_ms ? ` Desde ${quando(p.desde_ms)}.` : ''}</span>` : ''}</td>
         <td>${u ? `${quando(u.ts_ms)}<br><span class="hint">${esc(u.matricula)} · ${u.encontrado ? 'nome enviado' : 'sem cadastro'}</span>` : '—'}</td>
         <td class="num">${num(p.respondidos)}</td><td class="num">${num(p.sem_cadastro)}</td>
         <td style="text-align:right;"><button class="btn-link" data-cracha="${p.id}" data-nome="${esc(p.label)}">remover</button></td></tr>`;

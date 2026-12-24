@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 from apoio import C, ingerir, t, todas, um
-from app.mes import apontamentos, cadastros, coletor, extrusao, ordens, producao, rastreabilidade
+from app.mes import apontamentos, cadastros, coletor, config, conta, extrusao, ordens, producao, rastreabilidade
 from app.mes.db import agora_ms
-from app.mes.ingestao import Opcoes, Ponto
+from app.mes.ingestao import Opcoes, Ponto, processar_maquina
 from test_fase1 import chave, cliente, como, licenciar  # noqa: F401 (fixtures)
 
 MIN = 60_000
@@ -20,7 +20,7 @@ A, B = "80001", "80002"
 
 
 def maquinas(*codigos):
-    cadastros.sincronizar_maquinas("jkcontrol", [{"label": c, "name": c.upper()} for c in codigos])
+    conta.incluir_maquinas("jkcontrol", [{"label": c, "name": c.upper()} for c in codigos])
     return [cadastros.obter_maquina_por_codigo(c) for c in codigos]
 
 
@@ -359,32 +359,40 @@ def test_coleta_pede_a_cada_tipo_so_o_que_ele_usa(banco, maq):
     # a corrente do motor só com carga mínima (Fase 3: rosca em vazio)
     extrusao.configurar_maquina(ext["id"], {"extr_carga_min": 8})
     assert coletor.variaveis_da_passada(injetoras + [cadastros.obter_maquina(ext["id"])], variaveis) == variaveis
-    # descoberta: dispositivo recém-cadastrado com rotação e sem ciclo vira extrusora (o editado, não)
-    novo, editado = maquinas("ext02", "ext03")
-    with banco.get_conn() as c:
-        c.execute("UPDATE maquinas SET atualizado_ms = atualizado_ms + 1 WHERE id = ?", (editado["id"],))
-    assert cadastros.marcar_extrusoras("jkcontrol", {"ext02": "rotacoes", "ext03": "rpm"}) == 1
-    m = cadastros.obter_maquina(novo["id"])
-    assert (m["tipo"], m["extr_fonte"], m["ativo"]) == ("extrusora", "rotacoes", 1)
-    assert cadastros.obter_maquina(editado["id"])["tipo"] == "injetora"
 
 
-def test_dispositivo_com_rotacao_vira_extrusora_com_o_modulo(banco, chave):
-    from app.mes import coletor, config
-    from app.mes.db import agora_ms
+def test_dispositivo_com_rotacao_entra_como_extrusora_com_o_modulo(banco, chave):
     agora = agora_ms()
-    conta = {"ext01": {"rpm": agora}, "ext02": {"rpm": agora, "rotacoes": agora}, "ext03": {"rpm": agora - 40 * 24 * HORA},
-             "inj01": {"ciclo": agora, "rpm": agora}, "porta": {"aberta": agora}, "nova": {}}
+    dispositivos = [{"label": d, "name": d, "leituras": leituras} for d, leituras in {
+        "ext01": {"rpm": agora}, "ext02": {"rpm": agora, "rotacoes": agora}, "inj01": {"ciclo": agora, "rpm": agora},
+        "antiga": {"rpm": agora}, "editada": {"rpm": agora}, "porta": {"aberta": agora}}.items()]
+
+    def tipos():
+        return [conta._reconhecer(d["leituras"], conta._sinais(config.todas()))[0] for d in dispositivos]
     licenciar(chave)                                           # sem o módulo, rotação não diz nada
-    assert set(coletor.classificar(conta, config.todas()).values()) == {"injetora", "sem_ciclo"}
+    assert tipos() == ["", "", "injetora", "", "", ""]
     licenciar(chave, "extrusao")
-    tipos = coletor.classificar(conta, config.todas())
-    assert tipos == {"ext01": "rpm", "ext02": "rotacoes", "ext03": "calado", "inj01": "injetora",
-                     "porta": "sem_ciclo", "nova": "sem_ciclo"}
-    r = coletor.cadastrar_dispositivos("jkcontrol", [{"label": d, "name": d, "tipo": tipo} for d, tipo in tipos.items()])
-    assert r == {"maquinas": 3, "novas": 3, "sairam": 0, "sem_ciclo": 2, "calados": 1}
-    assert [(m["codigo"], m["tipo"], m["extr_fonte"]) for m in cadastros.listar_maquinas()] == \
-        [("ext01", "extrusora", "rpm"), ("ext02", "extrusora", "rotacoes"), ("inj01", "injetora", "rpm")]
+    assert tipos() == ["rpm", "rotacoes", "injetora", "rpm", "rpm", ""]
+
+    with banco.get_conn() as c:      # guardadas inativas; uma o gestor já tinha marcado como injetora
+        c.executemany("INSERT INTO maquinas (plataforma, codigo, nome, ativo, criado_ms, atualizado_ms) "
+                      "VALUES ('jkcontrol', ?, ?, 0, 5, ?)", [("antiga", "antiga", 5), ("editada", "editada", 9)])
+    assert len(conta.incluir_maquinas("jkcontrol", dispositivos[:5])) == 5
+    assert {m["codigo"]: (m["tipo"], m["extr_fonte"], m["ativo"]) for m in cadastros.listar_maquinas()} == {
+        "ext01": ("extrusora", "rpm", 1), "ext02": ("extrusora", "rotacoes", 1), "inj01": ("injetora", "rpm", 1),
+        "antiga": ("extrusora", "rpm", 1), "editada": ("injetora", "rpm", 1)}
+
+
+def test_o_que_a_extrusora_girou_fora_do_mes_nao_vira_kg(banco):
+    """A última leitura de antes do histórico só diz de onde o totalizador parte."""
+    ext = extrusora(fonte="rotacoes")
+
+    def passar(*pontos, **opcoes):
+        with banco.get_conn() as c:
+            return processar_maquina(c, ext, {"rotacoes": [Ponto(*p) for p in pontos]}, Opcoes(), [], t(12, dia=21), **opcoes).kg
+    assert passar((t(8), 1000), (t(8, 1), 2200)) == pytest.approx(2)
+    assert passar((t(7, dia=20), 900_000), so_base=True) == 0
+    assert passar((t(8, dia=20), 900_600)) == pytest.approx(1)
 
 
 def test_api_e_licenca(cliente, banco, chave):

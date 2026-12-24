@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -62,7 +63,11 @@ class NexusCoreClient:
                 else:
                     if ultima or r.status_code not in _PASSAGEIROS:
                         r.raise_for_status()
-                        return r.json()
+                        try:
+                            return r.json()
+                        except ValueError:       # uma página da web: o endereço é de outro serviço
+                            raise ValueError(f"{self.host} não respondeu como a plataforma. Confira o "
+                                             "endereço no .env.") from None
                     pedido = r.headers.get("Retry-After", "")
                     if pedido.isdigit():
                         espera = max(espera, min(float(pedido), 10.0))
@@ -122,21 +127,41 @@ class NexusCoreClient:
                 })
         return out
 
-    async def ultimas_leituras(self) -> dict[str, dict[str, int]]:
-        """{dispositivo: {variável: instante da última leitura}} da conta, numa consulta só.
+    async def conta(self) -> list[dict[str, Any]]:
+        """Os dispositivos da conta numa consulta só: [{label, name, leituras}], com
+        `leituras` = {variável: instante da última}.
 
-        É a base da coleta do MES: diz quais dispositivos existem e o que cada um publicou
-        por último, sem as 100 leituras por variável que a listagem completa traz (medido
-        com 8 dispositivos: 8 kB contra 340 kB). Variável que nunca publicou não vem."""
+        É a base do MES: diz o que existe e o que cada um publicou por último, sem as 100
+        leituras por variável que a listagem completa traz (medido com 8 dispositivos:
+        8 kB contra 340 kB). Variável que nunca publicou não vem."""
         data = await self._get(f"{self.api}/devices/data")
         if not isinstance(data, list):       # não confundir resposta estranha com "conta vazia"
             raise ValueError("Resposta inesperada da plataforma em /api/devices/data.")
-        out: dict[str, dict[str, int]] = {}
+        out = []
         for d in data:
             if d.get("label"):
                 lidas = {v: _parse_ts((p or {}).get("timestamp")) for v, p in (d.get("variables") or {}).items()}
-                out[d["label"]] = {v: ts for v, ts in lidas.items() if ts is not None}
+                out.append({"label": d["label"], "name": d.get("name") or d["label"],
+                            "leituras": {v: ts for v, ts in lidas.items() if ts is not None}})
         return out
+
+    async def ultimas_leituras(self) -> dict[str, dict[str, int]]:
+        """{dispositivo: {variável: instante da última leitura}} da conta."""
+        return {d["label"]: d["leituras"] for d in await self.conta()}
+
+    async def criar_token(self, device_label: str, nome: str) -> str:
+        """Cria uma credencial do dispositivo e devolve o valor dela, que só aparece aqui.
+
+        Pede uma chave ADMIN do mesmo usuário que criou o dispositivo (de outro, a plataforma
+        responde 404). Não tenta de novo sozinho: se só a resposta se perdeu, sobrariam duas."""
+        url = f"{self.api}/devices/{quote(device_label, safe='')}/tokens"
+        async with httpx.AsyncClient(timeout=self.timeout, verify=_contexto_tls()) as client:
+            r = await client.post(url, headers=self._headers(), json={"name": nome})
+        r.raise_for_status()
+        try:
+            return r.json()["token"]
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("Resposta inesperada da plataforma ao criar o acesso.") from None
 
     async def get_values(
         self,

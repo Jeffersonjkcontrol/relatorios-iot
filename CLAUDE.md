@@ -37,6 +37,7 @@ relatorios_ubidots/
 - `GET /api/devices` retorna ARRAY direto com variaveis **embutidas** (`{label, name, variables: [{label, unit, data: [...]}]}`)
 - `GET /api/devices/data`: so a ultima leitura de cada variavel de todos os dispositivos (base da coleta do MES)
 - Historico: `GET /api/devices/:label/variables/:var/data?startDate=&endDate=&limit=` -> array `[{_id, timestamp(ISO), value, context}]`; `limit` ate 5000 (as mais recentes), `withMeta=1` diz se cortou
+- `POST /api/devices/:label/tokens` `{name}` cria a credencial MQTT do dispositivo: só com chave de nivel ADMIN do dono dele (o Nexus pede na tela e nao guarda, `app/mes/conta.py`)
 - O label do dispositivo leva o prefixo da empresa (`empresa_inj01`)
 - Grupos: campo string `group` no proprio device (derivado localmente, sem endpoint dedicado)
 - Docs completas: `C:\Users\JKControl\Desktop\PROJETOS IA\projeto Antigravitiy emqx Multitenancy\API_DOCS.md`

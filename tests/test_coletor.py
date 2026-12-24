@@ -1,5 +1,5 @@
 """Coleta do MES no jkcontrol.online: o que é pedido, o que acontece quando a plataforma
-cai, a base de antes do histórico, como o dispositivo vira máquina e a troca de origem."""
+cai e a base de antes do histórico. (Quem entra e quem sai do MES: test_conta.py.)"""
 import asyncio
 import sqlite3
 
@@ -8,7 +8,7 @@ import pytest
 
 from apoio import t, todas, um
 from app.clients import ValuePoint
-from app.mes import cadastros, coletor as mod, config
+from app.mes import cadastros, coletor as mod, config, conta, cracha
 
 MIN = 60_000
 HORA = 60 * MIN
@@ -22,7 +22,6 @@ class Plataforma:
         self.leituras = {d: {} for d in dispositivos}
         self.nomes = {}                           # {dispositivo: nome}; sem nome, o próprio label
         self.consultas = []
-        self.listagens = 0                        # quantas vezes pediram a lista completa da conta
         self.fora_do_ar = None                    # exceção que toda consulta passa a levantar
         self.falhas = {}                          # {(dispositivo, variável): exceção}
 
@@ -31,14 +30,14 @@ class Plataforma:
             self.leituras.setdefault(dispositivo, {}).setdefault(variavel, []).append(
                 ValuePoint(ts, valor, ctx[0] if ctx else None))
 
-    async def list_devices(self):
-        self.listagens += 1
-        return [{"label": d, "name": self.nomes.get(d, d)} for d in self.leituras]
-
-    async def ultimas_leituras(self):
+    async def conta(self):
         if self.fora_do_ar:
             raise self.fora_do_ar
-        return {d: {v: ps[-1].timestamp_ms for v, ps in vs.items()} for d, vs in self.leituras.items()}
+        return [{"label": d, "name": self.nomes.get(d, d), "leituras": {v: ps[-1].timestamp_ms for v, ps in vs.items()}}
+                for d, vs in self.leituras.items()]
+
+    async def ultimas_leituras(self):
+        return {d["label"]: d["leituras"] for d in await self.conta()}
 
     async def get_values(self, dispositivo, variavel, ini, fim, page_size=5000):
         self.consultas.append((dispositivo, variavel))
@@ -61,6 +60,19 @@ def erro_http(codigo):
 SEM_REDE = httpx.ConnectError("All connection attempts failed", request=httpx.Request("GET", "https://nexus.exemplo"))
 
 
+class Paineis:
+    """O respondedor do crachá, sem rede."""
+
+    def __init__(self):
+        self.situacoes, self.aplicado = {}, 0
+
+    async def aplicar(self):
+        self.aplicado += 1
+
+    def status(self):
+        return {label: {"situacao": s} for label, s in self.situacoes.items()}
+
+
 @pytest.fixture()
 def coleta(banco, maq, monkeypatch):
     """`passar(agora)` roda uma passada do coletor com o relógio naquele instante."""
@@ -68,8 +80,10 @@ def coleta(banco, maq, monkeypatch):
     relogio = [t(8)]
     monkeypatch.setenv("MES_COLETOR", "1")
     monkeypatch.setattr(mod.settings, "jkcontrol_token", "ag_teste")
-    monkeypatch.setattr(mod, "make_client", lambda *_: plataforma)
-    monkeypatch.setattr(mod, "agora_ms", lambda: relogio[0])
+    monkeypatch.setattr(cracha, "respondedor", Paineis())
+    for m in (mod, conta):
+        monkeypatch.setattr(m, "make_client", lambda *_: plataforma)
+        monkeypatch.setattr(m, "agora_ms", lambda: relogio[0])
     monkeypatch.setattr(mod, "PAUSA_ENTRE_FATIAS_S", 0)
     monkeypatch.setattr(mod.coletor, "iniciar", lambda: None)
     config.set_("ativo", True)
@@ -81,7 +95,7 @@ def coleta(banco, maq, monkeypatch):
         plataforma.consultas.clear()
         return asyncio.run(col.passada())
 
-    passar.coletor, passar.plataforma, passar.banco = col, plataforma, banco
+    passar.coletor, passar.plataforma, passar.banco, passar.relogio = col, plataforma, banco, relogio
     return passar
 
 
@@ -104,6 +118,21 @@ def test_primeira_coleta_traz_o_estado_de_antes_do_historico(coleta):
     assert um(coleta.banco, "SELECT COUNT(*) FROM sinais WHERE variavel = 'cavidade'") == 1    # só a última
     assert um(coleta.banco, "SELECT duracao_ms FROM ciclos") == 25979                          # o ciclo vem em ms
     assert cursor() == t(8) and coleta.coletor.fase == "ao_vivo"
+
+
+def test_refugo_de_antes_do_historico_nao_entra(coleta):
+    """Refugo digitado é lançamento, não estado da máquina. Buscado junto com ele vinha um só, o
+    último, sem a produção de que saiu: criava a OP do cartão ou virava aviso de "não lançado"."""
+    p = coleta.plataforma
+    p.publicar("inj01", "refugo", (t(8, dia=-10), 88, {"op_rfid": "900", "unidade": "peca"}),
+               (t(7), 5, {"op_rfid": "901", "unidade": "peca"}))
+    p.publicar("inj02", "refugo", (t(8, dia=-10), 60, {"unidade": "kilo"}))
+    p.publicar("inj02", "ciclo", (t(7, 30), 30000))
+    r = coleta(t(8))                                       # a janela começa às 08:00 da véspera
+
+    assert (r.refugos, r.erros) == (1, [])
+    assert um(coleta.banco, "SELECT SUM(quantidade) FROM refugos") == 5
+    assert [o["numero"] for o in todas(coleta.banco, "SELECT numero FROM ordens")] == ["901"]
 
 
 def test_sem_dias_de_historico_a_coleta_tambem_comeca(coleta):
@@ -228,95 +257,6 @@ def test_maquina_que_nao_existe_na_conta(coleta):
     assert cursor() == t(8)
 
 
-# ---------------------------------------------------- como o dispositivo vira máquina
-def ativas():
-    return [m["codigo"] for m in cadastros.listar_maquinas(so_ativas=True)]
-
-
-def test_dispositivo_novo_entra_sozinho(coleta):
-    """Criado na plataforma com a coleta já ligada: ninguém clica em nada."""
-    p = coleta.plataforma
-    p.publicar("inj01", "ciclo", (t(7, 59), 30000))
-    coleta(t(8))
-    p.nomes["inj03"] = "Injetora 03"
-    p.publicar("inj03", "cavidade", (t(8, dia=-3), 4))
-    p.publicar("inj03", "injecao_hora", (t(7, 45), 100))
-    coleta(t(8, 1))
-    assert ativas() == ["inj01", "inj02"] and p.listagens == 0         # sem ciclo ainda: pode ser um gateway
-
-    p.publicar("inj03", "ciclo", (t(8, 1, 30), 31000))
-    p.publicar("inj03", "injecao_hora", (t(8, 1, 40), 104))
-    r = coleta(t(8, 2))
-    m = cadastros.obter_maquina_por_codigo("inj03")
-    assert (m["plataforma"], m["nome"], m["tipo"], m["ativo"]) == ("jkcontrol", "Injetora 03", "injetora", 1)
-    assert (r.ciclos, r.pecas) == (1, 4)                   # o que publicou antes de entrar é a base
-    assert um(coleta.banco, "SELECT valor FROM sinais WHERE maquina_id = ? AND variavel = 'cavidade'", m["id"]) == 4
-    coleta(t(8, 3))
-    assert p.listagens == 1                                # dali em diante é uma máquina como as outras
-
-
-def test_quem_fica_de_fora_e_quando_volta(coleta):
-    p, inj02 = coleta.plataforma, cadastros.obter_maquina_por_codigo("inj02")
-    with coleta.banco.get_conn() as c:                     # o gestor tirou dos painéis
-        c.execute("UPDATE maquinas SET ativo = 0, atualizado_ms = criado_ms + 1 WHERE id = ?", (inj02["id"],))
-    for d in ("inj01", "inj02"):
-        p.publicar(d, "ciclo", (t(7, 50), 30000))
-    p.publicar("porta", "aberta", (t(7, 50), 1))
-    p.publicar("parada_ha_meses", "ciclo", (t(8, dia=-31), 30000))
-    p.publicar("parada_ha_meses", "ota_update", (t(7, 50), 1))             # comando da plataforma, não produção
-    coleta(t(8))
-    assert ativas() == ["inj01"] and p.listagens == 0
-    p.publicar("parada_ha_meses", "ciclo", (t(8, 0, 30), 30000))
-    coleta(t(8, 1))
-    assert ativas() == ["inj01", "parada_ha_meses"]
-
-    # quem já é máquina fica nos painéis depois de um mês sem produzir, mesmo ativando de novo
-    p.publicar("inj01", "ciclo", (t(8, dia=40), 30000))
-    coleta(t(8, 1, dia=40))
-    r = asyncio.run(mod.ativar_mes("jkcontrol"))
-    assert (r["maquinas"], r["calados"]) == (2, 0) and ativas() == ["inj01", "parada_ha_meses"]
-
-
-def test_sem_ciclo_num_banco_antigo_entra_quando_passa_a_ter(coleta):
-    """Até a versão 1.17 o dispositivo sem ciclo era guardado como máquina inativa."""
-    with coleta.banco.get_conn() as c:
-        c.execute("INSERT INTO maquinas (plataforma, codigo, nome, ativo, criado_ms, atualizado_ms) "
-                  "VALUES ('jkcontrol', 'inj03', 'Injetora 03', 0, 5, 5)")
-    coleta.plataforma.publicar("inj01", "ciclo", (t(7, 50), 30000))
-    coleta(t(8))
-    assert ativas() == ["inj01", "inj02"]
-    coleta.plataforma.publicar("inj03", "ciclo", (t(6), 30000), (t(8, 0, 30), 30000))
-    assert coleta(t(8, 1)).ciclos == 2                     # o que ele já tinha publicado também vem
-    assert ativas() == ["inj01", "inj02", "inj03"]
-
-
-def test_a_coleta_ligada_espera_a_primeira_maquina(coleta):
-    """Instalação nova: a coleta é ligada antes de qualquer máquina publicar."""
-    p, col = coleta.plataforma, coleta.coletor
-    with coleta.banco.get_conn() as c:
-        c.execute("DELETE FROM maquinas")
-    col._registrar_erro(SEM_REDE)                          # de antes de a plataforma responder
-    coleta(t(8))
-    st = col.status()
-    assert "A primeira entra sozinha" in st["ultima_passada"]["aviso"]
-    assert (st["fase"], st["ultimo_erro"], bool(st["ultimo_ok_ms"]), cursor()) == ("ao_vivo", "", True, 0)
-    p.publicar("inj01", "ciclo", (t(8, 0, 30), 30000))
-    assert coleta(t(8, 1)).ciclos == 1 and cursor() == t(8, 1)
-    assert ativas() == ["inj01"] and "aviso" not in col.status()["ultima_passada"]
-
-
-def test_so_maquinas_novas_nao_percorrem_a_lacuna_antiga(coleta):
-    """Instalação que ficou três meses parada e volta só com dispositivos novos: cada um traz os
-    dias de histórico da configuração, não os três meses."""
-    p = coleta.plataforma
-    with coleta.banco.get_conn() as c:
-        c.execute("DELETE FROM maquinas")
-    config.set_("coletor_cursor_ms", t(8, dia=-90))
-    p.publicar("inj09", "ciclo", (t(9, dia=-1), 30000), (t(7, 50), 30000))
-    assert coleta(t(8)).ciclos == 2 and cursor() == t(8)
-    assert len(p.consultas) == 5                           # o estado de antes + 1 dia em fatias de 6 h
-
-
 # ------------------------------------------------------- quem coletava de outra origem
 def test_v20_desliga_a_coleta_de_quem_vinha_de_outra_plataforma(tmp_path):
     from app.mes import db
@@ -344,68 +284,6 @@ def test_v20_desliga_a_coleta_de_quem_vinha_de_outra_plataforma(tmp_path):
         assert instalacao("c.db") == {}
     finally:
         db.usar_banco(original)
-
-
-def maquinas_de_antes(banco, *codigos):
-    with banco.get_conn() as c:
-        for cod in codigos:
-            c.execute("INSERT INTO maquinas (plataforma, codigo, nome, criado_ms, atualizado_ms) VALUES ('antiga', ?, ?, 1, 1)", (cod, cod))
-
-
-def test_na_origem_nova_so_entra_o_que_e_dela(coleta):
-    """As máquinas da origem antiga saem dos painéis com o histórico guardado. O dispositivo
-    com o mesmo código de uma delas é a mesma máquina."""
-    p, banco = coleta.plataforma, coleta.banco
-    with banco.get_conn() as c:
-        c.execute("DELETE FROM maquinas")
-    maquinas_de_antes(banco, "inj01", "inj02", "inj07")
-    antigas = {m["codigo"]: m["id"] for m in cadastros.listar_maquinas()}
-    with banco.get_conn() as c:
-        c.executemany("INSERT INTO ciclos (maquina_id, ts_ms, duracao_ms) VALUES (?, 5, 30000)", [(i,) for i in antigas.values()])
-    config.set_("ativo", False)
-    p.leituras.clear()
-    p.nomes["empresa_inj01"] = "Injetora 01"
-    p.publicar("empresa_inj01", "ciclo", (t(7), 30000))
-    p.publicar("INJ02", "ciclo", (t(7), 30000))
-    p.publicar("inj07", "ciclo", (t(7, dia=-45), 30000))   # calado: nem a antiga segue
-    p.publicar("porta", "aberta", (t(7), 1))
-
-    def ativar():
-        return asyncio.run(mod.ativar_mes("jkcontrol"))
-    assert ativar() == {"maquinas": 2, "novas": 2, "sairam": 2, "sem_ciclo": 1, "calados": 1}
-    assert ativas() == ["inj02", "empresa_inj01"]          # em ordem de nome: inj02, Injetora 01
-    por = {(m["plataforma"], m["codigo"]): m for m in cadastros.listar_maquinas()}
-    assert por["jkcontrol", "inj02"]["id"] == antigas["inj02"]             # segue com o que já tinha
-    assert {k: m["ativo"] for k, m in por.items()} == {
-        ("jkcontrol", "inj02"): 1, ("jkcontrol", "empresa_inj01"): 1, ("antiga", "inj01"): 0, ("antiga", "inj07"): 0}
-    assert um(banco, "SELECT COUNT(*) FROM ciclos") == 3
-    st = mod.coletor.status()
-    assert (st["ativo"], st["fase"]) == (True, "parado")   # a tela mostra "Começando…"
-
-    # as duas vão trazer o estado em que estão, uma vez só: ativar de novo não repete
-    assert mod._ids(config.get(mod.CHAVE_ENTRANDO)) == {m["id"] for m in cadastros.listar_maquinas(so_ativas=True)}
-    config.set_(mod.CHAVE_ENTRANDO, "")
-    assert (ativar()["novas"], config.get(mod.CHAVE_ENTRANDO)) == (0, "")
-
-    p.publicar("inj07", "ciclo", (t(7, 59), 30000))        # voltou: é a mesma de antes
-    coleta(t(8))
-    assert cadastros.obter_maquina(antigas["inj07"])["plataforma"] == "jkcontrol" and "inj07" in ativas()
-
-
-def test_verificar_a_conta(coleta):
-    p = coleta.plataforma
-    p.publicar("inj01", "ciclo", (t(7), 30000))
-    p.publicar("inj01", "producao", (t(7), 10))            # o contador com o nome de outro firmware
-    p.publicar("inj02", "ciclo", (t(7, dia=-45), 30000))
-    conta = asyncio.run(mod.reconhecer_conta("jkcontrol"))
-    assert [(d["label"], d["tipo"]) for d in conta["dispositivos"]] == [("inj01", "injetora"), ("inj02", "calado")]
-    assert {p: (v["label"], v["existe"], v["maquinas"]) for p, v in conta["papeis"].items() if p in ("ciclo", "contador", "refugo", "cod_fun")} == \
-        {"ciclo": ("ciclo", True, 2), "contador": ("producao", True, 1), "refugo": ("refugo", False, 0), "cod_fun": ("", False, 0)}
-    asyncio.run(mod.ativar_mes("jkcontrol"))
-    assert config.get("var_contador") == "producao"
-    p.leituras.clear()
-    with pytest.raises(ValueError, match="ainda não tem nenhum dispositivo"):
-        asyncio.run(mod.reconhecer_conta("jkcontrol"))
 
 
 # --------------------------------------------------------------- cliente e telas
@@ -443,7 +321,8 @@ def test_cliente_insiste_no_que_e_passageiro(monkeypatch):
                                         ([httpx.ConnectError("x")] * 3, httpx.ConnectError, 3),
                                         ([httpx.Response(401)], httpx.HTTPStatusError, 1),        # não passa sozinho
                                         ([httpx.ReadTimeout("x")], httpx.ReadTimeout, 1),         # prenderia a tela
-                                        ([httpx.Response(200, json={"message": "?"})], ValueError, 1)):
+                                        ([httpx.Response(200, json={"message": "?"})], ValueError, 1),
+                                        ([httpx.Response(200, text="<html>")], ValueError, 1)):   # endereço de outro serviço
         with pytest.raises(erro):
             pedir(*respostas)
         assert len(pedidos) == tentativas

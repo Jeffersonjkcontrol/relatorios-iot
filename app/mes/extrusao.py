@@ -336,7 +336,7 @@ def delta_rotacoes(anterior: float | None, atual: float, intervalo_s: float,
 
 
 def _ingerir_totalizador(c: sqlite3.Connection, maquina, pontos: list[Ponto], par: Parametros,
-                         atrib: Atribuidor, fatores: Fatores, resumo: Resumo) -> None:
+                         atrib: Atribuidor, fatores: Fatores, resumo: Resumo, so_base: bool = False) -> None:
     mid = maquina["id"]
     ult = c.execute("SELECT ts_ms, contador FROM contagens WHERE maquina_id = ? AND contador IS NOT NULL "
                     "ORDER BY ts_ms DESC LIMIT 1", (mid,)).fetchone()
@@ -351,7 +351,7 @@ def _ingerir_totalizador(c: sqlite3.Connection, maquina, pontos: list[Ponto], pa
         if ts_ant is not None and p.ts_ms <= ts_ant:
             continue                       # já ingerido: a série é só-acréscimo
         intervalo_s = (p.ts_ms - ts_ant) / 1000 if ts_ant is not None else 0
-        rot, anomalia = delta_rotacoes(val_ant, valor, intervalo_s, par.rpm_max)
+        rot, anomalia = (0.0, 0) if so_base else delta_rotacoes(val_ant, valor, intervalo_s, par.rpm_max)
         if rot > 0 and vazio:
             rot *= 1 - fracao_em(vazio, ts_ant, p.ts_ms)
         ref = instante_de_atribuicao(ts_ant, p.ts_ms)
@@ -431,7 +431,7 @@ def _transicoes_da_passada(c: sqlite3.Connection, maquina_id: int, primeira_ms: 
 
 # --------------------------------------------------------------- orquestração
 def processar(c: sqlite3.Connection, maquina: dict, series: dict[str, list[Ponto]], opcoes: Opcoes,
-              turnos: list[tempo.Turno], agora: int) -> Resumo:
+              turnos: list[tempo.Turno], agora: int, so_base: bool = False) -> Resumo:
     """Ingere as séries de UMA extrusora dentro da transação de `c` (o equivalente de
     `ingestao.processar_maquina`)."""
     resumo = Resumo(maquinas=1)
@@ -463,7 +463,7 @@ def processar(c: sqlite3.Connection, maquina: dict, series: dict[str, list[Ponto
     fatores = Fatores(c, mid)
 
     if par.fonte == "rotacoes":
-        _ingerir_totalizador(c, maquina, ser["rotacoes"], par, atrib, fatores, resumo)
+        _ingerir_totalizador(c, maquina, ser["rotacoes"], par, atrib, fatores, resumo, so_base)
     elif rpm:
         _recalcular_minutos(c, mid, rpm[0].ts_ms, rpm[-1].ts_ms, par, atrib, fatores, resumo)
     trans = _transicoes_da_passada(c, mid, rpm[0].ts_ms, par) if rpm else []

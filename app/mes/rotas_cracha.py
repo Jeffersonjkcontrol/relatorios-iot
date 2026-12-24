@@ -29,10 +29,11 @@ async def _salvar(funcao, *args):
 
 @router.get("/api/mes/cracha")
 async def api_cracha(user: User = Depends(require_gestor)):
-    no_ar = cracha.respondedor.status()
+    no_ar, permitido = cracha.respondedor.status(), config.coletor_permitido()
     paineis = await asyncio.to_thread(cracha.listar_paineis)
-    return {"servidor": await asyncio.to_thread(cracha.servidor), "permitido": config.coletor_permitido(),
-            "paineis": [{**p, **no_ar.get(p["label"], _DESLIGADO)} for p in paineis]}
+    fora = {**_DESLIGADO, "detalhe": "A máquina está fora do MES." if permitido else ""}
+    return {"servidor": await asyncio.to_thread(cracha.servidor), "permitido": permitido,
+            "paineis": [{**p, **no_ar.get(p["label"], fora)} for p in paineis]}
 
 
 @router.post("/api/mes/cracha/servidor")

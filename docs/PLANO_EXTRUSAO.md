@@ -340,7 +340,7 @@ Também:
 
 **Como ficou (Fase 2)**:
 
-1. `coletor.ativar_mes` marca como extrusora (`cadastros.marcar_extrusoras`) o
+1. `conta.incluir_maquinas` (quem escolhe as máquinas é o gestor) marca como extrusora o
    dispositivo novo com `rpm` ou `rotacoes` e sem `ciclo` — fonte do kg `rotacoes`
    se ele publica o totalizador, senão `rpm` — só com o módulo `extrusao` liberado.
    Sem o módulo, fica de fora como antes. O tipo se confirma em Configurações →
