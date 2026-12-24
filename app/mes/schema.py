@@ -1023,4 +1023,15 @@ CREATE TABLE cracha_paineis (
 );
 """
 
-MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19]
+# Fim da coleta pela Ubidots (docs/MES.md, seção 2): os dados vêm só do jkcontrol.online
+# ou da instalação local dele. Quem coletava de lá fica com a coleta desligada, até o
+# gestor ativar na origem nova. O histórico não muda, e as máquinas guardam a origem
+# antiga até o dispositivo delas aparecer aqui (cadastros.continuar_maquinas).
+V20 = """
+UPDATE config SET valor = '0'
+    WHERE chave = 'ativo' AND EXISTS (SELECT 1 FROM config WHERE chave = 'plataforma' AND valor <> 'jkcontrol');
+UPDATE config SET valor = 'jkcontrol' WHERE chave = 'plataforma';
+"""
+
+MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19,
+                         V20]

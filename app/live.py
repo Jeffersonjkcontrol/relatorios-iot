@@ -23,6 +23,15 @@ def _client(platform: str) -> PlatformClient:
     return make_client(platform, base_url, token)
 
 
+def _sem_leitura(device_label: str, device_name: str | None, variable: str, motivo: str) -> dict:
+    return {
+        "device": device_label, "name": device_name or device_label,
+        "variable": variable, "error": motivo,
+        "status": "erro", "last_value": None, "last_ts": None,
+        "mean_recent": None, "count_recent": 0,
+    }
+
+
 async def _snapshot_for_device(
     client: PlatformClient,
     platform: str,
@@ -37,15 +46,7 @@ async def _snapshot_for_device(
     try:
         points = await client.get_values(device_label, variable, now_ms - horizon_ms, now_ms, page_size=50)
     except Exception as e:
-        # 404 = esta máquina não publica a variável escolhida: não é falha
-        sem_variavel = "404" in str(e)
-        return {
-            "device": device_label, "name": device_name or device_label,
-            "variable": variable,
-            "error": f"Não publica a variável '{variable}'" if sem_variavel else str(e)[:80],
-            "status": "erro", "last_value": None, "last_ts": None,
-            "mean_recent": None, "count_recent": 0,
-        }
+        return _sem_leitura(device_label, device_name, variable, str(e)[:80])
     points.sort(key=lambda p: p.timestamp_ms)
     if not points:
         return {
@@ -108,12 +109,16 @@ async def get_live_snapshot(platform: str, variable: str = "ciclo") -> list[dict
 
     client = _client(platform)
     devices = await client.list_devices()
+    # Máquina sem a variável escolhida não é consultada nem é "offline": o cartão diz o motivo
+    publicam = {v["device"]["label"] for v in await client.list_variables(variable_label=variable)}
     # Roda em paralelo
     tasks = [
-        _snapshot_for_device(client, platform, d.get("label"), d.get("name"), variable)
-        for d in devices if d.get("label")
+        _snapshot_for_device(client, platform, d["label"], d.get("name"), variable)
+        for d in devices if d["label"] in publicam
     ]
     results = await asyncio.gather(*tasks, return_exceptions=False)
+    results += [_sem_leitura(d["label"], d.get("name"), variable, f"Não publica a variável '{variable}'")
+                for d in devices if d["label"] not in publicam]
     # Ordena: ativos primeiro, depois ociosos, depois parados, depois erros
     order = {"ativo": 0, "ocioso": 1, "parado": 2, "offline": 3, "erro": 4}
     results.sort(key=lambda r: (order.get(r.get("status"), 99), r.get("device", "")))

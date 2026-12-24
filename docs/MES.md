@@ -14,17 +14,23 @@ a legenda dos cartões são configuráveis por empresa.
 ## 1. Como funciona
 
 ```
- injetoras ──MQTT──▶ plataforma IoT ──(1 consulta em lote por minuto)──▶ coletor
-                                                                            │
-   mes.db (SQLite local) ◀── ingestão: ciclos, contagens, paradas, lotes ◀──┘
+ injetoras ──MQTT──▶ jkcontrol.online, ou a ──(API, a cada minuto)──▶ coletor
+                     plataforma da fábrica                               │
+   mes.db (SQLite local) ◀─ ingestão: ciclos, contagens, paradas, lotes ◀┘
         │
         └──▶ painéis (/mes) · API do ERP (/api/v1) · webhooks
 ```
 
-- O **coletor** roda dentro do app. A cada minuto busca os pontos novos de todas
-  as máquinas e os grava em `mes.db`. Abrir os painéis não consulta a plataforma.
-- Na ativação ele traz o histórico (7 dias por padrão; cerca de 16 minutos para
-  45 máquinas). Se o app ficar desligado, a lacuna é preenchida ao voltar.
+- O **coletor** roda dentro do app. A cada minuto pergunta à plataforma quando cada
+  variável publicou pela última vez (uma consulta leve para a conta inteira), busca só
+  as que podem ter leitura nova e grava em `mes.db`. Abrir os painéis não consulta a
+  plataforma.
+- Na ativação ele traz o histórico (3 dias por padrão; "Dias de histórico trazidos ao
+  ativar") e o estado em que cada máquina já estava: cavidades, base do totalizador, se
+  estava parada. Máquina que entra depois traz o mesmo histórico, só o dela.
+- Se o app ficar desligado, ou a rede ou a plataforma cair, a coleta recomeça do ponto
+  em que parou quando voltar: a lacuna é preenchida. Enquanto dura, a aba Coleta MES
+  mostra o erro.
 - Rodar com **um único processo** (`uvicorn` sem `--workers`): dois processos
   seriam dois coletores.
 
@@ -52,10 +58,10 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
 
 ### Três regras que explicam os números
 
-1. **As peças vêm do totalizador, não da contagem de ciclos.** O firmware da Nitron
-   no Ubidots (V12.23) publica `ciclo` a cada 2 ciclos da máquina; contar leituras
-   daria metade da produção. O da jkcontrol.online (Display 43B, desde a v2.2.2)
-   publica a cada injeção: nele, "Ciclos da máquina por leitura de ciclo publicada"
+1. **As peças vêm do totalizador, não da contagem de ciclos.** O firmware V12.x
+   publica `ciclo` a cada 2 ciclos da máquina; contar leituras daria metade da
+   produção. O Display 43B (desde a v2.2.2) publica a cada injeção: nele, "Ciclos da
+   máquina por leitura de ciclo publicada"
    (Configurações → Coleta MES) vai para 1, senão a saúde da contagem acusa perda
    que não existe.
 2. **Cada leitura do totalizador vale para o intervalo que ela cobre.** A leitura
@@ -65,14 +71,18 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
    firmware só publica `parada = 1` depois de 5 minutos sem injeção; o MES desconta
    esse atraso: o valor da variável `alertaparada` da máquina ou, sem ela,
    `alerta_parada_s`. O `alertaparada` é lido como o firmware lê: abaixo de 1000 são
-   segundos (como a jkcontrol.online manda), de 1000 para cima, milissegundos (como no
-   V12.23 do Ubidots, 300000).
+   segundos (como o jkcontrol.online manda), de 1000 para cima, milissegundos (como no
+   firmware V12.x, 300000).
 
 ---
 
 ## 2. Colocar para funcionar
 
-1. `.env` com o token da plataforma (`UBIDOTS_TOKEN` ou `JKCONTROL_TOKEN`).
+1. `.env` com o token da conta (`JKCONTROL_TOKEN`, começa com `ag_`). Os dados vêm do
+   jkcontrol.online ou da mesma plataforma instalada na fábrica: nesse caso,
+   `JKCONTROL_BASE_URL` com o endereço que se abre no navegador (ex.:
+   `http://192.168.0.10:8080`) e um token criado nela. É uma origem por vez; o topo das
+   telas mostra qual.
 2. **Configurações → Coleta MES → Verificar a conta**: mostra os dispositivos e
    quais variáveis existem.
 3. **Ativar coleta**. Dispositivo sem variável de ciclo (esteira, gateway) fica de fora;
@@ -82,6 +92,30 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
 5. Abrir **Fábrica** (`/mes`).
 
 Desligar de emergência sem mexer na tela: variável de ambiente `MES_COLETOR=0`.
+
+### Instalação que coletava pela Ubidots
+
+Desde a versão 1.18.0 (24/12/2026) a Ubidots não é mais uma origem de dados. Ao
+atualizar uma instalação que coletava de lá:
+
+- A **coleta fica desligada** até o gestor clicar em **Ativar coleta**. Histórico, OPs,
+  lotes e manutenções não mudam.
+- **Cada máquina continua a mesma**, com tudo o que já tinha, quando o dispositivo dela
+  aparece na conta com o mesmo nome (o label), com ou sem o prefixo da empresa que o
+  jkcontrol.online põe em todos (`inj01` → `empresa_inj01`). Com a coleta ligada isso é
+  automático, conforme cada uma migra, e vêm junto as leituras que ela publicou lá nos
+  últimos dias ("Dias de histórico trazidos ao ativar").
+- O **código da máquina** é o label. Se ele ganhou o prefixo, é o novo (`empresa_inj01`) que
+  sai nos lotes dali em diante e nas integrações por código (ERP e API). Label que já
+  começava com o prefixo não muda. O nome que aparece nas telas também não, e os lotes
+  antigos e as etiquetas já impressas continuam valendo.
+- Enquanto o dispositivo não aparece, a máquina fica nos painéis com o que já tinha, sem
+  coleta. A aba Coleta MES diz quantas faltam. A que não vai migrar, desativar.
+- Dispositivo com **outro nome** não é reconhecido: entra como máquina nova quando a
+  coleta é ativada, e o histórico fica na antiga. Vale acertar o nome antes.
+- Painel trocado para o Display 43B: "Ciclos da máquina por leitura de ciclo publicada"
+  vai para 1 (regra 1 acima).
+- Voltar para a versão anterior só restaurando o backup de antes da atualização.
 
 ---
 
@@ -998,9 +1032,7 @@ app/mes/
   conjunto.py          OP de vários moldes (ordem_moldes): conjuntos completos
   lotes.py             atribuição de produção a OP e lote
   ingestao.py          pontos da plataforma -> ciclos, contagens, paradas
-  coletor.py           laço de coleta, histórico inicial
-  cracha.py            nome no painel: responde o crachá por MQTT, uma conexão por painel (seção 4a)
-  rotas_cracha.py      /api/mes/cracha (Configurações → Coleta MES)
+  coletor.py           laço de coleta, histórico, máquina que entra ou volta depois
   producao.py          estado das máquinas, produção, paradas, OEE
   rastreabilidade.py   genealogia e etiqueta
   apontamentos.py      refugo, matéria-prima, motivo manual
@@ -1016,15 +1048,21 @@ app/mes/
   ficha.py             ficha técnica e roteiro
   estoque.py           livro de movimentos, baixa pela produção, empenho
   integracao.py        chaves, CSV, webhooks
+  cracha.py            nome no painel: responde o crachá por MQTT, uma conexão por painel (seção 4a)
+  rotas_cracha.py      /api/mes/cracha (Configurações → Coleta MES)
   api.py               /api/v1 (ERP)      rotas.py   /api/mes/* (telas)
   rotas_gestao.py      /gestao e /api/mes/{clientes,fornecedores,fichas,estoque}
 app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
+app/clients/nexus.py   cliente da API do jkcontrol.online ou da plataforma local (só leitura)
+app/clients/mqtt.py    cliente MQTT 3.1.1 mínimo, em asyncio (só o que o nome no painel usa)
 ```
 
 - **Migrações**: nunca editar uma já publicada; acrescentar ao fim de `MIGRATIONS`.
 - **Totais** (`ordens.qtd_*`, `lotes.pecas`) são sempre recalculados a partir dos
   fatos, nunca incrementados.
 - **Ingestão idempotente**: reprocessar os mesmos pontos não duplica nada.
+- **Falha na coleta interrompe a passada**: nenhum erro de consulta é engolido, porque o
+  cursor (`coletor_cursor_ms`) andaria por cima de leitura que não veio.
 - **Unidade**: campos `pecas*` e `refugo` dos totais são só peças; kg vem em `kg*`,
   `refugo_kg` e `totais` (lista por unidade). Nunca somar os dois. Ritmo nominal só
   por `ritmo.py`.
@@ -1058,5 +1096,7 @@ app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
   dispositivo, rotação acima da mínima conta como produção mesmo sem material
   (rodando em vazio). Com ela, a rosca em vazio não soma kg e, passado o tempo de
   parada, vira parada (seção 6h5).
-- Uma plataforma por instalação: injetoras no Ubidots e extrusoras no
-  jkcontrol.online na mesma fábrica ainda não dá.
+- Uma origem de dados por instalação: o jkcontrol.online ou a plataforma da fábrica, não
+  as duas ao mesmo tempo.
+- A coleta lê pela API da plataforma. Só o broker MQTT na rede da fábrica, sem a
+  plataforma, não basta para a produção; para o nome no painel (seção 4a), basta.

@@ -282,7 +282,7 @@ def test_alerta_de_parada_em_segundos_como_no_firmware(banco, maq):
 
 
 def test_alerta_em_ms_segue_a_regra_do_firmware():
-    assert ingestao.alerta_em_ms(300000) == 300000      # V12.23 (Ubidots): sempre ms
+    assert ingestao.alerta_em_ms(300000) == 300000      # V12.23: sempre ms
     assert ingestao.alerta_em_ms(1000) == 1000          # de 1000 para cima é ms
     assert ingestao.alerta_em_ms(999) == 999000         # abaixo de 1000 é segundos
     assert ingestao.alerta_em_ms(60) == 60000
@@ -308,8 +308,8 @@ def test_opcoes_vem_da_configuracao(banco, maq):
 
 
 def test_dispositivo_sem_ciclo_e_desativado_na_ativacao(banco, maq):
-    cadastros.sincronizar_maquinas("ubidots", [{"label": "esteira02", "name": "Esteira 02"}])
+    cadastros.sincronizar_maquinas("jkcontrol", [{"label": "esteira02", "name": "Esteira 02"}])
     ingerir(banco, maq, ciclo=[C(t(8), 17000)])                       # inj01 já tem ciclos: não mexe
     cadastros.atualizar_maquina(cadastros.obter_maquina_por_codigo("inj02")["id"], {"setor": "Galpão 2"})
-    assert cadastros.desativar_recem_criadas("ubidots", ["esteira02", "inj01", "inj02"]) == 1
+    assert cadastros.desativar_recem_criadas("jkcontrol", ["esteira02", "inj01", "inj02"]) == 1
     assert [m["codigo"] for m in cadastros.listar_maquinas(so_ativas=True)] == ["inj01", "inj02"]

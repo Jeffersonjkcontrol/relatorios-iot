@@ -1,49 +1,13 @@
 // Codigo compartilhado entre todas as paginas
-// API publica: window.app.{currentPlatform, setPlatform, jget, setDatalist, debounced, fmtQtd, fmtTotais, temKg}
+// API publica: window.app.{currentPlatform, jget, setDatalist, debounced, fmtQtd, fmtTotais, temKg}
 
 (function () {
-  const STORAGE_PLATFORM = 'relatorios_ubidots_platform';
   const STORAGE_THEME = 'theme';
-  const PLATFORM_LABELS = {
-    jkcontrol: 'JKControl',
-    ubidots: 'Ubidots Industrial',
-  };
   // Mensagens em pt-BR
 
-  /* ---------- Platform ---------- */
-  function currentPlatform() {
-    return localStorage.getItem(STORAGE_PLATFORM) || 'ubidots';
-  }
-
-  function setPlatform(id) {
-    localStorage.setItem(STORAGE_PLATFORM, id);
-    updateActiveBadge();
-  }
-
-  async function updateActiveBadge() {
-    const el = document.getElementById('active-platform');
-    if (!el) return;
-    const id = currentPlatform();
-    // Mostra fallback imediato (do cache local) enquanto busca o display
-    const cached = localStorage.getItem(`platform_display_${id}`);
-    // No celular o texto da pílula fica oculto (só a bolinha): o nome vai também no title/aria-label.
-    const pill = document.getElementById('active-platform-pill');
-    const mostrar = (nome) => {
-      el.textContent = nome;
-      if (pill) { pill.title = `Plataforma ativa: ${nome}`; pill.setAttribute('aria-label', pill.title); }
-    };
-    mostrar(cached || PLATFORM_LABELS[id] || id);
-    try {
-      const r = await fetch(`/api/platform-display?platform=${encodeURIComponent(id)}`);
-      if (r.ok) {
-        const d = await r.json();
-        if (d.display) {
-          mostrar(d.display);
-          localStorage.setItem(`platform_display_${id}`, d.display);
-        }
-      }
-    } catch {}
-  }
+  /* ---------- Plataforma ---------- */
+  // Uma só: o jkcontrol.online ou a instalação local dele (o endereço fica no servidor, no .env).
+  const currentPlatform = () => 'jkcontrol';
 
   /* ---------- Menu do topo ---------- */
   // Em tela estreita o menu rola na horizontal; traz a aba atual para a área visível.
@@ -149,7 +113,6 @@
 
   window.app = {
     currentPlatform,
-    setPlatform,
     currentTheme,
     setTheme,
     jget,
@@ -158,11 +121,9 @@
     fmtQtd,
     fmtTotais,
     temKg,
-    platformLabels: PLATFORM_LABELS,
   };
 
   document.addEventListener('DOMContentLoaded', () => {
-    updateActiveBadge();
     updateThemeIcon();
     ajustarTopbar();
     revealActiveNav();

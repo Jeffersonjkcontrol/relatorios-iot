@@ -1,7 +1,7 @@
 # Nexus Industrial
 
-App web pra consultar dados historicos, calcular **OEE de injetoras** e fazer **analise com IA** das plataformas
-**Ubidots Industrial** e **JKControl (NEXUS CORE)**.
+App web pra consultar dados historicos, calcular **OEE de injetoras**, tocar a fabrica (**MES**) e fazer **analise com IA**
+com os dados do **jkcontrol.online** (NEXUS CORE) ou da mesma plataforma instalada na fabrica.
 
 Tres tipos de saida: **Preview na tela**, **PDF formatado**, **CSV pra Excel/PowerBI**.
 
@@ -17,13 +17,14 @@ Tres tipos de saida: **Preview na tela**, **PDF formatado**, **CSV pra Excel/Pow
 ```
 app/
 ├── main.py                 # FastAPI, rotas /, /oee, /ai, /config + endpoints /api/*
-├── config.py               # pydantic-settings (.env), tokens das plataformas
+├── config.py               # pydantic-settings (.env): endereco e token da plataforma
 ├── transforms.py           # mapa (plataforma, variavel) -> conversao (ex.: ms->s)
 ├── oee.py                  # calculo OEE com outlier filter
 ├── clients/
-│   ├── ubidots.py          # cliente Ubidots v2.0/v1.6 (X-Auth-Token)
-│   ├── nexus.py            # cliente NEXUS CORE (Bearer ag_...)
+│   ├── nexus.py            # cliente NEXUS CORE (Bearer ag_...), nuvem ou local
+│   ├── mqtt.py             # MQTT minimo, so para o nome no painel
 │   └── __init__.py         # factory make_client(platform)
+├── mes/                    # MES: coleta, ordens, paradas, OEE, lotes (docs/MES.md)
 ├── reports/
 │   ├── csv_report.py       # UTF-8 BOM, colunas ctx.* separadas
 │   ├── pdf_report.py       # reportlab, landscape se tem context
@@ -64,11 +65,9 @@ Documentacao completa em [deploy/linux/README.md](deploy/linux/README.md).
 
 `.env` na raiz do projeto:
 ```env
-# Plataformas IoT (pelo menos uma)
+# Origem dos dados: jkcontrol.online ou o endereco da plataforma local
 JKCONTROL_BASE_URL=https://jkcontrol.online
 JKCONTROL_TOKEN=ag_...
-UBIDOTS_BASE_URL=https://industrial.api.ubidots.com
-UBIDOTS_TOKEN=BBUS-...
 
 # IA (opcional)
 GOOGLE_API_KEY=AIza...        # https://aistudio.google.com/apikey (free tier)
@@ -78,6 +77,8 @@ OLLAMA_BASE_URL=              # http://localhost:11434 se rodar local
 ```
 
 ## API REST
+
+`platform` e sempre `jkcontrol`.
 
 | Metodo | Rota | Descricao |
 |---|---|---|
@@ -91,14 +92,13 @@ OLLAMA_BASE_URL=              # http://localhost:11434 se rodar local
 | GET | `/api/ai/providers` | LLM providers configurados |
 | POST | `/api/ai/chat` | Chat com IA (SSE streaming) |
 
-## Plataformas suportadas
+## Origem dos dados
 
 | Plataforma | Auth | Listagem | Historico |
 |---|---|---|---|
-| **Ubidots Industrial** | `X-Auth-Token` | `/api/v2.0/devices/`, suporta grupos | `/api/v1.6/devices/<d>/<v>/values` |
-| **JKControl (NEXUS CORE)** | `Authorization: Bearer ag_...` | `/api/devices` retorna array, vars embutidas | `/api/devices/<d>/variables/<v>/data` |
+| **JKControl (NEXUS CORE)**, em jkcontrol.online ou instalada na fabrica | `Authorization: Bearer ag_...` | `/api/devices` retorna array, vars embutidas; `/api/devices/data`, so a ultima leitura | `/api/devices/<d>/variables/<v>/data` |
 
-Codigo dos clientes em `app/clients/`.
+Codigo do cliente em `app/clients/nexus.py`.
 
 ## Stack
 

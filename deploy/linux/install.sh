@@ -100,12 +100,9 @@ fi
 
 if [[ ! -f .env ]]; then
   cat > .env <<'ENVF'
-# === Credenciais Ubidots ===
+# === Origem dos dados: jkcontrol.online ou o endereco da plataforma local ===
 JKCONTROL_BASE_URL=https://jkcontrol.online
 JKCONTROL_TOKEN=
-
-UBIDOTS_BASE_URL=https://industrial.api.ubidots.com
-UBIDOTS_TOKEN=
 
 # === IA (opcional - veja README-DEPLOY.md) ===
 GOOGLE_API_KEY=

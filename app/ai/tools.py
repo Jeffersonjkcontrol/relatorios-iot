@@ -68,15 +68,17 @@ async def _resolve_device(platform: str, device_input: str) -> str:
     """Recebe nome amigável ou label e retorna o label real.
     Faz match exato no label primeiro, depois match no name (case-insensitive,
     com normalização de espaços). Levanta erro com sugestões se não achar."""
-    if not device_input:
+    def limpo(texto: str | None) -> str:
+        return (texto or "").lower().replace(" ", "").replace("-", "").replace("_", "")
+
+    raw = (device_input or "").strip()
+    norm = limpo(raw)
+    if not norm:
         raise ValueError("Dispositivo não informado")
 
     devices = await _get_devices_cached(platform)
     if not devices:
         raise ValueError(f"Nenhum dispositivo encontrado na plataforma '{platform}'")
-
-    raw = device_input.strip()
-    norm = raw.lower().replace(" ", "").replace("-", "").replace("_", "")
 
     # 1) match exato no label
     for d in devices:
@@ -90,15 +92,11 @@ async def _resolve_device(platform: str, device_input: str) -> str:
 
     # 3) match normalizado (ignora espacos/hifen/underscore) - label OU name
     for d in devices:
-        for field in (d.get("label"), d.get("name")):
-            if not field:
-                continue
-            fnorm = field.lower().replace(" ", "").replace("-", "").replace("_", "")
-            if fnorm == norm:
-                return d["label"]
+        if norm in (limpo(d.get("label")), limpo(d.get("name"))):
+            return d["label"]
 
-    # 4) match por substring no name
-    matches = [d for d in devices if (d.get("name") or "").lower().find(raw.lower()) >= 0]
+    # 4) parte do name ou do label ("inj01" em empresa_inj01: o label leva o prefixo da empresa)
+    matches = [d for d in devices if norm in limpo(d.get("name")) or norm in limpo(d.get("label"))]
     if len(matches) == 1:
         return matches[0]["label"]
     if len(matches) > 1:
@@ -305,7 +303,7 @@ async def t_generate_report_link(tipo: str, platform: str, device: str, variable
     """Gera URL absoluta que o frontend renderiza como botão de download.
     tipo: 'relatorio' (PDF/CSV de variável) ou 'oee' (PDF OEE).
     Converte start/end de qualquer formato (-1h, now, etc.) para ISO."""
-    # Resolve device (aceita "injetora 80" -> "inj80")
+    # Resolve device (aceita "injetora 01" -> "empresa_inj01")
     try:
         device_resolved = await _resolve_device(platform, device)
     except Exception:
@@ -389,7 +387,7 @@ TOOLS: dict[str, dict] = {
                 "type": "object",
                 "properties": {
                     "platform": {"type": "string", "enum": PLATFORM_IDS},
-                    "device": {"type": "string", "description": "Label do dispositivo (ex.: inj82)"},
+                    "device": {"type": "string", "description": "Label do dispositivo (ex.: empresa_inj01)"},
                     "group": {"type": "string", "description": "Label do grupo (alternativo a device)"},
                 },
                 "required": ["platform"],

@@ -722,9 +722,9 @@ def api_salvar_config(dados: dict = Body(...), user: User = Depends(require_gest
 
 
 @router.get("/api/mes/conta")
-async def api_conta(plataforma: str = "ubidots", user: User = Depends(require_gestor)):
+async def api_conta(user: User = Depends(require_gestor)):
     try:
-        return await reconhecer_conta(plataforma)
+        return await reconhecer_conta(config.get("plataforma"))
     except ValueError as e:
         raise _erro(e)
     except Exception as e:
@@ -732,9 +732,9 @@ async def api_conta(plataforma: str = "ubidots", user: User = Depends(require_ge
 
 
 @router.post("/api/mes/ativar")
-async def api_ativar(dados: dict = Body(default={}), user: User = Depends(require_gestor)):
+async def api_ativar(user: User = Depends(require_gestor)):
     try:
-        return await ativar_mes(dados.get("plataforma") or config.get("plataforma"))
+        return await ativar_mes(config.get("plataforma"))
     except ValueError as e:
         raise _erro(e)
     except Exception as e:

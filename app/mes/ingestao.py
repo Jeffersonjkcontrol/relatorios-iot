@@ -14,9 +14,10 @@ label da plataforma) e grava:
 
 Três fatos medidos em campo moldam este módulo:
 
-1. O firmware publica `ciclo` a cada 2 ciclos da máquina, e o totalizador conta
-   todas as peças. Por isso a PRODUÇÃO vem do contador; o ciclo serve para tempo
-   de ciclo e para saber qual OP/molde está na máquina.
+1. O firmware V12.x publica `ciclo` a cada 2 ciclos da máquina (o Display 43B, a
+   cada um), e o totalizador conta todas as peças. Por isso a PRODUÇÃO vem do
+   contador; o ciclo serve para tempo de ciclo e para saber qual OP/molde está na
+   máquina.
 2. O totalizador sai a cada 15 min (ou 5), e a leitura das 14:00 cobre o que foi
    feito das 13:45 às 14:00. Cada contagem é atribuída ao MEIO do intervalo que
    cobre (ref_ms) — senão o fim de cada turno cairia no turno seguinte.
@@ -73,7 +74,7 @@ def _variaveis_padrao() -> dict[str, str]:
 
 @dataclass
 class Opcoes:
-    plataforma: str = "ubidots"
+    plataforma: str = "jkcontrol"
     variaveis: dict[str, str] = field(default_factory=_variaveis_padrao)   # papel -> label
     ctx_op: str = "op_rfid"
     ctx_molde: str = "molde"
@@ -146,10 +147,9 @@ def _numero(v) -> float | None:
 def alerta_em_ms(valor) -> int | None:
     """Tempo de alerta de parada da plataforma em ms, lido como o firmware lê.
 
-    O firmware da jkcontrol.online (Display 43B) recebe segundos: valor abaixo de
-    1000 é segundos, de 1000 para cima é ms. O V12.23 do Ubidots sempre recebeu ms
-    (300000), que a regra mantém. Ler igual ao firmware põe o início da parada no
-    instante em que ele começou a contar."""
+    O Display 43B recebe segundos: valor abaixo de 1000 é segundos, de 1000 para cima
+    é ms. O firmware V12.23 sempre recebeu ms (300000), que a regra mantém. Ler igual
+    ao firmware põe o início da parada no instante em que ele começou a contar."""
     v = _numero(valor)
     if v is None:
         return None

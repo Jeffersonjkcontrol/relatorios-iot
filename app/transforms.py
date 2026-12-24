@@ -13,20 +13,20 @@ from dataclasses import dataclass
 @dataclass
 class Transform:
     factor: float = 1.0          # value_exibido = valor_bruto * factor
-    unit: str = ""               # unidade pra mostrar (substitui a unit do Ubidots)
+    unit: str = ""               # unidade pra mostrar (substitui a unit da plataforma)
     decimals: int = 3            # casas decimais
     description: str = ""        # nota interna
 
 
 TRANSFORMS: dict[tuple[str, str], Transform] = {
-    # Ubidots
-    ("ubidots", "ciclo"): Transform(
+    # O firmware JKControl (V12.x e Display 43B) publica o ciclo em ms. Conferido em
+    # 24/12/2026 no jkcontrol.online: o valor bate com o intervalo entre as leituras.
+    ("jkcontrol", "ciclo"): Transform(
         factor=1 / 1000, unit="s", decimals=3,
         description="ciclo gravado em ms, exibir em segundos",
     ),
     # adicione aqui novos casos:
-    # ("ubidots", "tempo_parada"): Transform(factor=1/60000, unit="min", decimals=2),
-    # ("jkcontrol", "alguma_var"): Transform(factor=10, unit="kWh"),
+    # ("jkcontrol", "tempo_parada"): Transform(factor=1/60000, unit="min", decimals=2),
 }
 
 

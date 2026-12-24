@@ -1,13 +1,13 @@
 """Interpreta o campo `molde` que o firmware envia no contexto de cada ciclo.
 
-Formato de campo, do jeito que as máquinas publicam (amostras reais):
+Formato de campo, do jeito que as máquinas publicam (nomes e códigos fictícios):
 
-    "Botão|#89-09307|#28seg"            nome | código | ciclo padrão
-    "TAMPA|#89-01933|#33segseg"         sufixo repetido
-    "Console.OPP|#89-09267|#65seg."     ponto final
-    "REGUA|#89-01946|#40.0"             ciclo sem unidade
-    "CHANNEL|#89-01909/911|#70segseg"   código com barra
-    "maniFornoGlpPrt#89-07003#32seg."   sem pipes
+    "Botão|#89-00003|#28seg"            nome | código | ciclo padrão
+    "TAMPA|#89-00001|#33segseg"         sufixo repetido
+    "Corpo.PP|#89-00004|#65seg."        ponto final
+    "BASE|#89-00002|#40.0"              ciclo sem unidade
+    "PERFIL|#89-00005/006|#70segseg"    código com barra
+    "alcaBaldePrt#89-00007#32seg."      sem pipes
 
 O texto é digitado por pessoas no setup do molde, então o parser é tolerante.
 """
@@ -63,7 +63,7 @@ def parse(raw) -> MoldeCtx | None:
             ciclo = _numero(m.group(1)) or ciclo
             continue
         # Número sem unidade só é ciclo se for o último campo e já houver código
-        # antes ("...|#89-01946|#40.0"); sozinho, é mais provável ser o código.
+        # antes ("...|#89-00002|#40.0"); sozinho, é mais provável ser o código.
         m = _NUMERO_PURO.match(parte)
         if m and i == len(resto) - 1 and codigo:
             ciclo = _numero(m.group(1)) or ciclo

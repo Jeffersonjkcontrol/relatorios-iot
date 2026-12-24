@@ -290,8 +290,8 @@ def build(dest: Path):
         ["Antes", "Depois"],
         [["Paradas anotadas em papel (às vezes)",
           "Todas as paradas registradas automaticamente, com motivo e duração"],
-         ['<i>"Acho que a máquina 23 para muito"</i>',
-          "<b>A inj23 parou 16 vezes em 24h — 21h53m paradas.</b> Motivo nº 1: troca de molde"],
+         ['<i>"Acho que a máquina 02 para muito"</i>',
+          "<b>A inj02 parou 16 vezes em 24h — 21h53m paradas.</b> Motivo nº 1: troca de molde"],
          ["Relatório manual, uma tarde de trabalho", "PDF pronto em 30 segundos"],
          ["Eficiência descoberta no fechamento do mês",
           "OEE de qualquer período, a qualquer momento"],
@@ -402,8 +402,8 @@ def build(dest: Path):
         "A funcionalidade que impressiona: um chat onde você pergunta em linguagem natural "
         "e a IA consulta os dados reais e responde na hora.", S["body"]))
     for q in ['"Quais máquinas mais pararam essa semana?"',
-              '"Qual o ciclo médio da injetora 82 hoje?"',
-              '"Calcule o OEE da inj80 ontem, ciclo ideal 60 segundos"',
+              '"Qual o ciclo médio da injetora 01 hoje?"',
+              '"Calcule o OEE da inj02 ontem, ciclo ideal 60 segundos"',
               '"Me gera um PDF das paradas dos últimos 7 dias"']:
         st.append(Paragraph(q, S["quote"]))
     st.append(Spacer(1, 2 * mm))

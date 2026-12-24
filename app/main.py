@@ -20,7 +20,7 @@ from app.reports.pdf_report import build_pdf
 from app.reports.pdf_oee import build_pdf_oee
 from app.reports.pdf_paradas import build_pdf_paradas
 from app.oee import compute_oee, to_dict as oee_to_dict
-from app.transforms import apply_value, format_value, get_transform
+from app.transforms import format_value, get_transform
 from app.ai import db as ai_db
 from app.ai.agent import run_turn, deserialize_messages
 from app.ai.providers import list_providers
@@ -49,7 +49,7 @@ from app.auth.db import (
 
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title="Relatorios Ubidots", version="1.1.0")
+app = FastAPI(title="Nexus Industrial", version="1.1.0")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
@@ -106,7 +106,10 @@ async def _mes_parar():
 
 
 def _client(platform_id: str) -> PlatformClient:
-    base_url, token = settings.platform(platform_id)
+    try:
+        base_url, token = settings.platform(platform_id)
+    except ValueError as e:                  # link antigo, de uma plataforma que saiu do sistema
+        raise HTTPException(status_code=400, detail=str(e))
     if not token:
         raise HTTPException(
             status_code=400,
@@ -632,7 +635,8 @@ async def page_oee(request: Request):
 @app.get("/config", response_class=HTMLResponse)
 async def page_config(request: Request, user: User = Depends(require_perm("legenda", "cadastros", "cartoes"))):
     return templates.TemplateResponse(
-        "config.html", tctx(request, current_page="config", ai_providers=list_providers()),
+        "config.html", tctx(request, current_page="config", ai_providers=list_providers(),
+                            com_token=[p["id"] for p in PLATFORMS if settings.platform(p["id"])[1]]),
     )
 
 
@@ -656,36 +660,6 @@ async def api_live(platform: str, variable: str = "ciclo"):
         return await get_live_snapshot(platform, variable)
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
-
-
-# Cache em memória do display name por plataforma (expira em 1h)
-_PLATFORM_DISPLAY_CACHE: dict[str, tuple[float, dict]] = {}
-_DISPLAY_TTL_S = 3600
-
-
-@app.get("/api/platform-display")
-async def api_platform_display(platform: str):
-    """Devolve {label, name, fallback} para o badge da plataforma.
-    Para Ubidots: nome da organização cadastrada na conta.
-    Para JKControl: o label padrão configurado em PLATFORMS."""
-    import time
-    fallback_label = next((p["label"] for p in PLATFORMS if p["id"] == platform), platform)
-    now = time.time()
-    if platform in _PLATFORM_DISPLAY_CACHE:
-        ts, data = _PLATFORM_DISPLAY_CACHE[platform]
-        if now - ts < _DISPLAY_TTL_S:
-            return data
-    try:
-        client = _client(platform)
-        info = await client.get_organization_display()
-    except Exception:
-        info = None
-    if info and info.get("name"):
-        result = {"display": info["name"], "label": info.get("label", ""), "fallback": fallback_label, "source": "organization"}
-    else:
-        result = {"display": fallback_label, "label": platform, "fallback": fallback_label, "source": "platform"}
-    _PLATFORM_DISPLAY_CACHE[platform] = (now, result)
-    return result
 
 
 @app.get("/moldes", response_class=HTMLResponse)
@@ -996,7 +970,7 @@ async def api_preview(
     points.sort(key=lambda p: p.timestamp_ms)
     total = len(points)
     transform = get_transform(platform, variable)
-    converted = [apply_value(p.value, transform) for p in points if isinstance(p.value, (int, float)) and not isinstance(p.value, bool)]
+    brutos = [p.value for p in points if isinstance(p.value, (int, float)) and not isinstance(p.value, bool)]
     has_ctx = any(isinstance(p.context, dict) and p.context for p in points)
 
     sample = points[-limit:][::-1] if total > limit else points[::-1]
@@ -1015,12 +989,12 @@ async def api_preview(
             "description": transform.description if transform else "",
         },
         "stats": {
-            "min": format_value(min(converted), transform) if converted else None,
-            "max": format_value(max(converted), transform) if converted else None,
-            "mean": format_value(mean(converted), transform) if converted else None,
-            "min_raw": min(converted) if converted else None,
-            "max_raw": max(converted) if converted else None,
-            "mean_raw": mean(converted) if converted else None,
+            "min": format_value(min(brutos), transform) if brutos else None,
+            "max": format_value(max(brutos), transform) if brutos else None,
+            "mean": format_value(mean(brutos), transform) if brutos else None,
+            "min_raw": min(brutos) if brutos else None,
+            "max_raw": max(brutos) if brutos else None,
+            "mean_raw": mean(brutos) if brutos else None,
         },
         "first_ts": (
             points[0].datetime_utc.astimezone(tz).strftime("%d/%m/%Y %H:%M:%S")

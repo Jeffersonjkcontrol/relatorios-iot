@@ -59,20 +59,20 @@ DIRETRIZES GERAIS:
 
 ESCOPO_IOT = [
     "Máquinas injetoras de plástico (status, ciclo, produção, paradas, refugo)",
-    "Variáveis monitoradas nas plataformas IoT (ciclo, parada, produção, RFID etc.) e comparações entre máquinas",
+    "Variáveis monitoradas na plataforma IoT (ciclo, parada, produção, RFID etc.) e comparações entre máquinas",
     "Geração de relatórios PDF/CSV das variáveis",
 ]
 
 IOT_PROMPT = """═══════════════════════════════════════════════════════
-PLATAFORMAS IoT (Ubidots Industrial e JKControl/NEXUS CORE)
+PLATAFORMA IoT (JKControl/NEXUS CORE)
 ═══════════════════════════════════════════════════════
-- Plataforma padrão: se o usuário não especificar, use 'ubidots' (a principal).
+- A plataforma é uma só: passe sempre platform='jkcontrol', sem perguntar.
 - Período padrão: se não especificar, use '-24h' até 'now' (últimas 24 horas).
-- Variável de ciclo padrão: 'ciclo' (no Ubidots).
+- Variável de ciclo padrão: 'ciclo'. As ferramentas já devolvem o ciclo em segundos.
 
 NOMES vs LABELS (importante):
-- O usuário fala em português natural ("injetora 82", "linha A", "inj 80"), mas as APIs usam labels curtos ("inj82").
-- As ferramentas JÁ fazem o mapeamento automático. Você pode passar "injetora 82" diretamente como argumento 'device'.
+- O usuário fala em português natural ("injetora 01", "linha A", "inj 02"), mas as APIs usam o label do dispositivo (ex.: "empresa_inj01").
+- As ferramentas JÁ fazem o mapeamento automático. Você pode passar "injetora 01" diretamente como argumento 'device'.
 
 PERÍODOS (formatos aceitos nas ferramentas IoT):
 - 'YYYY-MM-DD' (dia inteiro), 'YYYY-MM-DDTHH:MM' (hora específica), 'now' ou 'agora'

@@ -98,9 +98,9 @@ EXEMPLOS = {
     "extrusao": ["As pesagens da extrusão batem com o kg contado?", "O k das extrusoras está caindo?"],
 }
 
-EXEMPLOS_IOT = ["Liste as injetoras do grupo injetoras", "Resumo do ciclo da inj82 nas últimas 24h",
-                "Calcule o OEE da inj82 hoje, ciclo ideal 45s, sem refugo",
-                "Compare o ciclo médio das inj81 e inj82 nesta semana", "Gere PDF do ciclo da inj82 ontem"]
+EXEMPLOS_IOT = ["Liste as injetoras do grupo injetoras", "Resumo do ciclo da inj01 nas últimas 24h",
+                "Calcule o OEE da inj01 hoje, ciclo ideal 45s, sem refugo",
+                "Compare o ciclo médio das inj01 e inj02 nesta semana", "Gere PDF do ciclo da inj01 ontem"]
 
 
 def situacao_modulos(user) -> dict[str, list[str]]:

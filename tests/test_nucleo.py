@@ -446,7 +446,7 @@ def test_validacoes_de_cadastro(banco, maq):
     with pytest.raises(ValueError, match="não existe"):
         cadastros.salvar_molde({"codigo": "M3", "descricao": "Molde 3", "produto_id": 999})
 
-    assert cadastros.sincronizar_maquinas("ubidots", [{"label": "inj01"}, {"label": "inj03", "name": "Nova"}]) \
+    assert cadastros.sincronizar_maquinas("jkcontrol", [{"label": "inj01"}, {"label": "inj03", "name": "Nova"}]) \
         == {"novas": 1, "total": 3}
     cadastros.atualizar_maquina(maq["id"], {"nome": "Injetora 01 — Haitian", "ativo": 0})
     assert [m["codigo"] for m in cadastros.listar_maquinas(so_ativas=True)] == ["inj02", "inj03"]

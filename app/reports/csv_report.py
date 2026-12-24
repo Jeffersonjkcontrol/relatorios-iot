@@ -5,7 +5,7 @@ import io
 import json
 from zoneinfo import ZoneInfo
 
-from app.clients.ubidots import ValuePoint
+from app.clients.base import ValuePoint
 from app.transforms import Transform, apply_value, format_br
 
 LOCAL_TZ = ZoneInfo("America/Sao_Paulo")

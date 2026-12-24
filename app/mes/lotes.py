@@ -6,8 +6,8 @@ Todo ciclo e toda contagem recebem:
 
 O lote é identificado pelo próprio código, que é determinístico:
 
-    OP000123.261110.T1.INJ82            produção com OP
-    SEMOP.261110.T1.INJ82.89-09307      produção sem OP (agrupa pelo molde)
+    OP000123.261110.T1.INJ01            produção com OP
+    SEMOP.261110.T1.INJ01.M-TAMPA       produção sem OP (agrupa pelo molde)
 
 Como a atribuição é por instante, mudar uma execução (iniciar a OP com horário
 retroativo, corrigir o fim) exige `reatribuir` a janela afetada — os totais são

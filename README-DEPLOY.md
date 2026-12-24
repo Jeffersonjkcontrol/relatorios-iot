@@ -1,6 +1,6 @@
 # Deploy do Nexus Industrial (Docker)
 
-App de relatorios, OEE e IA para plataformas Ubidots Industrial / NEXUS CORE (jkcontrol.online).
+App de relatorios, OEE, MES e IA com os dados do jkcontrol.online (NEXUS CORE) ou da plataforma local.
 Roda em qualquer servidor com Docker. Recomendado: servidor local da fabrica acessivel na LAN.
 
 ## Requisitos no servidor do cliente
@@ -29,7 +29,7 @@ nano .env   # ou notepad .env no Windows
 ```
 
 Preencha:
-- `JKCONTROL_TOKEN` ou `UBIDOTS_TOKEN` (pelo menos 1)
+- `JKCONTROL_TOKEN` (e `JKCONTROL_BASE_URL`, se a plataforma estiver instalada na fabrica)
 - `GOOGLE_API_KEY` (opcional, para IA - tier gratuito em https://aistudio.google.com/apikey)
 
 ### 3. Suba o container

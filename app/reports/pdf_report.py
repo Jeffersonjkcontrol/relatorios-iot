@@ -13,7 +13,7 @@ from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 )
 
-from app.clients.ubidots import ValuePoint
+from app.clients.base import ValuePoint
 from app.reports import marca
 from app.transforms import Transform, apply_value, format_br, format_value
 

@@ -1,7 +1,7 @@
 """Análise de moldes a partir do context.molde dos ciclos.
 
-Formato observado: "Pe.Front.Babel|#89-01617|#45seg"
-                    nome           código       ciclo esperado
+Formato observado: "Tampa|#89-0001|#30seg"
+                    nome  código   ciclo esperado
 """
 from __future__ import annotations
 

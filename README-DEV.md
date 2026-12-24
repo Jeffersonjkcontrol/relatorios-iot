@@ -53,14 +53,14 @@ relatorios_ubidots/
 # Server up
 curl http://127.0.0.1:8000/
 
-# Listar devices Ubidots
-curl "http://127.0.0.1:8000/api/devices?platform=ubidots"
+# Listar dispositivos (as rotas pedem login: use o cookie do navegador)
+curl "http://127.0.0.1:8000/api/devices?platform=jkcontrol"
 
 # Preview de uma variavel
-curl "http://127.0.0.1:8000/api/preview?platform=ubidots&device=inj82&variable=ciclo&start=-2h&end=now&limit=5"
+curl "http://127.0.0.1:8000/api/preview?platform=jkcontrol&device=jkcontrol_injetora000&variable=ciclo&start=-2h&end=now&limit=5"
 
 # Calcular OEE
-curl "http://127.0.0.1:8000/api/oee?platform=ubidots&device=inj82&variable=ciclo&start=-24h&end=now&ciclo_ideal=45"
+curl "http://127.0.0.1:8000/api/oee?platform=jkcontrol&device=jkcontrol_injetora000&variable=ciclo&start=-24h&end=now&ciclo_ideal=45"
 
 # Providers de IA ativos
 curl http://127.0.0.1:8000/api/ai/providers

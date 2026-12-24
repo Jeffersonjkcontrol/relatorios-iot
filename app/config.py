@@ -17,9 +17,8 @@ def _clean(s: str) -> str:
 
 
 def _strip_api_suffix(url: str) -> str:
-    """Reduz qualquer URL Ubidots a `https://host` (descarta /api/v1.6, /api/v2.0,
-    paths, querystrings — assim o usuario pode colar tanto o host quanto uma URL
-    de exemplo com filtros)."""
+    """Reduz a URL da plataforma a `https://host` (descarta /api, paths e querystrings —
+    assim o usuario pode colar tanto o host quanto um endereco copiado do navegador)."""
     url = _clean(url)
     p = urlparse(url)
     if not p.scheme or not p.netloc:
@@ -34,11 +33,10 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # jkcontrol.online, ou a mesma plataforma na rede da fabrica: o endereco que se abre no
+    # navegador (ex.: http://192.168.0.10:8080)
     jkcontrol_base_url: str = "https://jkcontrol.online"
     jkcontrol_token: str = ""
-
-    ubidots_base_url: str = "https://industrial.api.ubidots.com"
-    ubidots_token: str = ""
 
     host: str = "127.0.0.1"
     port: int = 8000
@@ -46,16 +44,21 @@ class Settings(BaseSettings):
     def platform(self, name: str) -> tuple[str, str]:
         if name == "jkcontrol":
             return _strip_api_suffix(self.jkcontrol_base_url), _clean(self.jkcontrol_token)
-        if name == "ubidots":
-            return _strip_api_suffix(self.ubidots_base_url), _clean(self.ubidots_token)
         raise ValueError(f"Plataforma desconhecida: {name}")
 
 
 settings = Settings()
 
+
+def _endereco(platform_id: str) -> str:
+    base, _ = settings.platform(platform_id)
+    return urlparse(base).netloc or base
+
+
+# O endereco aparece no topo das telas e nos relatorios: diz se os dados vem do
+# jkcontrol.online ou da plataforma instalada na fabrica
 PLATFORMS = [
-    {"id": "jkcontrol", "label": "JKControl (jkcontrol.online)"},
-    {"id": "ubidots", "label": "Ubidots Industrial (nuvem)"},
+    {"id": "jkcontrol", "label": f"JKControl ({_endereco('jkcontrol')})", "endereco": _endereco("jkcontrol")},
 ]
 
 # Diretorio de dados persistentes (relatorios + SQLite). Em Docker, defina DATA_DIR=/app/data

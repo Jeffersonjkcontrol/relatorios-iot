@@ -55,16 +55,16 @@ def test_snapshot_gera_copia_integra(banco, tmp_path):
     c.close()
 
 
-# ------------------------------------------------- molde (amostras reais)
+# ------------------------------------------------- molde (como as máquinas escrevem)
 @pytest.mark.parametrize("raw, nome, codigo, ciclo", [
-    ("Botão|#89-09307|#28seg", "Botão", "89-09307", 28.0),
-    ("TAMPA|#89-01933|#33segseg", "TAMPA", "89-01933", 33.0),
-    ("Console.OPP|#89-09267|#65seg.", "Console.OPP", "89-09267", 65.0),
-    ("REGUA|#89-01946|#40.0", "REGUA", "89-01946", 40.0),
-    ("CHANNEL|#89-01909/911|#70segseg", "CHANNEL", "89-01909/911", 70.0),
-    ("TOP|#89-03123|#50Segseg", "TOP", "89-03123", 50.0),
-    ("maniFornoGlpPrt#89-07003#32seg.", "maniFornoGlpPrt", "89-07003", 32.0),
-    ("Pe.Front.Babel|#89-01617|#45seg", "Pe.Front.Babel", "89-01617", 45.0),
+    ("Botão|#89-00003|#28seg", "Botão", "89-00003", 28.0),
+    ("TAMPA|#89-00001|#33segseg", "TAMPA", "89-00001", 33.0),
+    ("Corpo.PP|#89-00004|#65seg.", "Corpo.PP", "89-00004", 65.0),
+    ("BASE|#89-00002|#40.0", "BASE", "89-00002", 40.0),
+    ("PERFIL|#89-00005/006|#70segseg", "PERFIL", "89-00005/006", 70.0),
+    ("ALCA|#89-00008|#50Segseg", "ALCA", "89-00008", 50.0),
+    ("alcaBaldePrt#89-00007#32seg.", "alcaBaldePrt", "89-00007", 32.0),
+    ("Pe.Front.Balde|#89-00009|#45seg", "Pe.Front.Balde", "89-00009", 45.0),
     ("Peca|#12,5seg", "Peca", "", 12.5),
     ("Só o nome", "Só o nome", "", None),
     ("Peca|#12345", "Peca", "12345", None),      # número sozinho é código, não ciclo

@@ -17,7 +17,7 @@ FROM python:3.12-slim
 
 # Metadata
 LABEL org.opencontainers.image.title="Nexus Industrial" \
-      org.opencontainers.image.description="App de relatorios, OEE e IA para plataformas Ubidots / NEXUS CORE" \
+      org.opencontainers.image.description="App de relatorios, OEE, MES e IA para o NEXUS CORE (jkcontrol.online)" \
       org.opencontainers.image.vendor="JKControl" \
       org.opencontainers.image.licenses="Proprietary"
 

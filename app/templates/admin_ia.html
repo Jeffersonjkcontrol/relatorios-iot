@@ -27,7 +27,7 @@
 - Operador João é responsável pelo grupo injetoras
 - Manutenção preventiva: 1ª segunda do mês
 - Quando ciclo > 1.5x do ideal, considere parada técnica
-- Moldes 'Con.Overlay' rodam só nas inj80, inj76, inj73">{{ business_rules }}</textarea>
+- O molde M-CORPO roda só nas inj01, inj02 e inj03">{{ business_rules }}</textarea>
     </label>
 
     <label style="display: block; margin-bottom: var(--space-5);">
@@ -38,8 +38,8 @@
       <textarea name="oee_targets" rows="8" style="width: 100%; font-family: inherit; resize: vertical; padding: 12px;" placeholder="Ex.:
 - Meta de OEE da fábrica: 75%
 - Refugo aceitável: < 2%
-- Ciclo ideal inj82 (molde Babel): 45s
-- Ciclo ideal inj81 (Tampa Vermelha): 38s
+- Ciclo ideal inj01 (molde M-CORPO): 45s
+- Ciclo ideal inj02 (molde M-TAMPA): 38s
 - Limite máximo de paradas/turno: 3
 - Alerta de baixa disponibilidade: < 60%">{{ oee_targets }}</textarea>
     </label>
@@ -82,9 +82,9 @@
   <p class="config-desc">A IA também tem uma ferramenta de <strong>cálculo</strong> que aceita operadores matemáticos, funções estatísticas (média, mediana, desvio padrão) e funções math (sqrt, log, sin, cos, etc.).</p>
   <p class="config-desc">Exemplos de perguntas que ela responde com precisão agora:</p>
   <ul class="config-list">
-    <li><em>"Qual o desvio padrão dos últimos 10 ciclos da inj82?"</em></li>
+    <li><em>"Qual o desvio padrão dos últimos 10 ciclos da inj01?"</em></li>
     <li><em>"Quantas peças preciso produzir para atingir 1000kg, sabendo que cada peça pesa 12g?"</em></li>
-    <li><em>"Se a inj82 produzir 800 peças com 45s de ciclo, quantas horas leva?"</em></li>
+    <li><em>"Se a inj01 produzir 800 peças com 45s de ciclo, quantas horas leva?"</em></li>
   </ul>
 </div>
 {% endblock %}

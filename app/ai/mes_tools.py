@@ -174,7 +174,7 @@ P_PERIODO = {
                                                 "Tem prioridade sobre 'periodo'. Um dia só: inicio e fim iguais."},
     "fim": {"type": "string", "description": "Fim do período livre (vazio = agora)."},
 }
-P_MAQUINA = {"maquina": {"type": "string", "description": "Código ou nome da máquina (ex.: inj82, 'injetora 82'). "
+P_MAQUINA = {"maquina": {"type": "string", "description": "Código ou nome da máquina (ex.: inj01, 'injetora 01'). "
                                                           "Vazio = todas."}}
 
 
@@ -208,7 +208,7 @@ def _digitos(s: str) -> str:
 
 
 def _maquina(texto: str | None) -> dict | None:
-    """Acha a máquina pelo código, nome ou número ('82' acha inj82 / Injetora 82)."""
+    """Acha a máquina pelo código, nome ou número ('12' acha inj12 / Injetora 12)."""
     if not texto or not str(texto).strip():
         return None
     from app.mes import cadastros
@@ -311,7 +311,7 @@ def _pode_ver(user, perms) -> bool:
     "mes_maquinas_agora", "Máquinas agora",
     "Retrato AGORA de cada máquina do MES: situação (produzindo, parada, ociosa, sem dados), OP em execução "
     "com % concluído, último ciclo, peças do dia fabril, operador logado e a parada em curso com o motivo. "
-    "Use para 'como está a fábrica', 'quais máquinas estão paradas', 'o que a inj82 está fazendo'.",
+    "Use para 'como está a fábrica', 'quais máquinas estão paradas', 'o que a inj01 está fazendo'.",
     {**P_MAQUINA})
 def t_maquinas_agora(user, maquina: str = "") -> dict:
     from app.mes import producao

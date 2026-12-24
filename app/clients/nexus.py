@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 
-from app.clients.ubidots import ValuePoint
+from app.clients.base import ValuePoint
 
 _SSL = None
+_TENTATIVAS = 3
+_PASSAGEIROS = (429, 502, 503, 504)       # limite de requisições, ou a plataforma reiniciando
 
 
 def _contexto_tls():
@@ -21,9 +24,9 @@ def _contexto_tls():
 
 
 class NexusCoreClient:
-    """Cliente para o backend NEXUS CORE (jkcontrol.online / projeto Antigravity).
+    """Cliente do backend NEXUS CORE: o jkcontrol.online, ou a mesma plataforma instalada
+    na rede da fábrica (muda só o endereço, em JKCONTROL_BASE_URL).
 
-    Caracteristicas (diferente do Ubidots):
     - Auth: `Authorization: Bearer ag_...`
     - Base: `/api`
     - Listar dispositivos retorna array direto, com variaveis embutidas
@@ -43,16 +46,28 @@ class NexusCoreClient:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
 
-    async def get_organization_display(self) -> dict[str, str] | None:
-        """NEXUS CORE: o nome da organização não vem na API; retorna None
-        para manter o label padrão da plataforma."""
-        return None
-
     async def _get(self, url: str, params: dict[str, Any] | None = None) -> Any:
+        """GET. O que costuma passar sozinho (conexão que caiu, 429, 502 a 504) é tentado
+        até 3 vezes; o que não passa sobe para quem chamou. Demora (timeout) não repete:
+        prenderia a tela por mais de um minuto."""
+        espera = 1.0
         async with httpx.AsyncClient(timeout=self.timeout, verify=_contexto_tls()) as client:
-            r = await client.get(url, headers=self._headers(), params=params)
-            r.raise_for_status()
-            return r.json()
+            for tentativa in range(1, _TENTATIVAS + 1):
+                ultima = tentativa == _TENTATIVAS
+                try:
+                    r = await client.get(url, headers=self._headers(), params=params)
+                except (httpx.NetworkError, httpx.RemoteProtocolError):
+                    if ultima:
+                        raise
+                else:
+                    if ultima or r.status_code not in _PASSAGEIROS:
+                        r.raise_for_status()
+                        return r.json()
+                    pedido = r.headers.get("Retry-After", "")
+                    if pedido.isdigit():
+                        espera = max(espera, min(float(pedido), 10.0))
+                await asyncio.sleep(espera)
+                espera = min(espera * 2, 8.0)
 
     async def _all_devices(self) -> list[dict[str, Any]]:
         if self._devices_cache is None:
@@ -107,6 +122,22 @@ class NexusCoreClient:
                 })
         return out
 
+    async def ultimas_leituras(self) -> dict[str, dict[str, int]]:
+        """{dispositivo: {variável: instante da última leitura}} da conta, numa consulta só.
+
+        É a base da coleta do MES: diz quais dispositivos existem e o que cada um publicou
+        por último, sem as 100 leituras por variável que a listagem completa traz (medido
+        com 8 dispositivos: 8 kB contra 340 kB). Variável que nunca publicou não vem."""
+        data = await self._get(f"{self.api}/devices/data")
+        if not isinstance(data, list):       # não confundir resposta estranha com "conta vazia"
+            raise ValueError("Resposta inesperada da plataforma em /api/devices/data.")
+        out: dict[str, dict[str, int]] = {}
+        for d in data:
+            if d.get("label"):
+                lidas = {v: _parse_ts((p or {}).get("timestamp")) for v, p in (d.get("variables") or {}).items()}
+                out[d["label"]] = {v: ts for v, ts in lidas.items() if ts is not None}
+        return out
+
     async def get_values(
         self,
         device_label: str,
@@ -116,7 +147,8 @@ class NexusCoreClient:
         page_size: int = 5000,
     ) -> list[ValuePoint]:
         """Até `page_size` leituras da janela numa requisição — as MAIS RECENTES, se
-        houver mais (como no Ubidots). Para a janela inteira: `get_values_completos`."""
+        houver mais. Para a janela inteira: `get_values_completos`. Variável que não existe
+        no dispositivo devolve lista vazia; dispositivo que não existe, erro 404."""
         url = f"{self.api}/devices/{device_label}/variables/{variable_label}/data"
         return (await self._pagina(url, start_ms, end_ms, page_size, meta=False))[0]
 

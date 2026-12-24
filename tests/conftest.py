@@ -46,6 +46,6 @@ def banco(tmp_path):
 def maq(banco):
     """Duas injetoras cadastradas; devolve a primeira."""
     from app.mes import cadastros
-    cadastros.sincronizar_maquinas("ubidots", [
+    cadastros.sincronizar_maquinas("jkcontrol", [
         {"label": "inj01", "name": "Injetora 01"}, {"label": "inj02", "name": "Injetora 02"}])
     return cadastros.obter_maquina_por_codigo("inj01")

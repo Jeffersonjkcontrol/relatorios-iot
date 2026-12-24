@@ -8,7 +8,7 @@ que builda e publica a imagem Docker automaticamente em `ghcr.io`.
 1. Vai em https://github.com/new
 2. Preencha:
    - **Repository name:** `relatorios-iot`
-   - **Description:** App de relatorios, OEE e IA para Ubidots / NEXUS CORE
+   - **Description:** App de relatorios, OEE, MES e IA para o NEXUS CORE (jkcontrol.online)
    - **Visibility:** Private (recomendado pra projeto comercial)
    - **NAO** marque "Initialize with README" (vamos enviar o local)
 3. Click **Create repository**

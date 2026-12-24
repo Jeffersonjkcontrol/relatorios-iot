@@ -66,6 +66,31 @@ def test_etiqueta_em_pdf(banco, maq):
     assert rastreabilidade.etiqueta_pdf("NAO-EXISTE", "http://x") is None
 
 
+def test_codigo_longo_sai_inteiro_na_etiqueta(banco, maq, monkeypatch):
+    """O label do jkcontrol.online leva o prefixo da empresa, e o código do lote cresce junto."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    from reportlab.pdfgen.canvas import Canvas
+    from app.reports import marca
+    codigo, longo = producao(banco, maq), "112729.261103.T1.EMPRESA_INJETORA_DE_TESTE_001.TAMPA-01"
+    with banco.get_conn() as c:
+        c.execute("UPDATE lotes SET codigo = ? WHERE codigo = ?", (longo, codigo))
+    cabe, escrever = {}, Canvas.drawString
+
+    def espiar(self, x, y, texto, *a, **k):
+        cabe[texto] = x + stringWidth(texto, self._fontname, self._fontsize) <= self._pagesize[0]
+        return escrever(self, x, y, texto, *a, **k)
+    monkeypatch.setattr(Canvas, "drawString", espiar)
+    assert rastreabilidade.etiqueta_pdf(longo, "http://x/mes?lote=" + longo) and cabe[longo]
+
+    # vários lotes no mesmo volume: letra menor e, se não couber, os inteiros e quantos faltaram
+    lotes = [f"OP-000001.26122{d}.A.EMPRESA_INJ01" for d in (3, 4, 5)]
+    texto, tam = marca.linha_que_cabe(lotes[:2], "Helvetica-Bold", 8, 258)
+    assert texto == ", ".join(lotes[:2]) and 6 <= tam < 8
+    assert marca.linha_que_cabe(lotes, "Helvetica-Bold", 8, 258)[0] == ", ".join(lotes[:2]) + " e mais 1"
+    assert marca.linha_que_cabe(["L1"], "Helvetica-Bold", 8, 258) == ("L1", 8)
+    assert marca.linha_que_cabe([], "Helvetica-Bold", 8, 258) == ("—", 8)
+
+
 # ------------------------------------------------------------ retenção dos ciclos
 def test_retencao_apaga_ciclos_antigos_e_preserva_o_lote(banco, maq):
     from apoio import um

@@ -246,3 +246,20 @@ def test_agente_recusa_ferramenta_iot_que_nao_foi_oferecida(mes):
     _rodar(prov, GESTOR)
     resp = [m for m in prov.vistos[-1]["messages"] if m.role == "tool"][0]
     assert "não está disponível" in resp.text
+
+
+def test_dispositivo_sem_o_prefixo_da_empresa(monkeypatch):
+    """O jkcontrol.online grava empresa_inj01; quem pergunta escreve "inj01" ou "injetora 01"."""
+    from app.ai import tools
+
+    async def devices(_plataforma):
+        return [{"label": "empresa_inj01", "name": "INJETORA 01"}, {"label": "empresa_inj02", "name": "INJETORA 02"},
+                {"label": "empresa_gateway", "name": None}]
+    monkeypatch.setattr(tools, "_get_devices_cached", devices)
+
+    def achar(texto):
+        return asyncio.run(tools._resolve_device("jkcontrol", texto))
+    assert {achar(x) for x in ("empresa_inj01", "inj01", "INJ 01", "inj-01", "Injetora 01", "01")} == {"empresa_inj01"}
+    for texto, erro in (("inj0", "ambíguo"), ("inj90", "não encontrado"), ("-", "não informado")):
+        with pytest.raises(ValueError, match=erro):
+            achar(texto)

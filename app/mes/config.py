@@ -4,7 +4,7 @@ Fica no banco (e não no .env) porque muda em operação — ativar a coleta, tr
 o nome de uma variável — sem reiniciar o container.
 
 Os nomes de variável são configuráveis porque cada firmware publica com seus
-próprios labels. Os padrões abaixo são os do firmware JKControl V12.x.
+próprios labels. Os padrões abaixo são os do firmware JKControl (V12.x e Display 43B).
 """
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from app.mes.db import agora_ms, get_conn
 PADROES: dict[str, str] = {
     # --- coleta ---
     "ativo": "0",                    # MES ligado? (o gestor ativa explicitamente)
-    "plataforma": "ubidots",
+    "plataforma": "jkcontrol",       # jkcontrol.online ou a instalação local dela (endereço no .env)
     "intervalo_s": "60",             # período do coletor
-    "backfill_dias": "3",            # histórico trazido na ativação (cerca de 45 s por dia com 45 máquinas)
+    "backfill_dias": "3",            # histórico trazido na ativação
 
     # --- variáveis na plataforma IoT (papel -> label) ---
     "var_ciclo": "ciclo",            # tempo de ciclo; o contexto traz a OP (e/ou o molde)
@@ -52,7 +52,7 @@ PADROES: dict[str, str] = {
     "auto_iniciar_op": "1",          # OP liberada inicia quando o molde dela começa a ciclar
     "auto_concluir_na_troca": "1",   # OP substituída na máquina com a meta batida é concluída
     "auto_concluir_dias": "7",       # OP pausada sem produção há N dias é encerrada (0 = nunca)
-    "ciclos_por_publicacao": "2",    # o firmware publica 1 leitura de ciclo a cada N ciclos da máquina
+    "ciclos_por_publicacao": "2",    # o firmware publica 1 leitura de ciclo a cada N ciclos (V12.x: 2; Display 43B: 1)
     "ocioso_min": "3",               # sem ciclo há N minutos (e sem parada) = ociosa
     "retencao_ciclos_dias": "400",   # ciclos brutos mais velhos que isso são apagados (0 = nunca)
     "retencao_processo_dias": "365", # Processo: leituras automáticas mais velhas são apagadas (0 = nunca)

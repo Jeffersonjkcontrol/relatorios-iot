@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 
-from app.clients.ubidots import ValuePoint
+from app.clients.base import ValuePoint
 from app.transforms import Transform, apply_value
 
 

@@ -83,7 +83,7 @@ O script faz tudo: instala Docker, baixa a imagem, cria firewall, autostart e ba
 sudo nano /opt/relatorios-iot/.env
 ```
 
-Preencha as chaves (Ubidots, JKControl, Gemini). Salve (Ctrl+O Enter, Ctrl+X).
+Preencha as chaves (JKControl, Gemini). Salve (Ctrl+O Enter, Ctrl+X).
 
 Aplique:
 ```bash

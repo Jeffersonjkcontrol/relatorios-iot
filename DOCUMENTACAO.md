@@ -1,6 +1,6 @@
 # 📊 Nexus Industrial — Documentação Completa
 
-Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat com IA sobre dados de máquinas injetoras conectadas às plataformas **Ubidots Industrial** e **JKControl (NEXUS CORE)**.
+Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat com IA sobre dados de máquinas injetoras e extrusoras conectadas ao **jkcontrol.online** ou à mesma plataforma instalada na fábrica.
 
 **Repositório:** https://github.com/Jeffersonjkcontrol/relatorios-iot
 **Imagem Docker:** `ghcr.io/jeffersonjkcontrol/relatorios-iot:latest`
@@ -44,12 +44,14 @@ Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat
 - 🐳 **Containerizado** — imagem Docker ~76MB
 - 🌐 **Acesso remoto** — via NetBird (VPN mesh WireGuard, zero config de NAT)
 
-### Plataformas suportadas
+### Origem dos dados
 
-| Plataforma | Auth | Endpoint principal |
+| Origem | `JKCONTROL_BASE_URL` | Auth |
 |---|---|---|
-| **Ubidots Industrial** | header `X-Auth-Token` | `/api/v2.0/devices/`, `/api/v1.6/.../values` |
-| **JKControl (NEXUS CORE)** | header `Authorization: Bearer ag_...` | `/api/devices` (array), `/api/devices/.../data` |
+| **jkcontrol.online** (NEXUS CORE) | `https://jkcontrol.online` | header `Authorization: Bearer ag_...` |
+| **Plataforma local**: a mesma, instalada na rede da fábrica | o endereço que se abre no navegador, ex.: `http://192.168.0.10:8080` | token `ag_...` criado nela |
+
+É uma origem por instalação. O endereço em uso aparece no topo das telas. O app só lê pela API (`/api/devices`, `/api/devices/data`, `/api/devices/<d>/variables/<v>/data`); a única coisa que publica é o nome no painel, por MQTT ([docs/MES.md](docs/MES.md), seção 4a).
 
 ---
 
@@ -73,9 +75,10 @@ relatorios_ubidots/
 │   │   ├── settings.py            # modo manutenção
 │   │   └── operations.py          # Docker API via unix socket
 │   │
-│   ├── clients/                   # clientes HTTP
-│   │   ├── ubidots.py             # Ubidots v2.0/v1.6 + cache + retry 429
-│   │   └── nexus.py               # NEXUS CORE
+│   ├── clients/                   # acesso à plataforma
+│   │   ├── nexus.py               # API do NEXUS CORE (jkcontrol.online ou local) + retry
+│   │   ├── mqtt.py                # MQTT mínimo, só para o nome no painel
+│   │   └── base.py                # formato de uma leitura
 │   │
 │   ├── reports/                   # geração PDF/CSV (reportlab)
 │   │   ├── csv_report.py
@@ -201,12 +204,10 @@ sudo nano /opt/relatorios-iot/.env
 Conteúdo:
 
 ```env
-# === Plataformas IoT ===
+# === Origem dos dados ===
+# jkcontrol.online, ou o endereço da plataforma instalada na fábrica
 JKCONTROL_BASE_URL=https://jkcontrol.online
 JKCONTROL_TOKEN=ag_seuTokenJKControlAqui
-
-UBIDOTS_BASE_URL=https://industrial.api.ubidots.com
-UBIDOTS_TOKEN=BBUS-seuTokenUbidotsAqui
 
 # === IA (configure ao menos 1 provedor) ===
 ANTHROPIC_API_KEY=sk-ant-...    # $5 grátis no signup
@@ -234,7 +235,6 @@ sudo systemctl restart relatorios-iot
 
 | Token | Onde gerar |
 |---|---|
-| `UBIDOTS_TOKEN` | https://industrial.ubidots.com → seu user → API Credentials → Tokens |
 | `JKCONTROL_TOKEN` | https://jkcontrol.online → Tokens de Acesso → Criar token organizacional |
 | `ANTHROPIC_API_KEY` | https://console.anthropic.com → API Keys → Create Key |
 | `GOOGLE_API_KEY` | https://aistudio.google.com/apikey → Create API key (free tier) |
@@ -293,7 +293,7 @@ Grid de cards mostrando o status atual de cada máquina:
 | 🔴 **Parado** | Mais de 10min |
 | ⚫ **Offline** | Sem dados na última hora |
 
-**Polling:** 10 segundos. Cache backend de 8s evita martelar a API Ubidots.
+**Polling:** 10 segundos. Cache backend de 8s evita martelar a API da plataforma.
 
 **Mostra:** valor atual, média recente, tendência (↑↓→), molde corrente (do `context`), botão Pausar.
 
@@ -331,7 +331,7 @@ Código que aparece nas análises sem cadastro é exibido como `"Código 12345 (
 
 ### 🔧 `/moldes` — Análise de moldes
 
-Parser inteligente do `context.molde` (`"Pe.Front.Babel|#89-01617|#45seg"`).
+Parser inteligente do `context.molde` (`"Tampa|#89-0001|#30seg"`).
 
 **Tabela ordenada por peças totais:**
 - Código do molde
@@ -368,10 +368,10 @@ Sidebar de conversas anteriores + chat principal.
 
 **Exemplos:**
 - "Liste todas as injetoras"
-- "Resumo de ciclo da inj82 nas últimas 24h"
-- "Calcule OEE da inj80 hoje, ciclo ideal 60s, sem refugo"
-- "Compare ciclo médio das inj81 e inj82 nesta semana"
-- "Gere PDF de OEE da inj82 ontem"
+- "Resumo de ciclo da inj01 nas últimas 24h"
+- "Calcule OEE da inj02 hoje, ciclo ideal 60s, sem refugo"
+- "Compare ciclo médio das inj01 e inj02 nesta semana"
+- "Gere PDF de OEE da inj01 ontem"
 
 ### 👥 `/users` — Usuários e permissões (só gestor)
 
@@ -424,7 +424,7 @@ Veja [seção 7](#7-painel-admin).
 
 ### ⚙️ `/config` — Configurações (só gestor)
 
-- Seleciona plataforma ativa (Ubidots ou JKControl) — fica salva no navegador
+- Mostra de onde vêm os dados (jkcontrol.online ou plataforma local) e se o token está configurado
 - Mostra status dos provedores de IA configurados
 - Info do app (versão, fuso horário, etc.)
 
@@ -889,9 +889,9 @@ sudo systemctl stop relatorios-iot
 
 ### Erro 429 "Too Many Requests"
 
-Rate limit da API. O app já tem cache de 5min e retry com backoff. Se persistir:
+Limite de requisições de quem está respondendo (a plataforma ou o provedor de IA). Nas consultas à plataforma o app já tenta até 3 vezes, esperando entre elas. Se persistir:
 - Outras integrações estão usando o mesmo token? Aguarde alguns minutos
-- Token Ubidots free tier limita ~4 req/s — pode atingir em horários de pico
+- Na IA, o plano gratuito do provedor tem limite por minuto e por dia
 
 ### IA não responde
 
@@ -1129,7 +1129,7 @@ Passo a passo reproduzível pra cada nova instalação. Tempo total: ~30-45 minu
 [8] Configura tokens
     ssh jkcontrol@nexus-industrial.local
     sudo nano /opt/relatorios-iot/.env
-    # cola UBIDOTS_TOKEN, JKCONTROL_TOKEN, GOOGLE_API_KEY (ou outras)
+    # cola JKCONTROL_TOKEN e GOOGLE_API_KEY (ou outra IA)
     sudo systemctl restart relatorios-iot
 
 [9] Instala NetBird (acesso remoto)
@@ -1183,7 +1183,7 @@ SSH:           ssh jkcontrol@nexus-<cliente>.netbird.cloud
 
 - [ ] App responde em `http://nexus-industrial.local` (mDNS)
 - [ ] Login funciona (admin trocou senha)
-- [ ] Página `/relatorios` lista dispositivos (token Ubidots OK)
+- [ ] Página `/relatorios` lista dispositivos (token da plataforma OK)
 - [ ] Página `/live` mostra cards atualizando
 - [ ] Página `/ai` aceita perguntas (provedor IA OK)
 - [ ] Peer aparece no dashboard NetBird com nome correto
@@ -1218,9 +1218,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.17.0 — Dezembro/2026
+**Versão da documentação:** 1.18.0 — Dezembro/2026
 
 ### Changelog
+
+- **1.18.0** — **Dados só do jkcontrol.online ou da plataforma local**: a Ubidots saiu do app (cliente, tokens, seletor de plataforma, telas e os exemplos com máquinas daquela época). Instalação que coletava de lá fica com a coleta desligada até o gestor ativar na origem nova; o histórico não muda, e cada máquina continua a mesma, sozinha, quando o dispositivo dela aparece na conta com o mesmo nome. **Coleta refeita**: uma consulta leve por minuto diz o que tem leitura nova, e só isso é buscado; queda da rede ou da plataforma não deixa mais buraco (antes, a leitura de uma consulta que falhasse no jkcontrol.online se perdia); a primeira coleta e a máquina que entra depois trazem o estado em que a máquina já estava. No jkcontrol.online, `ciclo` passa a aparecer **em segundos** em Relatórios, OEE, Ao vivo, Moldes e IA (saía em milissegundos, e o OEE saía errado). Corrigidos: mínimo, máximo e média da prévia do relatório, que saíam divididos por 1000 duas vezes; "Dias de histórico" em 0, que impedia a coleta de começar; e o código do lote, que saía cortado nas etiquetas quando o nome do dispositivo é longo. Detalhes em [docs/MES.md](docs/MES.md) (Colocar para funcionar)
 
 - **1.17.0** — **Nome no painel (crachá)**: quando alguém passa o crachá num painel 43B, o Nexus responde por MQTT com o nome cadastrado em Funcionários (`fun_rfid` → `fun_nome`), ou avisa que a matrícula não tem cadastro. Os painéis são ligados um a um em Configurações → Coleta MES, com um token próprio da jkcontrol.online ou num broker da rede da fábrica; painel fora da lista não é nem consultado. Precisa do firmware 43B v2.4.9 ou mais novo. Detalhes em [docs/MES.md](docs/MES.md) (Nome no painel)
 

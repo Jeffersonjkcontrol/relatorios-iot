@@ -696,7 +696,7 @@ def etiquetas_pdf(romaneio_id: int, url_lote: str = "") -> bytes | None:
     pdf = canvas.Canvas(buf, pagesize=(larg, alt))
     pdf.setTitle(f"Etiquetas {r['numero']}")
 
-    def campo(y, rotulo, valor, tam=10, x=5 * mm, largura=34):
+    def campo(y, rotulo, valor, tam=10, x=5 * mm, largura=None):
         pdf.setFont("Helvetica", 6.5)
         pdf.setFillGray(0.4)
         pdf.drawString(x, y + max(3.6, tam * 0.3 + 1.2) * mm, rotulo.upper())
@@ -719,7 +719,8 @@ def etiquetas_pdf(romaneio_id: int, url_lote: str = "") -> bytes | None:
               9, largura=36)
         campo(alt - 45 * mm, "Quantidade", f"{_qtd(q, it['unidade'])} {it['unidade']}", 14)
         campo(alt - 45 * mm, "Volume", f"{n}/{total}", 14, x=60 * mm)
-        campo(alt - 56 * mm, "Lote" + ("s" if len(lotes) > 1 else ""), ", ".join(lotes) or "—", 8, largura=56)
+        campo(alt - 56 * mm, "Lote" + ("s" if len(lotes) > 1 else ""),
+              *marca.linha_que_cabe(lotes, "Helvetica-Bold", 8, larg - 9 * mm))
         pdf.setFont("Helvetica", 7)
         pdf.drawString(5 * mm, 4 * mm, f"Romaneio {r['numero']}" + (f"  ·  Nota: {r['documento']}" if r["documento"] else ""))
         marca.em_etiqueta(pdf, larg, y=3 * mm, altura=7.5 * mm)

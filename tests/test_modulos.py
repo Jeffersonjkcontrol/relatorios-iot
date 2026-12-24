@@ -161,7 +161,7 @@ def como(cliente, usuario):
 def test_moldes_bloqueado_sem_licenca_no_servidor(cliente):
     como(cliente, "gest")
     assert cliente.get("/moldes", follow_redirects=False).status_code == 303
-    assert cliente.get("/api/moldes?platform=ubidots").status_code == 403
+    assert cliente.get("/api/moldes?platform=jkcontrol").status_code == 403
     assert 'href="/moldes"' not in cliente.get("/mes").text
 
 

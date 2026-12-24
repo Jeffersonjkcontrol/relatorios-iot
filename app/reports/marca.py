@@ -49,6 +49,20 @@ def no_topo(canvas, doc) -> None:
     canvas.restoreState()
 
 
+def linha_que_cabe(itens: list[str], fonte: str, tam: float, largura_max: float, minimo: float = 6) -> tuple[str, float]:
+    """Texto e tamanho de letra para pôr os itens numa linha de etiqueta sem cortar nenhum.
+    A letra diminui até `minimo`; se ainda não couber, vão os primeiros, inteiros, e quantos
+    faltaram ("A, B e mais 2")."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    for n in range(len(itens), 0, -1):
+        faltam = len(itens) - n
+        texto = ", ".join(itens[:n]) + (f" e mais {faltam}" if faltam else "")
+        cabe = min(tam, tam * largura_max / stringWidth(texto, fonte, tam))
+        if cabe >= minimo or n == 1:
+            return texto, cabe
+    return "—", tam
+
+
 def em_etiqueta(canvas, larg: float, y: float = 3 * mm, altura: float = 8 * mm) -> None:
     """Logo pequeno no canto direito de uma etiqueta 100 × 70 mm."""
     desenhar(canvas, larg - 4 * mm - largura(altura), y, altura)

@@ -1,19 +1,21 @@
-"""Coletor: busca os pontos novos na plataforma IoT e entrega à ingestão.
+"""Coletor: busca os pontos novos na plataforma IoT (o jkcontrol.online ou a
+instalação local dela) e entrega à ingestão.
 
 Roda como tarefa em segundo plano dentro do próprio app (um único processo
 uvicorn — não usar --workers > 1, senão haveria dois coletores).
 
 Estratégia:
-- Ubidots: consulta em lote (POST /data/raw/series) para todas as máquinas e
-  variáveis de uma vez — medido: 123 variáveis em ~2,5 s. Com 45 máquinas são
-  3 a 4 requisições por passada, em vez de ~500.
-- Demais plataformas: uma consulta por (máquina, variável), com paralelismo
-  limitado.
+- Cada passada começa por uma consulta leve que diz, de todos os dispositivos da
+  conta, quando cada variável publicou pela última vez. Depois é uma consulta por
+  (máquina, variável), poucas em paralelo e só das que podem ter leitura nova.
+- Falha da rede ou da plataforma interrompe a passada e o cursor não anda: a
+  próxima recomeça do mesmo ponto. Uma queda de horas não deixa buraco.
 
 Cada passada refaz os últimos minutos (sobreposição) para pegar pontos que
 chegaram atrasados; a ingestão é idempotente, então isso não duplica nada.
 Na ativação (ou depois de o app ficar desligado), a lacuna é percorrida em
-fatias de 2 h — é o "histórico inicial".
+fatias de 6 h — é o "histórico inicial". A máquina que entra com a coleta já
+andando traz o mesmo histórico, só o dela.
 """
 from __future__ import annotations
 
@@ -33,16 +35,14 @@ log = logging.getLogger("mes.coletor")
 
 SOBREPOSICAO_MS = 10 * 60 * 1000
 FATIA_MS = 6 * 3600 * 1000           # histórico em fatias de 6 h
-LIMITE_POR_SERIE = 2000
-IDS_POR_REQUISICAO = 150
+CONSULTAS_EM_PARALELO = 4
 PAUSA_ENTRE_FATIAS_S = 0.3
-TTL_VARIAVEIS_S = 600
 FAXINA_A_CADA_S = 3600
 DIA_MS = 86400 * 1000
-# Até onde olhar para achar o estado anterior ao histórico (última cavidade, se a
-# máquina já estava parada...). Contas com retenção curta recusam janelas longas
-# (HTTP 403), então tenta da maior para a menor.
-JANELAS_DE_SEMENTE_DIAS = (400, 180, 60, 14)
+# Até onde olhar para achar o estado anterior ao histórico (última cavidade, base do
+# contador, se a máquina já estava parada...)
+SEMENTE_DIAS = 400
+CHAVE_ENTRANDO = "coletor_entrando"  # config: ids das máquinas que ainda vão trazer o histórico
 
 
 class Coletor:
@@ -50,7 +50,8 @@ class Coletor:
         self._tarefa: asyncio.Task | None = None
         self._trava = asyncio.Lock()
         self._acordar = asyncio.Event()
-        self._variaveis: tuple[float, str, dict[str, tuple[int, str]]] | None = None
+        # {(dispositivo, variável): última leitura} na passada anterior que terminou bem
+        self._vistas: dict[tuple[str, str], int] = {}
         self._ultima_faxina = 0.0
         self._ultimo_expurgo_dia = -1     # retenção dos ciclos brutos: 1x por dia
         self.fase = "parado"             # parado | historico | ao_vivo | erro
@@ -129,9 +130,9 @@ class Coletor:
 
     def _registrar_erro(self, e: Exception) -> None:
         self.fase = "erro"
-        self.ultimo_erro = f"{type(e).__name__}: {e}"[:300]
+        self.ultimo_erro = descrever_falha(e)[:300]
         self.ultimo_erro_ms = agora_ms()
-        log.warning("Falha na coleta: %s", self.ultimo_erro)
+        log.warning("Falha na coleta: %s: %s", type(e).__name__, e)
 
     def status(self) -> dict:
         return {
@@ -146,6 +147,7 @@ class Coletor:
             "cursor_ms": int(config.get("coletor_cursor_ms", "0") or 0) or None,
             "ultima_passada": self.ultima_passada,
             "acumulado": self.acumulado.as_dict(),
+            "sem_origem": cadastros.contar_sem_origem(config.get("plataforma")),
         }
 
     # ------------------------------------------------------------------ passada
@@ -160,48 +162,65 @@ class Coletor:
     async def _passada(self) -> Resumo:
         cfg = config.todas()
         plataforma = cfg["plataforma"]
-        maquinas = [m for m in cadastros.listar_maquinas(so_ativas=True) if m["plataforma"] == plataforma]
+
+        def ativas() -> list[dict]:
+            return [m for m in cadastros.listar_maquinas(so_ativas=True) if m["plataforma"] == plataforma]
+
         total = Resumo()
+        maquinas, esperando = ativas(), cadastros.contar_sem_origem(plataforma)
+        agora, t0 = agora_ms(), time.monotonic()
+        if maquinas or esperando:
+            base_url, token = settings.platform(plataforma)
+            if not token:
+                raise RuntimeError(f"Token da plataforma '{plataforma}' não configurado no .env.")
+            cliente = make_client(plataforma, base_url, token)
+            ultimas = await cliente.ultimas_leituras()
+            if esperando:                # o dispositivo de alguma delas apareceu na conta?
+                anotar_entrada(cadastros.continuar_maquinas(plataforma, list(ultimas)))
+                maquinas = ativas()
         if not maquinas:
             self.fase = "ao_vivo"
             self.ultima_passada = {"aviso": "Nenhuma máquina ativa para coletar."}
             return total
-
-        base_url, token = settings.platform(plataforma)
-        if not token:
-            raise RuntimeError(f"Token da plataforma '{plataforma}' não configurado no .env.")
-        cliente = make_client(plataforma, base_url, token)
+        maquinas = existentes(maquinas, ultimas, total)
         opcoes = Opcoes.da_config(cfg)
         variaveis = variaveis_da_passada(maquinas, opcoes.variaveis)
         turnos = cadastros.turnos_ativos()
 
-        agora = agora_ms()
+        async def coletar(quais: list[dict], ini: int, fim: int, so_a_ultima: bool = False) -> None:
+            series = await self._buscar(cliente, quais, variaveis, ultimas, ini, fim, so_a_ultima)
+            total.somar(await asyncio.to_thread(self._gravar, quais, series, opcoes, turnos))
+
         cursor = int(cfg.get("coletor_cursor_ms") or 0)
-        t0 = time.monotonic()
+        dias = max(0, int(float(cfg.get("backfill_dias") or 0)))
+        historico = agora - max(dias * DIA_MS, SOBREPOSICAO_MS)      # com 0 dias, só os últimos minutos
+        inicio = cursor - SOBREPOSICAO_MS if cursor > 0 else historico
+        pendentes = _ids(config.get(CHAVE_ENTRANDO, ""))
+        entrando = [m for m in maquinas if cursor <= 0 or m["id"] in pendentes]
 
-        if cursor <= 0:
-            # Primeira coleta: semeia o estado anterior e traz o histórico
-            dias = max(0, int(float(cfg.get("backfill_dias") or 0)))
-            inicio = agora - dias * DIA_MS
-            self.fase, self.progresso = "historico", 0.0
-            series = await self._semente(cliente, maquinas, variaveis, inicio)
-            total.somar(await asyncio.to_thread(self._gravar, maquinas, series, opcoes, turnos))
-        else:
-            inicio = cursor - SOBREPOSICAO_MS
-            self.fase = "historico" if agora - cursor > FATIA_MS else "ao_vivo"
-
-        duracao_total = max(1, agora - inicio)
-        ini = inicio
+        # Um caminho só no tempo: parte do histórico de quem está entrando e, do ponto em que
+        # a coleta estava (`inicio`) em diante, segue com todas. O cursor só anda nesse trecho.
+        ini = origem = min(inicio, historico) if entrando else inicio
+        self.fase = "historico" if entrando or agora - cursor > FATIA_MS else "ao_vivo"
+        self.progresso = 0.0
+        if entrando:                     # antes de tudo, o estado em que a máquina já estava
+            await coletar(entrando, origem - SEMENTE_DIAS * DIA_MS, origem, so_a_ultima=True)
         while ini < agora:
-            fim = min(ini + FATIA_MS, agora)
-            series = await self._buscar(cliente, maquinas, variaveis, ini, fim)
-            total.somar(await asyncio.to_thread(self._gravar, maquinas, series, opcoes, turnos))
-            config.set_("coletor_cursor_ms", fim)
-            self.progresso = (fim - inicio) / duracao_total
+            so_quem_entra = ini < inicio
+            fim = min(ini + FATIA_MS, inicio if so_quem_entra else agora)
+            await coletar(entrando if so_quem_entra else maquinas, ini, fim)
+            if not so_quem_entra:
+                config.set_("coletor_cursor_ms", fim)
+            self.progresso = (fim - origem) / (agora - origem)
             ini = fim
             if ini < agora:
                 await asyncio.sleep(PAUSA_ENTRE_FATIAS_S)
+        if entrando:                     # quem está inativa continua anotada, para quando for ativada
+            config.set_(CHAVE_ENTRANDO, _texto(_ids(config.get(CHAVE_ENTRANDO, "")) - {m["id"] for m in entrando}))
 
+        coletadas = {m["codigo"].lower() for m in maquinas}
+        self._vistas = {(d, v): ts for d, lidas in ultimas.items() if d.lower() in coletadas
+                        for v, ts in lidas.items()}
         self.fase, self.progresso = "ao_vivo", 1.0
         self.ultimo_ok_ms = agora_ms()
         self.ultimo_erro = "; ".join(total.erros[:3])
@@ -211,97 +230,49 @@ class Coletor:
         return total
 
     # -------------------------------------------------------------------- busca
-    async def _semente(self, cliente, maquinas, variaveis, inicio_ms: int):
-        """Último ponto de cada variável ANTES do histórico: dá a base do contador,
-        as cavidades e se a máquina já estava parada."""
-        vazio = {m["id"]: {} for m in maquinas}
-        if not hasattr(cliente, "get_series_bulk"):
-            return vazio             # sem consulta em lote não há como pedir "o último antes de X"
-        for dias in JANELAS_DE_SEMENTE_DIAS:
-            try:
-                return await self._buscar_em_lote(
-                    cliente, maquinas, variaveis, inicio_ms - dias * DIA_MS, inicio_ms, limite=1)
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code != 403:
-                    raise
-                log.info("Janela de %d dias recusada pela plataforma (retenção); tentando menor.", dias)
-        return vazio
-
     async def _buscar(self, cliente, maquinas: list[dict], variaveis: dict[str, str],
-                      ini_ms: int, fim_ms: int) -> dict[int, dict[str, list[Ponto]]]:
-        """{maquina_id: {papel: [pontos]}} para a janela."""
-        if hasattr(cliente, "get_series_bulk"):
-            return await self._buscar_em_lote(cliente, maquinas, variaveis, ini_ms, fim_ms, LIMITE_POR_SERIE)
-        return await self._buscar_uma_a_uma(cliente, maquinas, variaveis, ini_ms, fim_ms)
+                      ultimas: dict[str, dict[str, int]], ini_ms: int, fim_ms: int,
+                      so_a_ultima: bool = False) -> dict[int, dict[str, list[Ponto]]]:
+        """{maquina_id: {papel: [pontos]}} da janela; com `so_a_ultima`, só a leitura mais
+        recente dela (o estado anterior ao histórico: base do contador, cavidades, se a
+        máquina já estava parada).
 
-    async def _mapa_variaveis(self, cliente, maquinas, variaveis) -> dict[str, tuple[int, str]]:
-        """{id da variável na plataforma: (maquina_id, papel)}, com cache de 10 min."""
-        assinatura = "|".join(sorted(m["codigo"] for m in maquinas)) + "#" + "|".join(sorted(variaveis.values()))
-        if self._variaveis and time.time() - self._variaveis[0] < TTL_VARIAVEIS_S \
-                and self._variaveis[1] == assinatura:
-            return self._variaveis[2]
-        por_codigo = {m["codigo"].lower(): m["id"] for m in maquinas}
-        papel_do_label = {label: papel for papel, label in variaveis.items()}
-        mapa: dict[str, tuple[int, str]] = {}
-        for v in await cliente.listar_variaveis_por_labels(sorted(set(variaveis.values()))):
-            dispositivo = (v.get("device") or {}).get("label") if isinstance(v.get("device"), dict) else None
-            maquina_id = por_codigo.get(str(dispositivo or "").lower())
-            if v.get("id") and maquina_id and v.get("label") in papel_do_label:
-                mapa[v["id"]] = (maquina_id, papel_do_label[v["label"]])
-        self._variaveis = (time.time(), assinatura, mapa)
-        return mapa
-
-    async def _buscar_em_lote(self, cliente, maquinas, variaveis, ini_ms, fim_ms, limite):
-        mapa = await self._mapa_variaveis(cliente, maquinas, variaveis)
-        ids = list(mapa)
-        bruto: dict[str, list] = {}
-        # os blocos de variáveis vão em paralelo: é o que mais encurta o histórico inicial
-        blocos = [ids[i:i + IDS_POR_REQUISICAO] for i in range(0, len(ids), IDS_POR_REQUISICAO)]
-        for parte in await asyncio.gather(*[
-                self._lote_sem_truncar(cliente, bloco, ini_ms, fim_ms, limite) for bloco in blocos]):
-            bruto.update(parte)
+        A primeira falha cancela as outras consultas e sobe. Engolir o erro aqui faria o
+        cursor andar por cima do que não veio — e a leitura estaria perdida."""
+        semaforo = asyncio.Semaphore(CONSULTAS_EM_PARALELO)
         out: dict[int, dict[str, list[Ponto]]] = {m["id"]: {} for m in maquinas}
-        papeis = {m["id"]: papeis_da_maquina(m) for m in maquinas}
-        for vid, pontos in bruto.items():
-            maquina_id, papel = mapa[vid]
-            if _coleta(papel, papeis[maquina_id]):
-                out[maquina_id][papel] = [Ponto(p.timestamp_ms, p.value, p.context) for p in pontos]
-        return out
+        labels = {label.lower(): label for label in ultimas}
 
-    async def _lote_sem_truncar(self, cliente, ids, ini_ms, fim_ms, limite) -> dict[str, list]:
-        """Consulta em lote; se alguma série bater no limite (pode ter perdido o
-        começo da janela), refaz só ela em duas metades."""
-        res = await cliente.get_series_bulk(ids, ini_ms, fim_ms, limite)
-        if limite <= 1:                  # consulta de semente: 1 ponto é o que se quer
-            return res
-        truncadas = [vid for vid, pontos in res.items() if len(pontos) >= limite]
-        if truncadas and fim_ms - ini_ms > 60_000:
-            meio = (ini_ms + fim_ms) // 2
-            a = await self._lote_sem_truncar(cliente, truncadas, ini_ms, meio, limite)
-            b = await self._lote_sem_truncar(cliente, truncadas, meio, fim_ms, limite)
-            for vid in truncadas:
-                unicos = {p.timestamp_ms: p for p in a.get(vid, []) + b.get(vid, [])}
-                res[vid] = [unicos[t] for t in sorted(unicos)]
-        return res
-
-    async def _buscar_uma_a_uma(self, cliente, maquinas, variaveis, ini_ms, fim_ms):
-        semaforo = asyncio.Semaphore(4)
-        out: dict[int, dict[str, list[Ponto]]] = {m["id"]: {} for m in maquinas}
-        # a janela inteira: o histórico do jkcontrol.online corta nas leituras mais recentes
-        buscar = getattr(cliente, "get_values_completos", cliente.get_values)
-
-        async def uma(maquina: dict, papel: str, label: str) -> None:
+        async def uma(maquina_id: int, papel: str, dispositivo: str, label: str) -> None:
             async with semaforo:
-                try:
-                    pontos = await buscar(maquina["codigo"], label, ini_ms, fim_ms)
-                except Exception:
-                    return               # variável inexistente nesta máquina
-            out[maquina["id"]][papel] = [Ponto(p.timestamp_ms, p.value, p.context) for p in pontos]
+                if so_a_ultima:
+                    pontos = await cliente.get_values(dispositivo, label, ini_ms, fim_ms, 1)
+                else:                    # a janela inteira: a rota corta nas leituras mais recentes
+                    pontos = await cliente.get_values_completos(dispositivo, label, ini_ms, fim_ms)
+            out[maquina_id][papel] = [Ponto(p.timestamp_ms, p.value, p.context) for p in pontos]
 
-        # 1 requisição por máquina × variável: cada tipo de máquina pede só os seus papéis
-        await asyncio.gather(*[uma(m, papel, label) for m in maquinas for papel, label in variaveis.items()
-                               if _coleta(papel, papeis_da_maquina(m))])
+        try:
+            async with asyncio.TaskGroup() as grupo:
+                for m in maquinas:
+                    dispositivo = labels[m["codigo"].lower()]
+                    papeis = papeis_da_maquina(m)            # cada tipo de máquina pede só os seus
+                    for papel, label in variaveis.items():
+                        if _coleta(papel, papeis) and self._pode_ter_leitura(
+                                dispositivo, label, ultimas[dispositivo].get(label), ini_ms):
+                            grupo.create_task(uma(m["id"], papel, dispositivo, label))
+        except ExceptionGroup as g:
+            raise g.exceptions[0] from None
         return out
+
+    def _pode_ter_leitura(self, dispositivo: str, label: str, ultima_ms: int | None, ini_ms: int) -> bool:
+        """Vale a pena consultar? Não, se a variável nunca publicou, ou se a última leitura é
+        de antes da janela e já era a última na passada anterior.
+
+        A comparação com a passada anterior é pelo dispositivo que manda a hora própria:
+        a leitura atrasada que chega por último esconde, na listagem, a mais nova."""
+        if ultima_ms is None:
+            return False
+        return ultima_ms >= ini_ms or self._vistas.get((dispositivo, label)) != ultima_ms
 
     # ------------------------------------------------------------------ gravação
     @staticmethod
@@ -325,6 +296,49 @@ class Coletor:
 coletor = Coletor()
 
 
+def _ids(texto: str) -> set[int]:
+    return {int(i) for i in texto.split(",") if i.strip().isdigit()}
+
+
+def _texto(ids: set[int]) -> str:
+    return ",".join(map(str, sorted(ids)))
+
+
+def anotar_entrada(ids) -> None:
+    """Máquinas que passam a ser coletadas agora: a próxima passada traz o histórico delas."""
+    if ids:
+        config.set_(CHAVE_ENTRANDO, _texto(_ids(config.get(CHAVE_ENTRANDO, "")) | set(ids)))
+
+
+def existentes(maquinas: list[dict], ultimas: dict[str, dict[str, int]], resumo: Resumo) -> list[dict]:
+    """As máquinas que têm dispositivo na conta; as outras saem no aviso da coleta.
+
+    Nenhuma ter é outra coisa: token de outra conta ou endereço errado. Aí a passada para,
+    para o cursor não andar enquanto isso."""
+    na_conta = {label.lower() for label in ultimas}
+    achadas = [m for m in maquinas if m["codigo"].lower() in na_conta]
+    if not achadas:
+        raise RuntimeError("Nenhuma das máquinas ativas existe na conta da plataforma. Confira o token e "
+                           "o endereço no .env.")
+    resumo.erros.extend(f"{m['codigo']}: não existe na plataforma" for m in maquinas
+                        if m["codigo"].lower() not in na_conta)
+    return achadas
+
+
+def descrever_falha(e: Exception) -> str:
+    """A falha da coleta em palavras do gestor. O que não é da rede sai como veio."""
+    if isinstance(e, httpx.HTTPStatusError):
+        codigo = e.response.status_code
+        if codigo in (401, 403):
+            return f"A plataforma recusou o token (HTTP {codigo}). Confira JKCONTROL_TOKEN no .env."
+        return f"A plataforma respondeu com erro (HTTP {codigo}). A coleta continua de onde parou assim que ela voltar."
+    if isinstance(e, httpx.TransportError):
+        return "Sem resposta da plataforma. A coleta continua de onde parou assim que a conexão voltar."
+    if isinstance(e, RuntimeError):
+        return str(e)
+    return f"{type(e).__name__}: {e}"
+
+
 # --------------------------------------------------------- papéis por tipo de máquina
 def papeis_da_maquina(maquina: dict) -> frozenset[str]:
     """O que pedir à plataforma para esta máquina. Extrusora: rotação e cartões; injetora:
@@ -341,8 +355,7 @@ def _coleta(papel: str, papeis: frozenset[str]) -> bool:
 
 
 def variaveis_da_passada(maquinas: list[dict], variaveis: dict[str, str]) -> dict[str, str]:
-    """Só os labels de que alguma máquina ativa precisa — sem extrusora, a consulta à
-    plataforma fica exatamente como era."""
+    """Só os labels de que alguma máquina ativa precisa."""
     papeis = frozenset().union(*(papeis_da_maquina(m) for m in maquinas))
     return {papel: label for papel, label in variaveis.items() if _coleta(papel, papeis)}
 
@@ -394,12 +407,20 @@ async def reconhecer_conta(plataforma: str) -> dict:
 
 
 async def ativar_mes(plataforma: str) -> dict:
-    """Liga o MES: cadastra as máquinas da plataforma e dispara o histórico inicial."""
+    """Liga o MES: cadastra as máquinas da plataforma e dispara o histórico inicial. Máquina
+    que já existia de quando a coleta vinha de outra origem continua a mesma."""
     conta = await reconhecer_conta(plataforma)
     for papel in conta["papeis"].values():
         if papel["existe"] and papel["label"] != config.get(papel["chave"]):
             config.set_(papel["chave"], papel["label"])      # ex.: contador 'producao' em vez de 'injecao_hora'
+
+    def daqui() -> set[int]:
+        return {m["id"] for m in cadastros.listar_maquinas() if m["plataforma"] == plataforma}
+
+    antes = daqui()
+    continuam = cadastros.continuar_maquinas(plataforma, [d["label"] for d in conta["dispositivos"]])
     resultado = cadastros.sincronizar_maquinas(plataforma, conta["dispositivos"])
+    anotar_entrada(daqui() - antes)
     # Sem ciclo mas com a rotação do motor: extrusora (só com o módulo Extrusão na licença)
     from app.modulos import registro
     extrusoras = {}
@@ -414,7 +435,7 @@ async def ativar_mes(plataforma: str) -> dict:
     config.set_("ativo", True)
     coletor.iniciar()
     coletor.acordar()
-    return {**resultado, "sem_ciclo": sem_ciclo, "desativadas": desativadas,
+    return {**resultado, "continuam": len(continuam), "sem_ciclo": sem_ciclo, "desativadas": desativadas,
             "extrusoras": sorted(extrusoras), "extrusoras_marcadas": marcadas}
 
 

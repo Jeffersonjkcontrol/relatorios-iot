@@ -39,9 +39,9 @@
     </nav>
 
     <div class="topbar-actions">
-      <a class="platform-pill" href="{% if current_user and current_user.role == 'gestor' %}/config{% else %}#{% endif %}" id="active-platform-pill" title="Plataforma ativa">
+      <a class="platform-pill" href="{% if current_user and current_user.role == 'gestor' %}/config{% else %}#{% endif %}" id="active-platform-pill" title="Origem dos dados: {{ platforms[0].label }}" aria-label="Origem dos dados: {{ platforms[0].label }}">
         <span class="dot"></span>
-        <span id="active-platform">-</span>
+        <span id="active-platform">{{ platforms[0].endereco }}</span>
       </a>
       {% if current_user %}
       <a class="user-pill" href="/perfil" title="Meu perfil — trocar senha">

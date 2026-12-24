@@ -18,7 +18,7 @@ from typing import Any
 
 from app.cadastros import resolve_map, categoria_map, _normalize_codigo
 from app.clients import make_client
-from app.clients.ubidots import ValuePoint
+from app.clients.base import ValuePoint
 from app.config import settings
 
 # Tolerância pra associar badge de motivo fora da janela exata da parada

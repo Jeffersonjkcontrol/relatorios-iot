@@ -310,9 +310,8 @@ Quatro ajustes no que existe:
    reconhecer como extrusora o dispositivo que tem `rpm` (ou `rotacoes`) e não tem
    `ciclo`; o gestor confirma o tipo em Configurações → Máquinas.
 2. **Variáveis por tipo de máquina.** O coletor pede a todas as máquinas todas as
-   variáveis configuradas. No Ubidots isso sai de graça (consulta em lote), mas no
-   jkcontrol.online é 1 requisição por máquina × variável a cada passada
-   (`_buscar_uma_a_uma`): cada extrusora geraria meia dúzia de requisições inúteis
+   variáveis configuradas. No jkcontrol.online é 1 requisição por máquina × variável a
+   cada passada: cada extrusora geraria meia dúzia de requisições inúteis
    (ciclo, contador, cavidade, alerta...) e cada injetora outras 3. Cada tipo passa
    a pedir só os seus papéis.
 3. **Corte de 5.000 pontos.** A rota de histórico do NEXUS CORE (`getHistoricalData`)
@@ -320,14 +319,13 @@ Quatro ajustes no que existe:
    o `NexusCoreClient.get_values` pede `limit=5000` sem `withMeta`. Com `rpm` a cada
    10 s, uma fatia de 6 h do histórico inicial tem 2.160 pontos (cabe); a cada 2 s,
    10.800 — o começo da janela some calado e, com ele, os kg. Correção: `withMeta=1`
-   e, se vier `truncated`, dividir a janela ao meio (o que `_lote_sem_truncar` já faz
-   para o Ubidots). Conferido com a extrusora fictícia em 18/12/2026: pedindo 24 h de
+   e, se vier `truncated`, dividir a janela ao meio. Conferido com a extrusora fictícia
+   em 18/12/2026: pedindo 24 h de
    `rpm` (8.598 leituras), o cliente atual recebe as 5.000 mais recentes e perde as
    primeiras 10 h sem aviso.
-4. **Uma plataforma por instalação.** O coletor só busca as máquinas da `plataforma`
-   da configuração. Fábrica só no jkcontrol.online: ok. Injetoras no Ubidots +
-   extrusoras no jkcontrol.online na mesma fábrica exigiria coleta multiplataforma
-   (um cursor por plataforma) — fica para quando aparecer um cliente assim.
+4. **Uma origem de dados por instalação.** O coletor busca todas as máquinas na mesma
+   conta: injetoras e extrusoras da fábrica juntas no jkcontrol.online, ou na plataforma
+   local.
 
 Também:
 
@@ -358,14 +356,13 @@ Também:
    Conferido ao vivo com `limit=100` em 2 h: o mesmo conjunto de leituras de
    `limit=5000`. O `get_values` das outras telas (/live, relatórios, moldes, paradas)
    continua como era: uma requisição, as leituras mais recentes.
-4. Continua uma plataforma por instalação (Fase 5).
+4. Continua uma origem de dados por instalação.
 
 Achado no teste ao vivo: cada `httpx.AsyncClient()` novo recarregava os
 certificados TLS (~0,8 s de CPU no Windows, com o loop travado); com 1 requisição por
 máquina × variável, cada fatia de 6 h do histórico levava ~90 s. O contexto TLS do
 cliente jkcontrol agora é montado uma vez por processo (40 requisições: de 58 s para
-7 s). O cliente do Ubidots cria o cliente do mesmo jeito, mas faz poucas consultas
-(em lote).
+7 s).
 
 ### 5.6 Vazão específica e calibração
 
@@ -560,7 +557,7 @@ histórico do k, pesagens, aplicar, amostras, alertas, motivos sugeridos). Manua
 
 Escolhidos para a primeira rodada: ordem de cores no PCP e preventiva por horas de
 rosca/kg. Os demais (balança no fechamento, OP em metros, dosador gravimétrico,
-coleta multiplataforma, rota em lote no NEXUS CORE) seguem sob demanda.
+rota em lote no NEXUS CORE) seguem sob demanda.
 
 **Como ficou (Fase 5)**:
 
@@ -601,7 +598,7 @@ coleta multiplataforma, rota em lote no NEXUS CORE) seguem sob demanda.
 | **2 — Extrusora no MES** (feita em 19/12/2026) | V16; tipo de máquina; rpm → kg e rotações → kg; paradas pela rotação; status; vazões (cadastro simples); OEE; descoberta e variáveis por tipo; cliente jkcontrol sem o corte de 5.000; módulo na licença | séries simuladas (lacunas, paradas, troca de OP, virada de turno) dão os kg e o OEE da conta à mão; reprocessar a janela não muda nada; a extrusora do piloto aparece produzindo | grande |
 | **3 — Calibração e telas** (feita em 19/12/2026) | aba Extrusão, pesagem, histórico do k, saúde da coleta, carga do motor, TV, genealogia, motivos sugeridos, IA, docs e manual | o operador pesa, o supervisor aplica o k pela tela e cada OP mostra estimado × pesado | média |
 | **4 — Gestão fabril em kg** (feita em 19/12/2026) | formulação em %, estoque, custos, PCP, pedidos e expedição conferidos em kg | um pedido em kg vai do PCP à expedição com baixa de MP pela formulação | média |
-| **5 — Opcionais, sob demanda** (ordem de cores no PCP e preventiva por horas/kg feitas em 19/12/2026) | balança no fechamento (rolo/fardo com etiqueta e peso real), OP em metros (peso linear g/m) e velocidade do puxador, dosador gravimétrico como fonte de kg, preventiva por horas de rosca/kg, coleta multiplataforma, rota em lote no NEXUS CORE, ordem de cores no PCP | — | por item |
+| **5 — Opcionais, sob demanda** (ordem de cores no PCP e preventiva por horas/kg feitas em 19/12/2026) | balança no fechamento (rolo/fardo com etiqueta e peso real), OP em metros (peso linear g/m) e velocidade do puxador, dosador gravimétrico como fonte de kg, preventiva por horas de rosca/kg, rota em lote no NEXUS CORE, ordem de cores no PCP | — | por item |
 
 A Fase 1 vem antes porque mexe no núcleo que as 45 injetoras da Nitron usam; separada,
 dá para provar que nada mudou para elas antes de a extrusão entrar.
@@ -624,8 +621,7 @@ dá para provar que nada mudou para elas antes de a extrusão entrar.
 6. **Grade** — 1 minuto em `contagens`.
 7. **Balança** — pesagem de amostra na primeira versão; pesagem de fechamento (rolo a
    rolo) como opcional.
-8. **Plataforma** — cliente de extrusão 100% no jkcontrol.online; multiplataforma só
-   com cliente misto.
+8. **Plataforma** — só o jkcontrol.online, ou a plataforma local da fábrica.
 
 ---
 

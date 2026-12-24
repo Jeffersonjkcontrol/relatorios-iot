@@ -6,8 +6,10 @@ Erros de validação saem como ValueError com mensagem pronta para o usuário.
 """
 from __future__ import annotations
 
+import os.path
 import re
 import sqlite3
+import unicodedata
 
 from app.mes import tempo, unidades
 from app.mes.db import agora_ms, get_conn
@@ -133,6 +135,54 @@ def sincronizar_maquinas(plataforma: str, dispositivos: list[dict]) -> dict:
             "SELECT COUNT(*) FROM maquinas WHERE plataforma = ?", (plataforma,)
         ).fetchone()[0]
     return {"novas": novas, "total": total}
+
+
+def _slug(texto: str) -> str:
+    """O nome como o jkcontrol.online o grava no label: minúsculas, sem acento, `_` no resto."""
+    sem_acento = "".join(ch for ch in unicodedata.normalize("NFD", texto) if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", "_", sem_acento.lower()).strip("_")
+
+
+def continuar_maquinas(plataforma: str, labels: list[str]) -> list[int]:
+    """Máquina cadastrada quando a coleta vinha de outra plataforma passa a coletar desta,
+    com o histórico, as OPs e as manutenções que já tinha, quando o dispositivo dela aparece
+    aqui. `labels`: todos os dispositivos da conta. Devolve os ids das que passaram.
+
+    Vale o mesmo label, com ou sem o prefixo da empresa (`inj01` -> `empresa_inj01`). O
+    jkcontrol.online põe esse prefixo em todos os dispositivos da conta: só conta como
+    prefixo o que todos têm em comum. Havendo mais de um candidato não adivinha."""
+    agora, passaram = agora_ms(), []
+    comum = os.path.commonprefix([_slug(label) for label in labels])
+    prefixos = [comum[:i + 1] for i, ch in enumerate(comum) if ch == "_"]
+    with get_conn() as c:
+        antigas = {r["id"]: _slug(r["codigo"]) for r in c.execute(
+            "SELECT id, codigo FROM maquinas WHERE plataforma <> ?", (plataforma,))}
+        if not antigas:
+            return []
+        ja_tem = {r["codigo"].lower() for r in c.execute(
+            "SELECT codigo FROM maquinas WHERE plataforma = ?", (plataforma,))}
+        candidatas: dict[str, list[int]] = {}
+        for label in labels:
+            if label.lower() in ja_tem:
+                continue
+            alvo = _slug(label)
+            iguais = [i for i, cod in antigas.items() if cod and cod == alvo]
+            candidatas[label] = iguais or [i for i, cod in antigas.items() if cod and alvo in {p + cod for p in prefixos}]
+        pedidos = [i for ids in candidatas.values() for i in ids]
+        for label, ids in candidatas.items():
+            if len(ids) == 1 and pedidos.count(ids[0]) == 1:
+                c.execute("UPDATE maquinas SET plataforma = ?, codigo = ?, atualizado_ms = ? WHERE id = ?",
+                          (plataforma, label, agora, ids[0]))
+                passaram.append(ids[0])
+    return passaram
+
+
+def contar_sem_origem(plataforma: str) -> int:
+    """Máquinas ativas cadastradas quando os dados vinham de outra plataforma e que ainda não
+    apareceram nesta: ficam com o histórico, sem coleta."""
+    with get_conn() as c:
+        return c.execute("SELECT COUNT(*) FROM maquinas WHERE ativo = 1 AND plataforma <> ?",
+                         (plataforma,)).fetchone()[0]
 
 
 def desativar_recem_criadas(plataforma: str, codigos: list[str]) -> int:

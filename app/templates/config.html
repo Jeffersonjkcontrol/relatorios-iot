@@ -7,7 +7,7 @@
 {% set mod_extr = (modulos.modulos|selectattr('id', 'equalto', 'extrusao')|first).estado %}
 <div class="page-header">
   <h1>Configurações</h1>
-  <p>Plataforma, legenda dos cartões e coleta do MES.</p>
+  <p>Origem dos dados, legenda dos cartões e coleta do MES.</p>
 </div>
 
 <div class="tabs" role="tablist">
@@ -43,24 +43,13 @@
 </div>
 
 <div class="card">
-  <h2 class="card-titulo">Plataforma</h2>
-  <p class="config-desc">Escolha qual backend será consultado. A seleção fica salva neste navegador.</p>
-  <label>
-    Plataforma ativa
-    <select id="platform-select">
-      {% for p in platforms %}
-        <option value="{{ p.id }}">{{ p.label }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <p class="config-foot" id="save-msg"></p>
-</div>
-
-<div class="card">
-  <h2 class="card-titulo">Plataformas suportadas</h2>
+  <h2 class="card-titulo">Origem dos dados</h2>
+  <p class="config-desc">As leituras das máquinas vêm do jkcontrol.online ou da mesma plataforma instalada na rede da fábrica. Para trocar, edite no <code>.env</code> o endereço (<code>JKCONTROL_BASE_URL</code>) e o token (<code>JKCONTROL_TOKEN</code>) e reinicie o servidor.</p>
   <ul class="config-list">
-    <li><strong>Ubidots Industrial</strong> · API v2.0 com filtros de grupo, autenticação <code>X-Auth-Token</code></li>
-    <li><strong>JKControl (NEXUS CORE)</strong> · REST <code>/api</code> com autenticação <code>Bearer ag_...</code>, variáveis embutidas em <code>GET /api/devices</code></li>
+    {% for p in platforms %}
+    <li><strong>{{ p.label }}</strong> ·
+      {% if p.id in com_token %}<span style="color: var(--success);">token configurado ✓</span>{% else %}<span style="color: var(--text-subtle);">sem token</span>{% endif %}</li>
+    {% endfor %}
   </ul>
 </div>
 
@@ -358,6 +347,8 @@
       <button type="button" class="btn-secondary" id="btn-verificar">Verificar a conta</button>
       <span class="status" id="col-msg"></span>
     </div>
+    <p class="error" id="col-erro" hidden></p>
+    <p class="hint" id="col-origem" style="margin-top:var(--space-3);" hidden></p>
     <div id="col-conta" style="margin-top:var(--space-4);"></div>
   </div>
   <div class="card">
@@ -446,7 +437,7 @@
 {% set mod_cad = (modulos.modulos|selectattr('id', 'equalto', 'cadastros_mestres')|first).estado %}
 {% set mod_extr = (modulos.modulos|selectattr('id', 'equalto', 'extrusao')|first).estado %}
 <script>
-  const { currentPlatform, setPlatform, jget } = window.app;
+  const { jget } = window.app;
   const $ = id => document.getElementById(id);
   const MOD_CAD = '{{ mod_cad }}';    // cadastros mestres: ativo | leitura | desligado
   const TIPOS_MP = {resina: 'Resina', masterbatch: 'Masterbatch', aditivo: 'Aditivo', embalagem: 'Embalagem', componente: 'Componente', outro: 'Outro'};
@@ -457,13 +448,6 @@
   }
   const num = n => Number(n || 0).toLocaleString('pt-BR');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const $sel = $('platform-select'), $msg = $('save-msg');
-  $sel.value = currentPlatform();
-  $sel.addEventListener('change', () => {
-    setPlatform($sel.value);
-    $msg.textContent = `Salvo: ${$sel.options[$sel.selectedIndex].text}`;
-    setTimeout(() => $msg.textContent = '', 2500);
-  });
 
   async function envia(url, corpo, metodo = 'POST') {
     const r = await fetch(url, {method: metodo, headers: {'Content-Type': 'application/json'}, body: corpo ? JSON.stringify(corpo) : undefined});
@@ -558,16 +542,27 @@
   });
 
   /* ---------- coleta ---------- */
-  const FASE = {parado: 'Desligada', historico: 'Trazendo histórico', ao_vivo: 'Ao vivo', erro: 'Com erro'};
+  const FASE = {historico: 'Trazendo histórico', ao_vivo: 'Ao vivo', erro: 'Com erro'};
   const quando = ms => ms ? new Date(ms).toLocaleString('pt-BR') : '—';
   const stat = (l, v) => `<div class="stat"><span class="lbl">${l}</span><span class="val">${v}</span></div>`;
-  async function coleta() {
-    const d = await jget('/api/mes/config'), s = d.status;
-    $('col-kpis').innerHTML = stat('Situação', s.ativo ? (FASE[s.fase] || s.fase) + (s.fase === 'historico' ? ` ${Math.round(s.progresso * 100)}%` : '') : 'Desligada') +
+  function situacaoColeta(s) {
+    // ligada e ainda "parado": o coletor vai começar a primeira passada
+    const fase = !s.ativo ? 'Desligada' : !s.permitido ? 'Travada neste computador' : s.fase === 'parado' ? 'Começando…'
+      : (FASE[s.fase] || s.fase) + (s.fase === 'historico' ? ` ${Math.round(s.progresso * 100)}%` : '');
+    $('col-kpis').innerHTML = stat('Situação', fase) +
       stat('Última coleta', quando(s.ultimo_ok_ms)) + stat('Dados até', quando(s.cursor_ms)) +
       stat('Peças (nesta sessão)', (s.acumulado.pecas || 0).toLocaleString('pt-BR'));
     $('btn-ativar').hidden = s.ativo; $('btn-desativar').hidden = !s.ativo;
-    $('col-msg').textContent = s.ultimo_erro ? 'Último erro: ' + s.ultimo_erro : '';
+    $('col-erro').hidden = !s.ultimo_erro;
+    $('col-erro').textContent = s.ultimo_erro ? 'Último erro: ' + s.ultimo_erro : '';
+    $('col-origem').hidden = !s.sem_origem;
+    $('col-origem').textContent = s.sem_origem === 1
+      ? 'Uma máquina ativa ainda não está na plataforma dos dados e fica sem coleta. O histórico dela continua aqui. Com a coleta ligada, ela volta a ser coletada sozinha quando o dispositivo aparecer lá com o mesmo nome (label).'
+      : `${s.sem_origem} máquinas ativas ainda não estão na plataforma dos dados e ficam sem coleta. O histórico delas continua aqui. Com a coleta ligada, cada uma volta a ser coletada sozinha quando o dispositivo dela aparecer lá com o mesmo nome (label).`;
+  }
+  async function coleta() {
+    const d = await jget('/api/mes/config');
+    situacaoColeta(d.status);
     $('form-vars').innerHTML = Object.entries(d.descricoes).map(([k, rot]) =>
       `<label>${esc(rot)}<input name="${k}" value="${esc(d.config[k] || '')}"></label>`).join('');
   }
@@ -575,11 +570,11 @@
     $('col-msg').textContent = 'Consultando a plataforma…';
     try {
       const r = await envia('/api/mes/ativar', {});
-      $('col-msg').textContent = `Coleta ligada: ${r.total} dispositivo(s)` + (r.desativadas ? `, ${r.desativadas} sem ciclo ficaram de fora` : '') + '. O histórico leva alguns minutos.';
+      $('col-msg').textContent = `Coleta ligada: ${r.total} dispositivo(s)` + (r.continuam ? (r.continuam === 1 ? ', 1 segue com o histórico anterior' : `, ${r.continuam} seguem com o histórico anterior`) : '') + (r.desativadas ? `, ${r.desativadas} sem ciclo ficaram de fora` : '') + '. O histórico leva alguns minutos.';
       coleta();
     } catch (e) { $('col-msg').textContent = 'Erro: ' + e.message; }
   };
-  $('btn-desativar').onclick = async () => { await envia('/api/mes/desativar', {}); coleta(); };
+  $('btn-desativar').onclick = async () => { await envia('/api/mes/desativar', {}); $('col-msg').textContent = ''; coleta(); };
   $('btn-vars').onclick = async () => {
     try { await envia('/api/mes/config', Object.fromEntries(new FormData($('form-vars')))); $('vars-msg').textContent = 'Salvo. Vale a partir da próxima coleta.'; }
     catch (e) { $('vars-msg').textContent = 'Erro: ' + e.message; }
@@ -635,6 +630,7 @@
   setInterval(() => {
     if (document.hidden || $('aba-coleta').classList.contains('hidden')) return;
     cracha().catch(() => {});
+    jget('/api/mes/status').then(situacaoColeta).catch(() => {});
   }, 4000);
   /* ---------- cartões RFID ---------- */
   const AGENTE = 'http://127.0.0.1:47321';
