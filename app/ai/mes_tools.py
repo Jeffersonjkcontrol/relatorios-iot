@@ -310,7 +310,8 @@ def _pode_ver(user, perms) -> bool:
 @_ferramenta(
     "mes_maquinas_agora", "Máquinas agora",
     "Retrato AGORA de cada máquina do MES: situação (produzindo, parada, ociosa, sem dados), OP em execução "
-    "com % concluído, último ciclo, peças do dia fabril, operador logado e a parada em curso com o motivo. "
+    "com o que esta máquina fez dela e o total e o % da OP inteira (que pode rodar em várias máquinas), último "
+    "ciclo, peças do dia fabril, operador logado e a parada em curso com o motivo. "
     "Use para 'como está a fábrica', 'quais máquinas estão paradas', 'o que a inj01 está fazendo'.",
     {**P_MAQUINA})
 def t_maquinas_agora(user, maquina: str = "") -> dict:
@@ -332,7 +333,8 @@ def t_maquinas_agora(user, maquina: str = "") -> dict:
         op = e.get("op")
         if op:
             d["op"] = {"numero": op.get("numero"), "produto": op.get("produto"), "quantidade": op.get("quantidade"),
-                       "boas": op.get("boas"), "pct_concluido": op.get("pct"), "desde_ms": op.get("inicio_ms")}
+                       "boas_nesta_maquina": op["aqui"]["boas"], "boas_op_inteira": op.get("boas"),
+                       "pct_concluido": op.get("pct"), "desde_ms": op.get("inicio_ms")}
         maqs.append(d)
     return {"contagem": dict(cont), "total_maquinas": len(estados), "maquinas": maqs}
 

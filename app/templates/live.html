@@ -74,11 +74,17 @@
   function blocoOp(c) {
     const op = c.op, n = c.contador;
     if (!op && !n && c.status === 'sem_dados') return '';
-    let qtd = '', barra = '';
+    let qtd = '', total = '', barra = '';
     if (op && op.boas != null) {
-      qtd = `<b>${num(op.boas, 1)}</b> ${op.quantidade ? 'de ' + fmtQtd(op.quantidade, op.unidade, true) : esc(op.sigla) + ' nesta OP'}`;
+      const meta = op.quantidade ? ' de ' + fmtQtd(op.quantidade, op.unidade, true) : ' ' + esc(op.sigla);
+      if (op.aqui.boas === op.boas) qtd = `<b>${num(op.boas, 1)}</b>${meta}${op.quantidade ? '' : ' nesta OP'}`;
+      else {                                     // a OP também rodou em outra máquina
+        qtd = `<b>${num(op.aqui.boas, 1)}</b> ${esc(op.sigla)} nesta máquina`;
+        total = `OP inteira: ${num(op.boas, 1)}${meta}`;
+      }
       if (op.pct != null) {
-        qtd += `<span class="vivo-pct">${num(op.pct, 1)}%</span>`;
+        const pct = `<span class="vivo-pct">${num(op.pct, 1)}%</span>`;
+        if (total) total += pct; else qtd += pct;
         barra = `<div class="prog"><i style="width:${op.pct}%"></i></div>`;
       }
     } else if (n) {
@@ -87,7 +93,7 @@
       qtd = 'Ainda sem contagem desta OP';
     }
     return `<div class="vivo-op">${op ? `<strong>OP ${esc(op.numero)}</strong> ${esc(op.produto)}` : 'Sem OP'}</div>
-      ${qtd ? `<div class="vivo-qtd">${qtd}</div>` : ''}${barra}`;
+      ${qtd ? `<div class="vivo-qtd">${qtd}</div>` : ''}${total ? `<div class="vivo-total">${total}</div>` : ''}${barra}`;
   }
 
   function linhas(c) {
@@ -108,7 +114,7 @@
         c.ciclo.padrao_s ? 'padrão ' + seg(c.ciclo.padrao_s) : ''].filter(Boolean).join(' · ')));
     }
     if (c.molde && viva) l.push(linha('Molde', esc(c.molde.descricao || c.molde.codigo), c.molde.descricao ? esc(c.molde.codigo) : ''));
-    if (op.refugo) l.push(linha('Refugo', fmtQtd(op.refugo, op.unidade, true)));
+    if (op.aqui && op.aqui.refugo) l.push(linha('Refugo', fmtQtd(op.aqui.refugo, op.unidade, true)));
     if (op.previsao_ms && viva) l.push(linha('Término', quando(op.previsao_ms), op.atrasada ? '<span class="chip chip-critico">depois da entrega</span>' : 'previsto'));
     for (const e of c.extras) {
       const valor = typeof e.valor === 'number' ? num(e.valor, 3) : esc(e.valor);

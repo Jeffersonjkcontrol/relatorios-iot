@@ -1,17 +1,20 @@
 """Dashboard ao vivo (app/live.py): o que está em cada máquina agora, com o que a plataforma tem de
 mais novo por cima do que o MES guardou."""
 import asyncio
+import json
 from contextlib import contextmanager
 
 import pytest
 
 from apoio import MOLDE, t
 from app import cadastros as legenda, live
+from app.ai import mes_tools
 from app.mes import cadastros, config, ordens, producao
 from app.mes.db import get_conn
 from test_coletor import SEM_REDE, coleta, erro_http  # noqa: F401 (fixture)
 from test_extrusao import extrusora
 from test_fase1 import chave, cliente, como  # noqa: F401 (fixtures)
+from test_ia_mes import OPERADOR
 
 OP = {"op_rfid": "4711"}
 SEM_MOTIVO = "Sem motivo apontado"
@@ -184,7 +187,8 @@ def test_maquina_do_mes_mostra_meta_producao_do_dia_e_previsao(tela):
     c = tela(t(10, 0, 20))["inj01"]
     assert (c["nome"], c["no_mes"], c["status"], c["contador"]) == ("Injetora 01", True, "produzindo", None)
     op = c["op"]
-    assert (op["numero"], op["produto"], op["boas"], op["quantidade"], op["pct"], op["refugo"]) == ("4711", "Tampa azul", 234, 1000, 23.4, 6)
+    assert (op["numero"], op["produto"], op["boas"], op["quantidade"], op["pct"], op["aqui"]) == \
+        ("4711", "Tampa azul", 234, 1000, 23.4, {"boas": 234, "refugo": 6})
     assert t(13, 50) < op["previsao_ms"] < t(14, 10) and op["atrasada"]        # 766 peças a 192/h; era para a véspera
     assert c["producao_dia"] == [{"unidade": "PC", "sigla": "pç", "quantidade": 240}]
     assert c["operador"] == {"codigo": "1001", "nome": "Ana Souza", "desde_ms": t(7, 50)}
@@ -213,6 +217,37 @@ def test_o_que_chegou_depois_da_coleta_vai_por_cima(tela):
     # O gestor pausa a OP na tela: o cartão dela, que a coleta já viu, não a traz de volta
     ordens.pausar(c["op"]["id"], "gest", fim_ms=t(10, 2))
     assert tela(t(10, 3))["inj01"]["op"] is None
+
+
+def test_op_em_duas_maquinas_mostra_o_que_cada_uma_fez(tela):
+    """O cartão é da máquina: as peças e o refugo que outra fez na mesma OP não são dela."""
+    p = tela.plataforma
+    ordem("4711")
+    for d, feitas in (("inj01", 240), ("inj02", 60)):
+        p.publicar(d, "op_rfid", (t(8), 1, OP))
+        p.publicar(d, "injecao_hora", (t(8), 0, OP), (t(9), feitas, OP))
+    p.publicar("inj01", "refugo", (t(8, 30), 6, {**OP, "unidade": "peca"}))
+    tela.coletar(t(9, 1))
+    cartoes = tela(t(9, 2))
+    assert [cartoes[d]["op"]["aqui"] for d in ("inj01", "inj02")] == [{"boas": 234, "refugo": 6}, {"boas": 60, "refugo": 0}]
+    assert [(cartoes[d]["op"]["boas"], cartoes[d]["op"]["pct"]) for d in ("inj01", "inj02")] == [(294, 29.4)] * 2
+    (m,) = json.loads(asyncio.run(mes_tools.executar("mes_maquinas_agora", {"maquina": "inj02"}, OPERADOR)))["maquinas"]
+    assert (m["op"]["boas_nesta_maquina"], m["op"]["boas_op_inteira"]) == (60, 294)
+
+
+def test_maquina_do_mes_calada_ha_mais_de_um_dia_nao_mostra_a_op(tela):
+    """O último cartão de OP dela pode ser de meses atrás, e a OP estar rodando em outra."""
+    p = tela.plataforma
+    p.publicar("inj01", "op_rfid", (t(8), 1, OP))
+    p.publicar("inj01", "injecao_hora", (t(8), 0, OP), (t(9), 240, OP))
+    tela.coletar(t(9, 1))
+    c = tela(t(11))["inj01"]
+    assert (c["status"], c["op"]["boas"], c["producao_dia"][0]["quantidade"]) == ("sem_dados", 240, 240)     # como ela ficou
+    um_dia_depois = t(9, 1, dia=1)
+    c = tela(um_dia_depois)["inj01"]
+    assert (c["status"], c["op"], c["producao_dia"], c["ultima_ms"]) == ("sem_dados", None, None, t(9))
+    p.fora_do_ar = SEM_REDE                                                    # ninguém sabe se ela calou: vale o MES
+    assert tela(um_dia_depois)["inj01"]["op"]["boas"] == 240
 
 
 def test_parada_do_mes_fica_com_o_inicio_e_o_motivo_dele(tela):
@@ -263,6 +298,20 @@ def test_extrusora_com_a_coleta_atrasada_vale_a_ultima_rotacao(tela):
     p.publicar("ext01", "rpm", (t(9, 21), 1300))                               # voltou
     assert ext(t(9, 21, 5)) == ("produzindo", 1300, 130.0, None)
     assert ext(t(9, 25))[0] == "parada"                                        # calou: volta a valer o que o MES tem
+
+
+def test_op_em_kg_numa_maquina_so_nao_parece_dividida(tela):
+    """O kg tem 6 casas e a tela, 3: num empate, a soma por lote e a da OP arredondariam para lados opostos."""
+    p = tela.plataforma
+    extrusora("ext01")
+    p.publicar("ext01", "op_rfid", (t(9), 1, {"op_rfid": "8007"}))
+    p.publicar("ext01", "rpm", *[(t(9, 0, 10 * i), 1250) for i in range(60)])
+    tela.coletar(t(9, 10))
+    with get_conn() as c:
+        assert c.execute("UPDATE lotes SET pecas = 100.0005").rowcount == 1
+        assert c.execute("UPDATE ordens SET qtd_produzida = 100.00049999999999").rowcount == 1
+    op = tela(t(9, 10, 20))["ext01"]["op"]
+    assert op["aqui"]["boas"] == op["boas"] == 100.0
 
 
 def test_atualizar_a_tela_nao_le_todos_os_ciclos(tela, monkeypatch):

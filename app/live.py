@@ -118,7 +118,7 @@ def _maquinas_do_mes(agora: int) -> dict[str, dict]:
         m["ciclos"] = ciclos.get(m["id"], [])
         o = por_id.get(m["op"]["id"]) if m["op"] else None
         if o:
-            m["op"] |= {"refugo": o["qtd_refugo"], "ciclo_padrao_s": o["ciclo_efetivo_s"],
+            m["op"] |= {"ciclo_padrao_s": o["ciclo_efetivo_s"],
                         "previsao_ms": o.get("previsao_ms"), "atrasada": o.get("atrasada", False)}
     return {m["codigo"].lower(): m for m in maquinas}
 
@@ -156,6 +156,8 @@ class _Painel:
         calada_ms = max(0, self.agora - ultima) if ultima else None
         if calada_ms is None or calada_ms > ESQUECE_MS:
             lidas = {}
+            if m and respondeu:                  # nem a OP que ficou aberta nela, talvez há meses
+                m = {**m, "op": None, "producao_dia": None}
         rpm = lidas.get("rpm")
         if m and m["extrusora"] and not m["extrusora"]["recente"] and rpm and self.agora - rpm.ts_ms <= SEM_DADOS_MS:
             m = self._pela_rotacao(m, rpm)

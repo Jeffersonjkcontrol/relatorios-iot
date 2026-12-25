@@ -1,6 +1,7 @@
 """Modo manutenção: flag persistida no SQLite (mesma base do AI/users)."""
 from __future__ import annotations
 
+import secrets
 import time
 
 from app.ai.db import get_conn
@@ -59,3 +60,11 @@ def set_session_max_age_days(days: int):
     if days < 1 or days > 365:
         raise ValueError("Use entre 1 e 365 dias")
     _set("session_max_age_days", str(days))
+
+
+def segredo_do_login() -> str:
+    """O segredo que assina os logins desta instalação, criado na primeira vez que ela liga."""
+    with get_conn() as c:
+        c.execute("INSERT OR IGNORE INTO admin_settings (key, value, updated_at) VALUES ('segredo_login', ?, ?)",
+                  (secrets.token_urlsafe(32), time.time()))
+    return _get("segredo_login")

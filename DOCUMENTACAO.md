@@ -69,10 +69,10 @@ relatorios_ubidots/
 │   │
 │   ├── auth/                      # autenticação multi-usuário
 │   │   ├── db.py                  # SQLite + bcrypt
-│   │   └── session.py             # cookies HTTPOnly assinados
+│   │   └── session.py             # o login: cookie HTTPOnly assinado, com prazo
 │   │
 │   ├── admin/                     # painel admin
-│   │   ├── settings.py            # modo manutenção
+│   │   ├── settings.py            # modo manutenção, prazo e segredo do login
 │   │   └── operations.py          # Docker API via unix socket
 │   │
 │   ├── clients/                   # acesso à plataforma
@@ -218,12 +218,11 @@ OLLAMA_BASE_URL=                # http://localhost:11434 se rodar Ollama local
 # === Servidor ===
 HOST=0.0.0.0
 PORT=8000
-
-# === Sessão (TROQUE EM PRODUÇÃO!) ===
-SESSION_SECRET=stringAleatoriaDe32CaracteresOuMais
 ```
 
 **⚠️ NÃO use aspas em volta dos valores.** O app aceita, mas é confusão evitar.
+
+**Login:** não há nada para configurar aqui. O segredo que assina os logins é de cada instalação: o Nexus cria o dele na primeira vez que liga e guarda em `ai_history.db`. Para definir um à mão, ponha `SESSION_SECRET=` no `.env`; trocar o valor derruba os logins abertos. Quantos dias o login vale se escolhe em **Admin → Sessão dos usuários**.
 
 Salvar (`Ctrl+O` Enter `Ctrl+X`) e reiniciar:
 
@@ -286,11 +285,11 @@ OEE             = A × P × Q
 
 Um cartão por máquina com o que está nela agora, atualizado a cada 10 segundos:
 
-- **OP** e produto, com as peças boas, a meta e a barra de quanto já saiu
+- **OP** e produto, com as peças boas, a meta e a barra de quanto já saiu. Se a mesma OP roda em mais de uma máquina, o número grande é o que **esta máquina** fez, e a linha de baixo é a **OP inteira**, com a meta, o percentual e a barra
 - **Operador**: o último crachá, que vale por 24 h, e desde quando
 - **Hoje**: a produção do dia fabril
 - **Ciclo**: o último, o típico dos últimos 30 minutos (com ↑ ou ↓ quando está mudando) e o padrão. O típico é a mediana, porque o primeiro ciclo depois de uma parada vem com a parada inteira dentro
-- **Molde**, **refugo** da OP e **término previsto**, com o aviso de quando passa da entrega
+- **Molde**, **refugo** desta máquina na OP e **término previsto** da OP, com o aviso de quando passa da entrega
 - Na extrusora, a rotação, os kg/h e os kg do turno no lugar do ciclo
 
 | Situação | Critério |
@@ -298,7 +297,7 @@ Um cartão por máquina com o que está nela agora, atualizado a cada 10 segundo
 | 🟢 **Produzindo** | Ciclo há menos de 3 min (o tempo de "ociosa" da coleta do MES). Na extrusora, rotação acima da mínima |
 | 🟡 **Ociosa** | Sem ciclo há mais que isso, e sem aviso de parada |
 | 🔴 **Parada** | O painel avisou a parada. O cartão diz há quanto tempo e o motivo |
-| ⚫ **Sem sinal** | O painel não publica nada há mais de 1 hora |
+| ⚫ **Sem sinal** | O painel não publica nada há mais de 1 hora. Depois de 24 h o cartão fica só com a hora da última leitura: a OP que estava nela pode ser de meses atrás |
 
 **De onde vem:** do que o MES guardou até a última coleta, com as leituras mais novas da plataforma por cima. O crachá ou o cartão de OP passado agora aparece em até 20 segundos, sem esperar a coleta.
 
@@ -1231,9 +1230,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.22.0 — Dezembro/2026
+**Versão da documentação:** 1.22.1 — Dezembro/2026
 
 ### Changelog
+
+- **1.22.1** — **Cartão com o que cada máquina fez**: quando a mesma OP estava aberta em duas máquinas, as duas mostravam as peças e o refugo da OP inteira, mesmo a que não tinha feito nada. Agora o número é o da máquina, e o total da OP aparece à parte, com a meta e o percentual (Ao vivo, TV, Fábrica e IA). A máquina sem sinal há mais de 24 h não mostra mais a OP no Ao vivo e na TV. **O login vale o prazo escolhido em Admin → Sessão dos usuários**: antes acabava em 7 dias, qualquer que fosse a escolha. E o segredo que assina os logins passa a ser de cada instalação, criado por ela mesma; quem não tinha `SESSION_SECRET` no `.env` entra de novo depois desta atualização, a TV também
 
 - **1.22.0** — **Tela de TV com todos os dados e letra proporcional**: cada cartão mostra a situação na cor do topo e há quanto tempo, o motivo da parada, a OP e o produto com a produção e a meta, o operador, o ciclo, a produção do dia e o término previsto. Antes o nome comprido saía cortado e empurrava a situação para fora, a máquina parada não dizia a OP e o operador não aparecia. A letra é a maior com que todos os cartões cabem, igual em todos, também em TV 4K e em TV em pé. A máquina que parou de publicar sai como **Sem sinal**, e não como parada há dias. O painel ligado que ainda não fez nenhum ciclo sai como **Ociosa**, e a extrusora com a coleta atrasada vale pela última rotação publicada; no Ao vivo, as duas apareciam como Sem sinal. Quem abre a TV ou outra página sem estar logado volta para ela depois do login: antes caía na página inicial. Detalhes em [docs/MES.md](docs/MES.md) (Tela de TV)
 

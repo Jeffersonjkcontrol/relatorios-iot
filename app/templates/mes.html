@@ -391,16 +391,19 @@ function grade() {
   $('grade').innerHTML = lista.map(m => {
     const op = m.op, p = m.parada, ex = m.extrusora;      // extrusora: rpm e kg/h no lugar do ciclo
     const barra = op && op.pct != null ? `<div class="prog"><i style="width:${op.pct}%"></i></div>` : '';
+    const daOp = op ? fmtQtd(op.boas, op.unidade) + (op.quantidade ? ' / ' + fmtQtd(op.quantidade, op.unidade) : '') : '';
+    const dividida = op && op.aqui.boas !== op.boas;      // a OP também rodou em outra máquina
     return `<div class="live-card live-card-${LIVE[m.status]}">
       <div class="live-card-head"><div><div class="live-card-name">${esc(m.nome)}</div>
         <div class="live-card-label">${op ? 'OP ' + esc(op.numero) : 'sem OP'}</div></div>
         <span class="live-status-badge live-${LIVE[m.status]}">${ROTULO[m.status]}</span></div>
       <div class="live-card-val">${ex ? `${ex.rpm == null ? '—' : num(Math.round(ex.rpm))}<span class="live-card-unit">rpm</span>`
         : `${m.ciclo_s == null ? '—' : m.ciclo_s.toFixed(1).replace('.', ',')}<span class="live-card-unit">s</span>`}</div>
-      <div class="live-card-meta"><span>${temKg(m.producao_dia) ? fmtTotais(m.producao_dia) : num(m.pecas_dia) + ' peças'} hoje</span><span>${op ? fmtQtd(op.boas, op.unidade) + (op.quantidade ? ' / ' + fmtQtd(op.quantidade, op.unidade) : '') : ''}</span></div>
+      <div class="live-card-meta"><span>${temKg(m.producao_dia) ? fmtTotais(m.producao_dia) : num(m.pecas_dia) + ' peças'} hoje</span><span>${dividida ? fmtQtd(op.aqui.boas, op.unidade) + ' nesta OP' : daOp}</span></div>
       ${barra}
       <div class="live-card-foot">${p ? `Parada há ${dur(p.duracao_s)} — <strong>${esc(p.nome)}</strong><br>` : ''}
         ${ex ? rodapeExtrusora(ex) : ''}
+        ${dividida ? `OP inteira: ${daOp}<br>` : ''}
         ${op && op.produto ? esc(op.produto) + '<br>' : ''}
         ${m.operador ? 'Operador: ' + esc(m.operador.nome || m.operador.codigo) : ''}</div></div>`;
   }).join('') || '<div class="live-loading">Nenhuma máquina nesse filtro.</div>';

@@ -172,7 +172,10 @@ Estados: planejada → liberada → em produção ⇄ pausada → concluída (ou
 
 - Outra OP apontada na mesma máquina: a anterior fica **pausada**, ou **concluída**
   se já atingiu a quantidade planejada.
-- A mesma OP pode rodar em mais de uma máquina ao mesmo tempo.
+- A mesma OP pode rodar em mais de uma máquina ao mesmo tempo. O cartão de cada uma
+  mostra as peças e o refugo **dela**; o total da OP, com a meta, aparece à parte.
+- A OP só sai de "em produção" quando sai de todas as máquinas. Se uma delas parou de
+  publicar com a OP aberta, desmarque-a em Configurações → Coleta MES: a OP segue nas outras.
 - OP pausada que não volta à máquina em 7 dias é encerrada sozinha (`auto_concluir_dias`).
 - Cartão batido de novo reabre uma OP concluída.
 
@@ -439,7 +442,9 @@ O cartão mostra:
 - a **situação**, na cor do topo (verde produzindo, vermelho parada, amarelo ociosa,
   cinza sem sinal), e há quanto tempo a máquina está parada, ociosa ou sem sinal
 - o **motivo** da parada
-- a **OP** e o produto, com as peças boas, a meta e a barra de quanto já saiu
+- a **OP** e o produto, com as peças boas, a meta e a barra de quanto já saiu. Se a
+  mesma OP roda em mais de uma máquina, "1.145 pç aqui" é o que esta fez, e "53% da OP"
+  e a barra são da OP inteira
 - o **operador**: o último crachá, que vale por 24 h
 - o último **ciclo**, a produção de **hoje** e o **término** previsto, em rosa quando
   passa da entrega
@@ -454,14 +459,19 @@ numa TV Full HD cabem até 18 por tela. No endereço dá para mudar:
 - `?ordem=situacao` — paradas primeiro, depois ociosas, produzindo e sem sinal
 
 Exige login: entre uma vez no navegador da TV com um usuário só de consulta
-(papel **operador**), e ela volta para esta tela. O prefixo comum dos nomes
-("Fábrica inj01" → "inj01") é omitido para o número ficar legível de longe.
+(papel **operador**), e ela volta para esta tela. O login vale os dias escolhidos em
+Admin → **Sessão dos usuários** (7, se ninguém mudou); depois disso a TV cai na tela de
+entrada. Para ela passar meses sem pedir senha, escolha um prazo maior **antes** de entrar
+nela: a mudança vale para os próximos logins, os de todos os usuários.
+
+O prefixo comum dos nomes ("Fábrica inj01" → "inj01") é omitido para o número ficar
+legível de longe.
 
 Os dados são os do **Ao vivo** (`/live`): o que a coleta trouxe, com as últimas leituras
 da plataforma por cima. Por isso a máquina que parou de publicar sai como "Sem sinal" e
-não como parada, que é o que a Fábrica mostra. O Ao vivo traz ainda o molde, o refugo, o
-ciclo típico e as máquinas que estão fora do MES. Ver a seção `/live` em
-[DOCUMENTACAO.md](../DOCUMENTACAO.md).
+não como parada, que é o que a Fábrica mostra; depois de 24 h, a OP que ficou aberta nela
+também sai do cartão. O Ao vivo traz ainda o molde, o refugo, o ciclo típico e as máquinas
+que estão fora do MES. Ver a seção `/live` em [DOCUMENTACAO.md](../DOCUMENTACAO.md).
 
 - **Um dispositivo que não é máquina** (medidor de água, placa de teste) está na TV:
   desmarque em Configurações → Coleta MES.

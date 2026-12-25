@@ -39,7 +39,7 @@ from app.ai.knowledge import (
 )
 from app.auth import (
     User, current_user, require_user, require_gestor, require_perm,
-    create_session_cookie, COOKIE_NAME,
+    set_session_cookie, COOKIE_NAME,
 )
 from app.auth.db import (
     list_users, create_user, delete_user as auth_delete_user,
@@ -304,15 +304,11 @@ async def do_login(
     if user.must_change_password:
         # cria sessão temporária só pra permitir troca de senha
         resp = RedirectResponse(url="/login?must_change=1", status_code=303)
-        resp.set_cookie(COOKIE_NAME, create_session_cookie(user.username),
-                        httponly=True, samesite="lax", max_age=600)
+        set_session_cookie(resp, user.username, 600)
         return resp
 
     resp = RedirectResponse(url=_destino(next), status_code=303)
-    from app.admin import get_session_max_age_days
-    max_age = get_session_max_age_days() * 24 * 3600
-    resp.set_cookie(COOKIE_NAME, create_session_cookie(user.username),
-                    httponly=True, samesite="lax", max_age=max_age)
+    set_session_cookie(resp, user.username)
     return resp
 
 
@@ -332,10 +328,7 @@ async def do_change_password(
     except ValueError as e:
         return RedirectResponse(url=f"/login?must_change=1&error={str(e)}", status_code=303)
     resp = RedirectResponse(url="/", status_code=303)
-    from app.admin import get_session_max_age_days
-    max_age = get_session_max_age_days() * 24 * 3600
-    resp.set_cookie(COOKIE_NAME, create_session_cookie(user.username),
-                    httponly=True, samesite="lax", max_age=max_age)
+    set_session_cookie(resp, user.username)
     return resp
 
 

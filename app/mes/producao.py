@@ -106,10 +106,16 @@ def estado_maquinas() -> list[dict]:
         for r in c.execute(f"SELECT k.maquina_id, {_TIPO} AS un, SUM(k.pecas) FROM contagens k {_COM_PRODUTO} "
                            f"WHERE k.ref_ms >= ? GROUP BY k.maquina_id, un", (ini_dia,)):
             dia.setdefault(r[0], {})[r[1]] = r[2]
+        # A OP pode ter rodado em mais de uma máquina: a produção dela é uma, e a de cada máquina, outra
+        # (o + faz a busca ser pela OP, que tem poucas linhas, e não pelo histórico da máquina)
         ops = {r["maquina_id"]: r for r in c.execute("""
             SELECT e.maquina_id, e.inicio_ms, o.id, o.numero, o.quantidade, o.qtd_produzida, o.qtd_refugo,
                    o.ciclo_padrao_s, p.codigo AS produto_codigo, p.descricao AS produto_descricao,
-                   p.unidade AS produto_unidade, o.unidade AS unidade_op
+                   p.unidade AS produto_unidade, o.unidade AS unidade_op,
+                   COALESCE((SELECT SUM(l.pecas) FROM lotes l
+                              WHERE l.ordem_id = o.id AND +l.maquina_id = e.maquina_id), 0) AS feitas_aqui,
+                   COALESCE((SELECT SUM(r.quantidade) FROM refugos r
+                              WHERE r.ordem_id = o.id AND +r.maquina_id = e.maquina_id), 0) AS refugo_aqui
             FROM ordem_execucoes e JOIN ordens o ON o.id = e.ordem_id
             LEFT JOIN produtos p ON p.id = o.produto_id WHERE e.fim_ms IS NULL""")}
         operadores = {r["maquina_id"]: r for r in c.execute(
@@ -165,12 +171,17 @@ def estado_maquinas() -> list[dict]:
         if op:
             un = unidades.da_linha(op["produto_unidade"], op["unidade_op"])
             boas = unidades.arredondar(max(0, op["qtd_produzida"] - op["qtd_refugo"]), un)
+            daqui = unidades.arredondar(max(0, op["feitas_aqui"] - op["refugo_aqui"]), un)
+            if abs(daqui - boas) < 0.01:                   # em kg, a mesma soma pode arredondar para lados opostos
+                daqui = boas
             item["op"] = {
                 "id": op["id"], "numero": op["numero"], "inicio_ms": op["inicio_ms"],
                 "produto": op["produto_descricao"] or op["produto_codigo"],
                 "quantidade": op["quantidade"], "boas": boas, "unidade": un, "sigla": unidades.sigla(un),
                 "pct": round(min(100, boas / op["quantidade"] * 100), 1) if op["quantidade"] else None,
                 "ciclo_padrao_s": op["ciclo_padrao_s"],
+                # `boas` e `pct` são da OP inteira; aqui, o que esta máquina fez dela
+                "aqui": {"boas": daqui, "refugo": unidades.arredondar(op["refugo_aqui"], un)},
             }
         out.append(item)
     return out

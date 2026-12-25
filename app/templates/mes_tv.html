@@ -131,12 +131,14 @@
     const op = m.op, n = m.contador;
     if (!op && !n && m.status === 'sem_dados') return '';
     const comMeta = op && op.pct != null;
+    const dividida = op && op.boas != null && op.aqui.boas !== op.boas;      // a OP também rodou em outra máquina
     let feito = '', de = '';
-    if (op && op.boas != null) [feito, de] = [num(op.boas, 1), op.quantidade ? 'de ' + qtd(op) : esc(op.sigla) + ' nesta OP'];
+    if (dividida) [feito, de] = [num(op.aqui.boas, 1), esc(op.sigla) + ' aqui'];
+    else if (op && op.boas != null) [feito, de] = [num(op.boas, 1), op.quantidade ? 'de ' + qtd(op) : esc(op.sigla) + ' nesta OP'];
     else if (n) [feito, de] = [num(n.pecas), op ? 'pç desde o cartão' : 'pç no contador'];
     return `<div class="op corta">${op ? `<b>OP ${esc(op.numero)}</b> ${esc(op.produto)}` : 'Sem OP'}</div>`
-      + (feito ? `<div class="qtd"${aperta(feito.length + de.length, comMeta ? 18 : 22)}><span class="corta"><b>${feito}</b> ${de}</span>
-          ${comMeta ? `<b class="pct">${Math.floor(op.pct)}%</b>` : ''}</div>` : '')
+      + (feito ? `<div class="qtd"${aperta(feito.length + de.length, !comMeta ? 22 : dividida ? 14 : 18)}><span class="corta"><b>${feito}</b> ${de}</span>
+          ${comMeta ? `<b class="pct">${Math.floor(op.pct)}%${dividida ? ' <small>da OP</small>' : ''}</b>` : ''}</div>` : '')
       + (comMeta ? `<div class="barra"><i style="width:${op.pct}%"></i></div>` : '');
   }
 
