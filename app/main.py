@@ -18,7 +18,7 @@ from app.clients import PlatformClient, date_to_ms, make_client
 from app.reports.csv_report import build_csv
 from app.reports.pdf_report import build_pdf
 from app.reports.pdf_oee import build_pdf_oee
-from app.reports.pdf_paradas import build_pdf_paradas
+from app.reports.pdf_paradas import MAX_EVENTOS_PDF, build_pdf_paradas
 from app.oee import compute_oee, to_dict as oee_to_dict
 from app.transforms import format_value, get_transform
 from app.ai import db as ai_db
@@ -26,7 +26,7 @@ from app.ai.agent import run_turn, deserialize_messages
 from app.ai.providers import list_providers
 from app.live import ao_vivo, variaveis_no_cartao
 from app.moldes import aggregate_moldes
-from app.paradas import analyze_paradas
+from app.paradas import MaquinaDesconhecida, analisar as analisar_paradas
 from app.cadastros import list_codigos, create_codigo, delete_codigo
 from app.admin import (
     is_maintenance_mode, set_maintenance_mode, get_maintenance_msg,
@@ -731,24 +731,22 @@ async def api_moldes(platform: str, variable: str = "ciclo", days: int = 7):
 # ============================================================
 @app.get("/paradas", response_class=HTMLResponse)
 async def page_paradas(request: Request):
-    return templates.TemplateResponse("paradas.html", tctx(request, current_page="paradas"))
+    return templates.TemplateResponse("paradas.html", tctx(
+        request, current_page="paradas", mes_ativo=mes_config.mes_ativo()))
+
+
+async def _paradas(periodo: str, maquina: str, limite: int) -> dict:
+    try:
+        return await analisar_paradas(periodo, maquina, limite)
+    except MaquinaDesconhecida as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
 
 
 @app.get("/api/paradas")
-async def api_paradas(
-    platform: str,
-    device: str | None = None,
-    days: int = 7,
-    var_parada: str = "parada",
-    var_motivo: str = "maq_rfid",
-    var_func: str = "fun_rfid",
-):
-    try:
-        return await analyze_paradas(
-            platform, device or None, days, var_parada, var_motivo, var_func,
-        )
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+async def api_paradas(periodo: str = "7d", maquina: str = ""):
+    return await _paradas(periodo, maquina, limite=300)
 
 
 @app.get("/cadastros", response_class=HTMLResponse)
@@ -785,24 +783,14 @@ async def cadastros_delete(cid: int, user: User = Depends(require_perm("legenda"
 
 @app.post("/relatorio_paradas")
 async def relatorio_paradas(
-    platform: str = Form(...),
-    days: int = Form(7),
-    device: str = Form(""),
+    periodo: str = Form("7d"),
+    maquina: str = Form(""),
     _perm: User = Depends(require_perm("relatorios")),
 ):
-    try:
-        data = await analyze_paradas(platform, device or None, days)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Erro ao buscar dados: {e}")
-
-    platform_label = next(
-        (p["label"] for p in PLATFORMS if p["id"] == platform), platform
-    )
-    content = build_pdf_paradas(data, platform_label)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    fname = f"paradas_{platform}_{device or 'todas'}_{stamp}.pdf"
+    data = await _paradas(periodo, maquina, limite=MAX_EVENTOS_PDF)
+    fname = f"paradas_{datetime.now():%Y%m%d_%H%M%S}.pdf"
     return Response(
-        content=content,
+        content=build_pdf_paradas(data, PLATFORMS[0]["label"]),
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{fname}"'},
     )

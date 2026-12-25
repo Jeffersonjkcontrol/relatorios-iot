@@ -262,15 +262,6 @@ def nome_do_codigo(tipo: str, codigo) -> str | None:
     return row["nome"] if row else None
 
 
-def categoria_map() -> dict[str, str]:
-    """Mapa codigo->categoria (só motivos ativos)."""
-    with get_conn() as c:
-        rows = c.execute(
-            "SELECT codigo, categoria FROM rfid_codigos WHERE tipo = 'motivo' AND ativo = 1"
-        ).fetchall()
-    return {r["codigo"]: (r["categoria"] or "") for r in rows}
-
-
 def motivos_info() -> dict[str, dict]:
     """Legenda completa dos eventos de máquina: codigo -> {nome, categoria, classe, cor}."""
     return {

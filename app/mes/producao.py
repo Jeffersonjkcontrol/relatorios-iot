@@ -29,6 +29,7 @@ from app.mes.unidades import KG, PC
 
 HORA_MS = 3600 * 1000
 SEM_MOTIVO = "Sem motivo apontado"
+SEM_CRACHA = "Sem crachá"
 _TIPO = unidades.sql_tipo("pr", ordem="o", contagem="k")       # PC/KG da contagem (extrusora: kg)
 _TIPO_REFUGO = unidades.sql_tipo("pr", ordem="o", maquina="q")   # PC/KG do refugo
 _COM_PRODUTO = "LEFT JOIN ordens o ON o.id = k.ordem_id LEFT JOIN produtos pr ON pr.id = o.produto_id"
@@ -36,7 +37,7 @@ _COM_PRODUTO = "LEFT JOIN ordens o ON o.id = k.ordem_id LEFT JOIN produtos pr ON
 
 # -------------------------------------------------------------------- período
 def resolver_periodo(nome: str = "hoje", inicio: str = "", fim: str = "") -> dict:
-    """Converte 'hoje' | 'ontem' | 'turno' | '7d' | '30d' | datas em janela [ini, fim)."""
+    """Converte 'hoje' | 'ontem' | 'turno' | '7d' | '30d' | '90d' | datas em janela [ini, fim)."""
     turnos = cadastros.turnos_ativos()
     agora = agora_ms()
     hoje = tempo.dia_fabril(agora, turnos)
@@ -55,7 +56,7 @@ def resolver_periodo(nome: str = "hoje", inicio: str = "", fim: str = "") -> dic
         else:
             ini, fim_ms = tempo.janela_dia(hoje, turnos)
             rotulo = "Hoje (fora de turno)"
-    elif nome in ("7d", "30d"):
+    elif nome in ("7d", "30d", "90d"):
         dias = int(nome[:-1])
         ini = tempo.janela_dia(tempo.somar_dias(hoje, -(dias - 1)), turnos)[0]
         fim_ms = tempo.janela_dia(hoje, turnos)[1]
@@ -73,13 +74,14 @@ def _legenda() -> dict[str, dict]:
 
 def descrever_motivo(codigo: str | None, legenda: dict[str, dict]) -> dict:
     if codigo is None:
-        return {"codigo": None, "nome": SEM_MOTIVO, "classe": "parada", "cor": "#94a3b8", "cadastrado": True}
+        return {"codigo": None, "nome": SEM_MOTIVO, "categoria": "", "classe": "parada", "cor": "#94a3b8",
+                "cadastrado": True}
     info = legenda.get(codigo)
     if info:
-        return {"codigo": codigo, "nome": info["nome"], "classe": info["classe"], "cor": info["cor"],
-                "cadastrado": True}
-    return {"codigo": codigo, "nome": f"Código {codigo} (sem nome)", "classe": "parada", "cor": "#ef4444",
-            "cadastrado": False}
+        return {"codigo": codigo, "nome": info["nome"], "categoria": info["categoria"], "classe": info["classe"],
+                "cor": info["cor"], "cadastrado": True}
+    return {"codigo": codigo, "nome": f"Código {codigo} (sem nome)", "categoria": "", "classe": "parada",
+            "cor": "#ef4444", "cadastrado": False}
 
 
 # --------------------------------------------------------- estado das máquinas
@@ -246,43 +248,65 @@ def _paradas_no_periodo(c, ini_ms: int, ate_ms: int, maquina_id: int | None = No
 
 
 def paradas(ini_ms: int, fim_ms: int, maquina_id: int | None = None, limite: int = 500) -> dict:
-    """Eventos do período (duração recortada na janela) + Pareto por motivo."""
+    """As paradas do período no MES (ver `somar_paradas`)."""
     ate = min(fim_ms, agora_ms())
-    legenda = _legenda()
-    nomes_func = resolve_map("funcionario")
     with get_conn() as c:
         linhas = _paradas_no_periodo(c, ini_ms, ate, maquina_id)
-    eventos, por_motivo, por_classe = [], {}, {}
-    total_s = 0.0
+    return somar_paradas(linhas, ini_ms, ate, limite)
+
+
+def somar_paradas(linhas, ini_ms: int, ate_ms: int, limite: int = 500) -> dict:
+    """Eventos (duração recortada na janela) + totais por motivo, por máquina e por funcionário.
+
+    `linhas`: as da tabela `paradas`, ou as reconstruídas da plataforma com os mesmos campos (app/paradas.py)."""
+    legenda = _legenda()
+    nomes_func = resolve_map("funcionario")
+    eventos, por_motivo, por_classe, por_maquina, por_funcionario = [], {}, {}, {}, {}
+    total_s, abertas = 0.0, 0
     for p in linhas:
-        fim = p["fim_ms"] if p["fim_ms"] is not None else ate
-        dur = max(0, min(fim, ate) - max(p["inicio_ms"], ini_ms)) / 1000
+        fim = p["fim_ms"] if p["fim_ms"] is not None else ate_ms
+        dur = max(0, min(fim, ate_ms) - max(p["inicio_ms"], ini_ms)) / 1000
         desc = descrever_motivo(p["motivo_codigo"], legenda)
         if desc["classe"] == "producao":
             continue
         total_s += dur
-        chave = desc["codigo"] or ""
-        ag = por_motivo.setdefault(chave, {**desc, "ocorrencias": 0, "tempo_s": 0.0})
-        ag["ocorrencias"] += 1
-        ag["tempo_s"] += dur
+        abertas += p["fim_ms"] is None
         por_classe[desc["classe"]] = por_classe.get(desc["classe"], 0) + dur
+        cod = p["funcionario_codigo"]
+        nome = nomes_func.get(cod)
+        motivo = por_motivo.setdefault(desc["codigo"] or "", {**desc, "ocorrencias": 0, "tempo_s": 0.0})
+        maquina = por_maquina.setdefault(p["maquina_id"], {
+            "maquina": p["maquina_nome"], "ocorrencias": 0, "tempo_s": 0.0, "maior_s": 0.0})
+        pessoa = por_funcionario.setdefault(cod or "", {
+            "codigo": cod, "nome": nome or (f"Código {cod} (sem nome)" if cod else SEM_CRACHA),
+            "cadastrado": bool(nome or not cod), "ocorrencias": 0, "tempo_s": 0.0})
+        for ag in (motivo, maquina, pessoa):
+            ag["ocorrencias"] += 1
+            ag["tempo_s"] += dur
+        maquina["maior_s"] = max(maquina["maior_s"], dur)
         if len(eventos) < limite:
             eventos.append({
                 "id": p["id"], "maquina_id": p["maquina_id"], "maquina": p["maquina_nome"],
                 "inicio_ms": p["inicio_ms"], "fim_ms": p["fim_ms"], "duracao_s": round(dur),
                 "em_andamento": p["fim_ms"] is None, "motivo": desc,
                 "motivo_origem": p["motivo_origem"], "ordem": p["ordem_numero"],
-                "funcionario": nomes_func.get(p["funcionario_codigo"]) or p["funcionario_codigo"],
+                "funcionario": nome or cod,
             })
     pareto = sorted(por_motivo.values(), key=lambda m: -m["tempo_s"])
     for m in pareto:
         m["pct"] = round(m["tempo_s"] / total_s * 100, 1) if total_s else 0
         m["tempo_s"] = round(m["tempo_s"])
+    for ag in (*por_maquina.values(), *por_funcionario.values()):
+        ag["tempo_s"] = round(ag["tempo_s"])
+    for m in por_maquina.values():
+        m["maior_s"] = round(m["maior_s"])
     com_motivo = sum(m["ocorrencias"] for m in pareto if m["codigo"])
     n = sum(m["ocorrencias"] for m in pareto)
     return {
         "total": n, "tempo_s": round(total_s), "pct_apontadas": round(com_motivo / n * 100, 1) if n else None,
-        "por_classe": {k: round(v) for k, v in por_classe.items()}, "pareto": pareto, "eventos": eventos,
+        "em_andamento": abertas, "por_classe": {k: round(v) for k, v in por_classe.items()}, "pareto": pareto,
+        "por_maquina": sorted(por_maquina.values(), key=lambda m: -m["tempo_s"]),
+        "por_funcionario": sorted(por_funcionario.values(), key=lambda f: -f["ocorrencias"]), "eventos": eventos,
     }
 
 

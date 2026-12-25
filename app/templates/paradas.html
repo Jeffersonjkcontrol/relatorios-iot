@@ -4,207 +4,135 @@
 {% block content %}
 <div class="page-header">
   <h1>Análise de paradas</h1>
-  <p>Eventos de parada reconstruídos da variável <code>parada</code>, com motivo (<code>maq_rfid</code>) e funcionário (<code>fun_rfid</code>) quando apontados.</p>
+  {% if mes_ativo %}
+  <p>As paradas das máquinas do MES, com o motivo, a OP e o funcionário. São as mesmas de <a href="/mes#paradas">Fábrica → Paradas</a>{% if pode.apontar %}, onde você aponta o motivo que faltou{% endif %}.</p>
+  {% else %}
+  <p>As paradas lidas da plataforma, com o motivo e o funcionário dos cartões. Com o MES ligado, entram também a OP e o motivo apontado na tela.</p>
+  {% endif %}
 </div>
 
-<div class="card">
-  <form id="paradas-form" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: end;">
-    <label style="flex: 0 0 140px;">
-      Período
-      <select id="p-days">
-        <option value="1">Hoje (24h)</option>
-        <option value="7" selected>Últimos 7 dias</option>
-        <option value="30">Últimos 30 dias</option>
-        <option value="90">Últimos 90 dias</option>
-      </select>
-    </label>
-    <label style="flex: 0 0 200px;">
-      Máquina (opcional)
-      <input type="text" id="p-device" list="devices-list" placeholder="todas">
-      <datalist id="devices-list"></datalist>
-    </label>
-    <button type="button" class="btn-primary" id="p-btn">Atualizar</button>
-    <button type="button" class="btn-secondary" id="p-pdf" disabled>Baixar PDF</button>
-    <span class="status" id="p-status" style="margin-left: auto;"></span>
-  </form>
+<form class="card" method="post" action="/relatorio_paradas" target="_blank"
+      style="display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:flex-end;">
+  <label style="flex: 0 0 180px;">Período
+    <select name="periodo" id="p-periodo">
+      <option value="hoje">Hoje</option>
+      <option value="turno">Turno atual</option>
+      <option value="ontem">Ontem</option>
+      <option value="7d" selected>Últimos 7 dias</option>
+      <option value="30d">Últimos 30 dias</option>
+      <option value="90d">Últimos 90 dias</option>
+    </select>
+  </label>
+  <label style="flex: 0 1 260px;">Máquina
+    <select name="maquina" id="p-maquina"><option value="">Todas</option></select>
+  </label>
+  <button type="button" class="btn-primary" id="p-btn">Atualizar</button>
+  {% if pode.relatorios %}<button type="submit" class="btn-secondary" id="p-pdf">Baixar PDF</button>{% endif %}
+  <span class="status" id="p-status" style="margin-left:auto;"></span>
+</form>
+
+<div class="stats-grid" id="p-kpis"></div>
+
+<div class="card hidden" id="p-motivos">
+  <h2 class="card-titulo">Tempo parado por motivo</h2>
+  <div id="p-pareto"></div>
+  <p class="hint" id="p-dica"></p>
 </div>
 
-<div id="p-summary"></div>
-
-<div class="card hidden" id="p-motivos-card">
-  <h2 style="margin: 0 0 var(--space-3); font-size: var(--fs-lg); font-weight: 600;">Pareto por motivo</h2>
-  <div id="p-motivos"></div>
-</div>
-
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--space-4);">
-  <div class="card hidden" id="p-maquinas-card">
-    <h2 style="margin: 0 0 var(--space-3); font-size: var(--fs-lg); font-weight: 600;">Por máquina</h2>
-    <div id="p-maquinas"></div>
+<div id="p-detalhes" class="hidden">
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--space-4);">
+    <div class="card">
+      <h2 class="card-titulo">Por máquina</h2>
+      <table class="moldes-table"><thead><tr>
+        <th>Máquina</th><th class="num">Paradas</th><th class="num">Tempo</th><th class="num">Maior</th>
+      </tr></thead><tbody id="p-maquinas"></tbody></table>
+    </div>
+    <div class="card">
+      <h2 class="card-titulo">Por funcionário na máquina</h2>
+      <table class="moldes-table"><thead><tr>
+        <th>Funcionário</th><th class="num">Paradas</th><th class="num">Tempo</th><th class="num">Médio</th>
+      </tr></thead><tbody id="p-funcionarios"></tbody></table>
+    </div>
   </div>
-  <div class="card hidden" id="p-funcionarios-card">
-    <h2 style="margin: 0 0 var(--space-3); font-size: var(--fs-lg); font-weight: 600;">Por funcionário</h2>
-    <div id="p-funcionarios"></div>
-  </div>
-</div>
-
-<div class="card hidden" id="p-eventos-card">
-  <h2 style="margin: 0 0 var(--space-3); font-size: var(--fs-lg); font-weight: 600;">Eventos <span class="hint" id="p-eventos-count"></span></h2>
-  <div class="table-wrap" style="max-height: 480px;">
-    <table class="moldes-table">
-      <thead>
-        <tr><th>Máquina</th><th>Início</th><th>Fim</th><th>Duração</th><th>Motivo</th><th>Funcionário</th></tr>
-      </thead>
-      <tbody id="p-eventos"></tbody>
-    </table>
+  <div class="card">
+    <h2 class="card-titulo">Eventos <span class="hint" id="p-n"></span></h2>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr>
+      <th>Máquina</th><th class="num">Início</th><th class="num">Fim</th><th class="num">Duração</th><th>Motivo</th><th>OP</th><th>Funcionário</th>
+    </tr></thead><tbody id="p-eventos"></tbody></table></div>
   </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  const { jget, setDatalist, currentPlatform } = window.app;
-  const platform = currentPlatform();
-
-  const $days = document.getElementById('p-days');
-  const $device = document.getElementById('p-device');
-  const $btn = document.getElementById('p-btn');
-  const $pdf = document.getElementById('p-pdf');
-  const $status = document.getElementById('p-status');
-
-  function fmtDur(s) {
+  const { jget } = window.app;
+  const MES = {{ 'true' if mes_ativo else 'false' }}, LEGENDA = {{ 'true' if pode.legenda else 'false' }};
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const TIPO = {parada: 'Parada', setup: 'Setup', planejada: 'Planejada'};
+  const pct = v => v == null ? '—' : String(v).replace('.', ',') + '%';
+  const quando = ms => new Date(ms).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+  function dur(s) {
     if (s < 60) return s.toFixed(0) + ' s';
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    if (h > 0) return `${h}h ${String(m).padStart(2,'0')}m`;
-    const ss = Math.floor(s % 60);
-    return `${m}m ${String(ss).padStart(2,'0')}s`;
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+    return `${m}m ${String(Math.floor(s % 60)).padStart(2, '0')}s`;
   }
-  function fmtDT(ms) {
-    return new Date(ms).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
-  }
-  function pct(v) { return v.toFixed(1).replace('.', ',') + '%'; }
+  const stat = (lbl, val) => `<div class="stat"><span class="lbl">${lbl}</span><span class="val">${val}</span></div>`;
 
-  async function loadDevices() {
+  let pedido = 0;
+  async function atualizar() {
+    const este = ++pedido;
+    $('p-status').textContent = MES ? 'Carregando…' : 'Lendo a plataforma (pode levar 10 a 30 s)…';
     try {
-      const list = await jget(`/api/devices?platform=${encodeURIComponent(platform)}`);
-      setDatalist(document.getElementById('devices-list'), list.map(d => ({ value: d.label, text: d.name })));
-    } catch {}
-  }
-
-  async function refresh() {
-    $btn.disabled = true;
-    $pdf.disabled = true;
-    $status.textContent = 'Analisando paradas (pode levar 10-30s)…';
-    try {
-      const params = new URLSearchParams({ platform, days: $days.value });
-      if ($device.value) params.set('device', $device.value);
-      const d = await jget(`/api/paradas?${params}`);
-      render(d);
-      $pdf.disabled = false;
-      $status.textContent = `${d.maquinas_com_paradas} de ${d.maquinas_consultadas} máquinas com paradas`;
+      const d = await jget('/api/paradas?' + new URLSearchParams({periodo: $('p-periodo').value, maquina: $('p-maquina').value}));
+      if (este === pedido) mostrar(d);        // trocou o filtro no meio: vale o último
     } catch (e) {
-      $status.textContent = `Erro: ${e.message}`;
-    } finally {
-      $btn.disabled = false;
+      if (este === pedido) $('p-status').textContent = 'Erro: ' + e.message;
     }
   }
 
-  function render(d) {
-    const s = d.summary;
-    document.getElementById('p-summary').innerHTML = `
-      <div class="stats-grid">
-        <div class="stat"><span class="lbl">Total de paradas</span><span class="val">${s.total_paradas}</span></div>
-        <div class="stat"><span class="lbl">Tempo total parado</span><span class="val">${fmtDur(s.tempo_total_s)}</span></div>
-        <div class="stat"><span class="lbl">Tempo médio</span><span class="val">${fmtDur(s.tempo_medio_s)}</span></div>
-        <div class="stat"><span class="lbl">Com motivo apontado</span><span class="val">${pct(s.pct_com_motivo)}</span></div>
-        <div class="stat"><span class="lbl">Em andamento</span><span class="val">${s.em_andamento}</span></div>
-        <div class="stat"><span class="lbl">Motivo campeão</span><span class="val" style="font-size: var(--fs-sm);">${s.motivo_campeao || '—'}</span></div>
-      </div>
-    `;
+  function mostrar(d) {
+    const escolhida = $('p-maquina').value;
+    $('p-maquina').innerHTML = '<option value="">Todas</option>' +
+      d.maquinas.map(m => `<option value="${esc(m.id)}">${esc(m.nome)}</option>`).join('');
+    $('p-maquina').value = escolhida;
+    $('p-status').textContent = d.maquina ? '' : `${d.por_maquina.length} de ${d.maquinas.length} máquinas com parada`;
 
-    // Pareto por motivo (barra de % do tempo)
-    const mc = document.getElementById('p-motivos-card');
-    if (d.por_motivo.length) {
-      mc.classList.remove('hidden');
-      document.getElementById('p-motivos').innerHTML = d.por_motivo.map(m => `
-        <div style="margin-bottom: 10px;">
-          <div style="display: flex; justify-content: space-between; font-size: var(--fs-sm); margin-bottom: 3px;">
-            <span><strong>${m.motivo}</strong>${m.categoria ? ` <span class="badge">${m.categoria}</span>` : ''}</span>
-            <span style="color: var(--text-subtle);">${m.count}× · ${fmtDur(m.tempo_s)} · ${pct(m.pct_tempo)}</span>
-          </div>
-          <div style="height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden;">
-            <div style="height: 100%; width: ${Math.max(m.pct_tempo, 1)}%; background: var(--kpi-primary-grad); border-radius: 4px;"></div>
-          </div>
-        </div>
-      `).join('');
-    } else { mc.classList.add('hidden'); }
+    $('p-kpis').innerHTML =
+      stat('Paradas', d.total + (d.em_andamento ? ` <span class="hint">${d.em_andamento} em andamento</span>` : '')) +
+      stat('Tempo parado', dur(d.tempo_s)) + stat('Tempo médio', d.total ? dur(d.tempo_s / d.total) : '—') +
+      stat('Com motivo apontado', pct(d.pct_apontadas)) + stat('Em setup', dur(d.por_classe.setup || 0)) +
+      stat('Planejadas', dur(d.por_classe.planejada || 0));
 
-    // Por máquina
-    const qc = document.getElementById('p-maquinas-card');
-    if (d.por_maquina.length) {
-      qc.classList.remove('hidden');
-      document.getElementById('p-maquinas').innerHTML =
-        '<table class="moldes-table"><thead><tr><th>Máquina</th><th>Paradas</th><th>Tempo</th><th>Maior</th></tr></thead><tbody>' +
-        d.por_maquina.map(m => `
-          <tr><td><strong>${m.name}</strong></td>
-          <td class="num">${m.count}</td>
-          <td class="num">${fmtDur(m.tempo_s)}</td>
-          <td class="num">${fmtDur(m.maior_s)}</td></tr>
-        `).join('') + '</tbody></table>';
-    } else { qc.classList.add('hidden'); }
+    $('p-pareto').innerHTML = d.pareto.map(m => `<div class="pareto-linha">
+        <div class="pareto-topo"><span><strong>${esc(m.nome)}</strong> <span class="chip">${TIPO[m.classe]}</span>${
+          m.categoria && m.categoria !== TIPO[m.classe] ? ` <span class="chip">${esc(m.categoria)}</span>` : ''}</span>
+          <span class="hint">${m.ocorrencias}× · ${dur(m.tempo_s)} · ${pct(m.pct)}</span></div>
+        <div class="pareto-trilho"><i style="width:${Math.max(m.pct, 0.5)}%"></i></div></div>`).join('') ||
+      '<p class="hint">Nenhuma parada no período.</p>';
+    const falta = [[d.pareto, 'código(s) de parada', 'paradas'], [d.por_funcionario, 'matrícula(s)', 'funcionarios']]
+      .map(([lista, nome, aba]) => [lista.filter(x => !x.cadastrado).length, nome, aba]).filter(([n]) => n)
+      .map(([n, nome, aba]) => `${n} ${nome} sem nome${LEGENDA ? ` (<a href="/config#${aba}">cadastrar</a>)` : ''}`);
+    $('p-dica').innerHTML = falta.join(' · ');
+    $('p-motivos').classList.remove('hidden');
+    $('p-detalhes').classList.toggle('hidden', !d.total);
 
-    // Por funcionário
-    const fc = document.getElementById('p-funcionarios-card');
-    if (d.por_funcionario.length) {
-      fc.classList.remove('hidden');
-      document.getElementById('p-funcionarios').innerHTML =
-        '<table class="moldes-table"><thead><tr><th>Funcionário</th><th>Paradas</th><th>Tempo médio</th></tr></thead><tbody>' +
-        d.por_funcionario.map(f => `
-          <tr><td><strong>${f.funcionario}</strong></td>
-          <td class="num">${f.count}</td>
-          <td class="num">${fmtDur(f.tempo_medio_s)}</td></tr>
-        `).join('') + '</tbody></table>';
-    } else { fc.classList.add('hidden'); }
+    $('p-maquinas').innerHTML = d.por_maquina.map(m => `<tr><td><strong>${esc(m.maquina)}</strong></td>
+      <td class="num">${m.ocorrencias}</td><td class="num">${dur(m.tempo_s)}</td><td class="num">${dur(m.maior_s)}</td></tr>`).join('');
+    $('p-funcionarios').innerHTML = d.por_funcionario.map(f => `<tr><td><strong>${esc(f.nome)}</strong></td>
+      <td class="num">${f.ocorrencias}</td><td class="num">${dur(f.tempo_s)}</td><td class="num">${dur(f.tempo_s / f.ocorrencias)}</td></tr>`).join('');
 
-    // Eventos
-    const ec = document.getElementById('p-eventos-card');
-    if (d.eventos.length) {
-      ec.classList.remove('hidden');
-      const MAX = 300;
-      document.getElementById('p-eventos-count').textContent =
-        d.eventos.length > MAX ? `(mostrando ${MAX} de ${d.eventos.length})` : `(${d.eventos.length})`;
-      document.getElementById('p-eventos').innerHTML = d.eventos.slice(0, MAX).map(e => `
-        <tr>
-          <td><strong>${e.device_name}</strong></td>
-          <td class="num">${fmtDT(e.inicio_ms)}${e.inicio_truncado ? ' <span title="Parada começou antes do período">◂</span>' : ''}</td>
-          <td class="num">${e.em_andamento ? '<span class="badge">em andamento</span>' : fmtDT(e.fim_ms)}</td>
-          <td class="num">${fmtDur(e.duracao_s)}</td>
-          <td>${e.motivo}</td>
-          <td>${e.funcionario}</td>
-        </tr>
-      `).join('');
-    } else { ec.classList.add('hidden'); }
+    $('p-n').textContent = d.total > d.eventos.length ? `(as ${d.eventos.length} mais recentes de ${d.total})` : `(${d.total})`;
+    $('p-eventos').innerHTML = d.eventos.map(e => `<tr>
+      <td><strong>${esc(e.maquina)}</strong></td>
+      <td class="num">${quando(e.inicio_ms)}${e.inicio_ms <= d.periodo.ini_ms ? ' <span title="Começou antes do período: a duração conta só a parte de dentro dele">◂</span>' : ''}</td>
+      <td class="num">${e.em_andamento ? '<span class="chip chip-alerta">em andamento</span>' : quando(e.fim_ms)}</td>
+      <td class="num">${dur(e.duracao_s)}</td><td>${esc(e.motivo.nome)}</td>
+      <td>${esc(e.ordem)}</td><td>${esc(e.funcionario)}</td></tr>`).join('');
   }
 
-  function downloadPdf() {
-    const form = document.createElement('form');
-    form.method = 'POST';
-    form.action = '/relatorio_paradas';
-    form.target = '_blank';
-    const fields = { platform, days: $days.value, device: $device.value || '' };
-    for (const [k, v] of Object.entries(fields)) {
-      const i = document.createElement('input');
-      i.type = 'hidden'; i.name = k; i.value = v;
-      form.appendChild(i);
-    }
-    document.body.appendChild(form);
-    form.submit();
-    document.body.removeChild(form);
-  }
-
-  $btn.addEventListener('click', refresh);
-  $pdf.addEventListener('click', downloadPdf);
-  loadDevices();
-  refresh();
+  $('p-btn').onclick = $('p-periodo').onchange = $('p-maquina').onchange = atualizar;
+  atualizar();
 </script>
 {% endblock %}

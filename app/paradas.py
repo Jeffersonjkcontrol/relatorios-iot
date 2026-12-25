@@ -1,30 +1,37 @@
-"""Análise de paradas com apontamento RFID.
+"""Análise de paradas: a tela Paradas do menu e o PDF dela.
 
-Cruza três séries por máquina:
-- `parada`   (0/1)  — 1 = máquina parada, 0 = rodando (marca início/fim do evento)
-- `maq_rfid`        — código RFID do MOTIVO da parada (badge do operador)
-- `fun_rfid`        — código RFID do FUNCIONÁRIO logado na máquina
+Com o MES ativo, as paradas são as dele, as mesmas da Fábrica: o motivo do cartão ou apontado na
+tela, o funcionário, a OP e só as máquinas da coleta (a extrusora também).
 
-O motor `build_stop_events` é uma função pura (testável sem API). O wrapper
-`analyze_paradas` busca as séries em paralelo e agrega por motivo, máquina e
-funcionário.
+Sem o MES, são reconstruídas das leituras da plataforma, máquina por máquina:
+- `parada`   (0/1)  1 = máquina parada, 0 = rodando (marca o início e o fim do evento)
+- `maq_rfid`        cartão do MOTIVO da parada
+- `fun_rfid`        crachá do FUNCIONÁRIO que está na máquina
+
+`build_stop_events` é uma função pura (testável sem API). Os totais saem todos de
+`producao.somar_paradas`, para a tela, o PDF, a Fábrica e a IA darem o mesmo número.
 """
 from __future__ import annotations
 
 import asyncio
-import time
-from collections import defaultdict
-from typing import Any
 
-from app.cadastros import resolve_map, categoria_map, _normalize_codigo
+from app.cadastros import codigos_da_classe
 from app.clients import make_client
 from app.clients.base import ValuePoint
-from app.config import settings
+from app.config import PLATFORMS, settings
+from app.mes import cadastros, producao
+from app.mes import config as mes_config
+from app.mes.ingestao import Ponto, codigo_do_ponto
 
-# Tolerância pra associar badge de motivo fora da janela exata da parada
+VAR_PARADA, VAR_MOTIVO, VAR_FUNCIONARIO = "parada", "maq_rfid", "fun_rfid"
+# Tolerância pra associar o cartão do motivo fora da janela exata da parada
 TOLERANCIA_MOTIVO_MS = 2 * 60 * 1000       # 2 minutos
-# Idade máxima do badge de funcionário pra considerá-lo "logado"
+# Idade máxima do crachá para considerar o funcionário na máquina
 MAX_IDADE_FUNCIONARIO_MS = 24 * 3600 * 1000  # 24 horas
+
+
+class MaquinaDesconhecida(ValueError):
+    pass
 
 
 def _norm_bool(v) -> bool | None:
@@ -36,267 +43,106 @@ def _norm_bool(v) -> bool | None:
     return None
 
 
+def _cartoes(pontos: list[ValuePoint], papel: str, variavel: str) -> list[tuple[int, str]]:
+    """(instante, código) de cada cartão batido. O código vem no contexto; no firmware antigo, no valor."""
+    lidos = [(p.timestamp_ms, codigo_do_ponto(Ponto(p.timestamp_ms, p.value, p.context), papel, variavel)) for p in pontos]
+    return sorted((ts, codigo) for ts, codigo in lidos if codigo)
+
+
 def build_stop_events(
     parada_points: list[ValuePoint],
-    maq_points: list[ValuePoint],
-    fun_points: list[ValuePoint],
+    motivos: list[tuple[int, str]],
+    funcionarios: list[tuple[int, str]],
     start_ms: int,
     end_ms: int,
-) -> tuple[list[dict], int]:
-    """Reconstrói eventos de parada a partir das transições de `parada`.
+) -> list[dict]:
+    """Reconstrói os eventos de parada a partir das transições de `parada`.
 
-    Retorna (eventos, apontamentos_orfaos):
-    - eventos: lista de dicts com inicio_ms, fim_ms, duracao_s, motivo_codigo,
-      funcionario_codigo, em_andamento, inicio_truncado
-    - apontamentos_orfaos: badges de motivo que não casaram com nenhuma parada
+    `motivos` e `funcionarios`: (instante, código) de cada cartão, em ordem. Devolve os eventos com
+    inicio_ms, fim_ms (None = em andamento), motivo_codigo e funcionario_codigo. A série que já
+    começa parada tem o início na borda da janela.
     """
-    parada_points = sorted(parada_points, key=lambda p: p.timestamp_ms)
-    maq_points = sorted(maq_points, key=lambda p: p.timestamp_ms)
-    fun_points = sorted(fun_points, key=lambda p: p.timestamp_ms)
-
-    # ---- 1) Reconstrói janelas de parada pelas transições ----
+    # ---- 1) Janelas de parada pelas transições ----
     eventos: list[dict] = []
-    estado_atual: bool | None = None
-    inicio_atual: int | None = None
-    inicio_truncado = False
-
-    for p in parada_points:
+    estado: bool | None = None
+    inicio: int | None = None
+    for p in sorted(parada_points, key=lambda p: p.timestamp_ms):
         b = _norm_bool(p.value)
-        if b is None:
+        if b is None or b == estado:
             continue
-        if estado_atual is None:
-            # primeiro ponto da janela
-            estado_atual = b
-            if b:  # já começa parada -> início truncado na borda
-                inicio_atual = start_ms
-                inicio_truncado = True
-            continue
-        if b == estado_atual:
-            continue  # valor repetido, ignora
-        # transição
-        if b:  # 0 -> 1 : abre evento
-            inicio_atual = p.timestamp_ms
-            inicio_truncado = False
-        else:  # 1 -> 0 : fecha evento
-            if inicio_atual is not None:
-                eventos.append({
-                    "inicio_ms": inicio_atual,
-                    "fim_ms": p.timestamp_ms,
-                    "em_andamento": False,
-                    "inicio_truncado": inicio_truncado,
-                })
-            inicio_atual = None
-        estado_atual = b
+        if b:
+            inicio = start_ms if estado is None else p.timestamp_ms
+        elif inicio is not None:
+            eventos.append({"inicio_ms": inicio, "fim_ms": p.timestamp_ms})
+            inicio = None
+        estado = b
+    if inicio is not None:
+        eventos.append({"inicio_ms": inicio, "fim_ms": None})
 
-    # série terminou em 1 -> evento aberto (fim = borda da janela / agora)
-    if estado_atual and inicio_atual is not None:
-        eventos.append({
-            "inicio_ms": inicio_atual,
-            "fim_ms": end_ms,
-            "em_andamento": True,
-            "inicio_truncado": inicio_truncado,
-        })
-
-    # ---- 2) Associa motivo (maq_rfid mais próximo dentro da janela ± tolerância) ----
-    badges_usados: set[int] = set()
+    # ---- 2) Motivo: o cartão mais perto do início, dentro da parada ± tolerância; um cartão vale uma vez ----
+    usados: set[int] = set()
     for ev in eventos:
-        lo = ev["inicio_ms"] - TOLERANCIA_MOTIVO_MS
-        hi = ev["fim_ms"] + TOLERANCIA_MOTIVO_MS
-        melhor = None
-        melhor_dist = None
-        for i, mp in enumerate(maq_points):
-            if i in badges_usados:
-                continue
-            if mp.timestamp_ms < lo:
-                continue
-            if mp.timestamp_ms > hi:
-                break  # ordenado; não há mais candidatos
-            dist = abs(mp.timestamp_ms - ev["inicio_ms"])
-            if melhor is None or dist < melhor_dist:
-                melhor = i
-                melhor_dist = dist
-        if melhor is not None:
-            badges_usados.add(melhor)
-            ev["motivo_codigo"] = _normalize_codigo(maq_points[melhor].value)
-            ev["motivo_ts_ms"] = maq_points[melhor].timestamp_ms
-        else:
-            ev["motivo_codigo"] = None
-            ev["motivo_ts_ms"] = None
-
-    apontamentos_orfaos = len(maq_points) - len(badges_usados)
-
-    # ---- 3) Associa funcionário (último fun_rfid antes do FIM, máx 24h de idade) ----
-    for ev in eventos:
-        func = None
-        for fp in fun_points:
-            if fp.timestamp_ms > ev["fim_ms"]:
-                break
-            if ev["fim_ms"] - fp.timestamp_ms <= MAX_IDADE_FUNCIONARIO_MS:
-                func = fp  # continua — queremos o ÚLTIMO antes do fim
-        ev["funcionario_codigo"] = _normalize_codigo(func.value) if func else None
-
-    # ---- 4) Duração ----
-    for ev in eventos:
-        ev["duracao_s"] = max(0.0, (ev["fim_ms"] - ev["inicio_ms"]) / 1000.0)
-
-    return eventos, apontamentos_orfaos
+        fim = ev["fim_ms"] if ev["fim_ms"] is not None else end_ms
+        perto = [(abs(ts - ev["inicio_ms"]), i) for i, (ts, _) in enumerate(motivos)
+                 if i not in usados and ev["inicio_ms"] - TOLERANCIA_MOTIVO_MS <= ts <= fim + TOLERANCIA_MOTIVO_MS]
+        ev["motivo_codigo"] = None
+        if perto:
+            i = min(perto)[1]
+            usados.add(i)
+            ev["motivo_codigo"] = motivos[i][1]
+        # ---- 3) Funcionário: o último crachá antes do fim, com no máximo 24 h ----
+        na_maquina = [codigo for ts, codigo in funcionarios if fim - MAX_IDADE_FUNCIONARIO_MS <= ts <= fim]
+        ev["funcionario_codigo"] = na_maquina[-1] if na_maquina else None
+    return eventos
 
 
-async def analyze_paradas(
-    platform: str,
-    device: str | None = None,
-    days: int = 7,
-    var_parada: str = "parada",
-    var_motivo: str = "maq_rfid",
-    var_func: str = "fun_rfid",
-) -> dict:
-    """Busca as séries de cada máquina em paralelo e agrega os eventos."""
+async def da_plataforma(platform: str, ini_ms: int, fim_ms: int, device: str | None = None, limite: int = 300) -> dict:
+    """As paradas lidas direto da plataforma, no formato de `producao.somar_paradas` + `maquinas`."""
     base_url, token = settings.platform(platform)
+    if not token:
+        raise ValueError(mes_config.SEM_CHAVE)
     client = make_client(platform, base_url, token)
+    maquinas = [{"id": d["label"], "nome": d.get("name") or d["label"]}
+                for d in await client.list_devices() if d.get("label")]
+    alvo = [m for m in maquinas if not device or m["id"] == device]
+    if device and not alvo:
+        raise MaquinaDesconhecida("Máquina não encontrada na plataforma.")
+    liberacao = codigos_da_classe("producao")        # o cartão que libera a máquina não é motivo
 
-    end_ms = int(time.time() * 1000)
-    start_ms = end_ms - days * 86400 * 1000
-
-    devices = await client.list_devices()
-    if device:
-        devices = [d for d in devices if d.get("label") == device]
-
-    async def fetch_series(dev_label: str, var: str) -> list[ValuePoint]:
+    async def serie(label: str, variavel: str) -> list[ValuePoint]:
         try:
-            return await client.get_values(dev_label, var, start_ms, end_ms, page_size=5000)
+            return await client.get_values(label, variavel, ini_ms, fim_ms, page_size=5000)
         except Exception:
             return []  # variável inexistente nesta máquina -> vazio, sem erro
 
-    async def process_device(d: dict) -> dict | None:
-        label = d.get("label")
-        name = d.get("name") or label
-        if not label:
-            return None
-        parada_pts, maq_pts, fun_pts = await asyncio.gather(
-            fetch_series(label, var_parada),
-            fetch_series(label, var_motivo),
-            fetch_series(label, var_func),
-        )
-        if not parada_pts:
-            return None  # máquina sem dados de parada na janela
-        eventos, orfaos = build_stop_events(parada_pts, maq_pts, fun_pts, start_ms, end_ms)
-        return {"label": label, "name": name, "eventos": eventos, "orfaos": orfaos}
+    async def uma(m: dict) -> list[dict]:
+        paradas, motivos, funcionarios = await asyncio.gather(
+            *[serie(m["id"], v) for v in (VAR_PARADA, VAR_MOTIVO, VAR_FUNCIONARIO)])
+        batidas = [b for b in _cartoes(motivos, "motivo", VAR_MOTIVO) if b[1] not in liberacao]
+        return [{"id": None, "maquina_id": m["id"], "maquina_nome": m["nome"], "ordem_numero": None,
+                 "motivo_origem": "rfid" if ev["motivo_codigo"] else None, **ev}
+                for ev in build_stop_events(paradas, batidas, _cartoes(funcionarios, "funcionario", VAR_FUNCIONARIO),
+                                            ini_ms, fim_ms)]
 
-    results = [r for r in await asyncio.gather(*[process_device(d) for d in devices]) if r]
+    linhas = [ev for eventos in await asyncio.gather(*[uma(m) for m in alvo]) for ev in eventos]
+    linhas.sort(key=lambda ev: -ev["inicio_ms"])     # as mais recentes primeiro
+    return {"maquinas": maquinas, **producao.somar_paradas(linhas, ini_ms, fim_ms, limite)}
 
-    # ---- Resolve códigos -> nomes ----
-    nomes_motivo = resolve_map("motivo")
-    nomes_func = resolve_map("funcionario")
-    cat_motivo = categoria_map()
 
-    def nome_motivo(codigo: str | None) -> str:
-        if codigo is None:
-            return "Sem motivo apontado"
-        return nomes_motivo.get(codigo, f"Código {codigo} (não cadastrado)")
+def _do_mes(p: dict, maquina: str, limite: int) -> dict:
+    maquinas = [{"id": str(m["id"]), "nome": m["nome"]} for m in cadastros.listar_maquinas(so_ativas=True)]
+    if maquina and maquina not in {m["id"] for m in maquinas}:
+        raise MaquinaDesconhecida("Máquina não encontrada no MES.")
+    return {"maquinas": maquinas,
+            **producao.paradas(p["ini_ms"], p["fim_ms"], int(maquina) if maquina else None, limite)}
 
-    def nome_func(codigo: str | None) -> str:
-        if codigo is None:
-            return "Desconhecido"
-        return nomes_func.get(codigo, f"Código {codigo} (não cadastrado)")
 
-    # ---- Agregações ----
-    todos_eventos: list[dict] = []
-    por_motivo: dict[str, dict] = defaultdict(lambda: {"count": 0, "tempo_s": 0.0, "categoria": ""})
-    por_maquina: dict[str, dict] = defaultdict(lambda: {"name": "", "count": 0, "tempo_s": 0.0, "maior_s": 0.0})
-    por_funcionario: dict[str, dict] = defaultdict(lambda: {"count": 0, "tempo_s": 0.0})
-    total_orfaos = 0
-    com_motivo = 0
-
-    for r in results:
-        total_orfaos += r["orfaos"]
-        for ev in r["eventos"]:
-            m_nome = nome_motivo(ev["motivo_codigo"])
-            f_nome = nome_func(ev["funcionario_codigo"])
-            todos_eventos.append({
-                "device": r["label"],
-                "device_name": r["name"],
-                "inicio_ms": ev["inicio_ms"],
-                "fim_ms": ev["fim_ms"],
-                "duracao_s": ev["duracao_s"],
-                "motivo": m_nome,
-                "motivo_codigo": ev["motivo_codigo"],
-                "funcionario": f_nome,
-                "funcionario_codigo": ev["funcionario_codigo"],
-                "em_andamento": ev["em_andamento"],
-                "inicio_truncado": ev["inicio_truncado"],
-            })
-            if ev["motivo_codigo"] is not None:
-                com_motivo += 1
-            pm = por_motivo[m_nome]
-            pm["count"] += 1
-            pm["tempo_s"] += ev["duracao_s"]
-            if ev["motivo_codigo"]:
-                pm["categoria"] = cat_motivo.get(ev["motivo_codigo"], "")
-            pq = por_maquina[r["label"]]
-            pq["name"] = r["name"]
-            pq["count"] += 1
-            pq["tempo_s"] += ev["duracao_s"]
-            pq["maior_s"] = max(pq["maior_s"], ev["duracao_s"])
-            pf = por_funcionario[f_nome]
-            pf["count"] += 1
-            pf["tempo_s"] += ev["duracao_s"]
-
-    total_paradas = len(todos_eventos)
-    tempo_total_s = sum(e["duracao_s"] for e in todos_eventos)
-
-    def _pct(x: float, total: float) -> float:
-        return (x / total * 100) if total > 0 else 0.0
-
-    motivos_out = sorted(
-        [
-            {
-                "motivo": nome, "categoria": v["categoria"], "count": v["count"],
-                "tempo_s": v["tempo_s"],
-                "tempo_medio_s": v["tempo_s"] / v["count"] if v["count"] else 0,
-                "pct_tempo": _pct(v["tempo_s"], tempo_total_s),
-            }
-            for nome, v in por_motivo.items()
-        ],
-        key=lambda m: -m["tempo_s"],
-    )
-    maquinas_out = sorted(
-        [
-            {"device": lbl, "name": v["name"], "count": v["count"],
-             "tempo_s": v["tempo_s"], "maior_s": v["maior_s"],
-             "pct_tempo": _pct(v["tempo_s"], tempo_total_s)}
-            for lbl, v in por_maquina.items()
-        ],
-        key=lambda m: -m["tempo_s"],
-    )
-    funcionarios_out = sorted(
-        [
-            {"funcionario": nome, "count": v["count"], "tempo_s": v["tempo_s"],
-             "tempo_medio_s": v["tempo_s"] / v["count"] if v["count"] else 0}
-            for nome, v in por_funcionario.items()
-        ],
-        key=lambda f: -f["count"],
-    )
-    todos_eventos.sort(key=lambda e: -e["inicio_ms"])  # mais recentes primeiro
-
-    return {
-        "platform": platform,
-        "device_filtro": device,
-        "days": days,
-        "start_ms": start_ms,
-        "end_ms": end_ms,
-        "maquinas_consultadas": len(devices),
-        "maquinas_com_paradas": len(results),
-        "summary": {
-            "total_paradas": total_paradas,
-            "tempo_total_s": tempo_total_s,
-            "tempo_medio_s": tempo_total_s / total_paradas if total_paradas else 0,
-            "pct_com_motivo": _pct(com_motivo, total_paradas),
-            "apontamentos_orfaos": total_orfaos,
-            "em_andamento": sum(1 for e in todos_eventos if e["em_andamento"]),
-            "motivo_campeao": motivos_out[0]["motivo"] if motivos_out else None,
-        },
-        "por_motivo": motivos_out,
-        "por_maquina": maquinas_out,
-        "por_funcionario": funcionarios_out,
-        "eventos": todos_eventos,
-    }
+async def analisar(periodo: str = "7d", maquina: str = "", limite: int = 300) -> dict:
+    """O que a tela e o PDF mostram. `maquina`: o id que veio em `maquinas` ("" = todas); `limite`: quantos
+    eventos listar (os totais são sempre do período inteiro)."""
+    p = await asyncio.to_thread(producao.resolver_periodo, periodo)
+    if mes_config.mes_ativo():
+        fonte, d = "mes", await asyncio.to_thread(_do_mes, p, maquina, limite)
+    else:
+        fonte, d = "plataforma", await da_plataforma(PLATFORMS[0]["id"], p["ini_ms"], p["ate_ms"], maquina, limite)
+    return {"fonte": fonte, "periodo": p, "maquina": next((m["nome"] for m in d["maquinas"] if m["id"] == maquina), ""), **d}

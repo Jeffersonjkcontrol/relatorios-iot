@@ -240,31 +240,32 @@ def _to_iso_for_form(when: str) -> str:
 async def t_analyze_paradas(platform: str, device: str | None = None,
                              start: str = "-7d", end: str = "now", **_) -> dict:
     """Análise de paradas com motivos e funcionários. Versão compacta pra IA."""
-    from app.paradas import analyze_paradas as _analyze
+    from app.paradas import da_plataforma
     if device:
         device = await _resolve_device(platform, device)
-    # Converte start/end em dias (a análise trabalha por janela de dias)
-    sms, ems = _parse_when(start), _parse_when(end)
-    days = max(1, round((ems - sms) / 86400000))
-    data = await _analyze(platform, device or None, days)
-    # Compacta: summary + top 5 + até 20 eventos (economiza tokens)
+    d = await da_plataforma(platform, _parse_when(start), _parse_when(end), device, limite=20)
+    # Compacta: totais + top 5 + até 20 eventos (economiza tokens)
     return {
-        "periodo_dias": days,
-        "maquinas_com_paradas": data["maquinas_com_paradas"],
-        "summary": data["summary"],
-        "top_motivos": data["por_motivo"][:5],
-        "top_maquinas": data["por_maquina"][:5],
-        "por_funcionario": data["por_funcionario"][:5],
+        "total": d["total"], "tempo_parado_s": d["tempo_s"], "em_andamento": d["em_andamento"],
+        "pct_com_motivo_apontado": d["pct_apontadas"], "maquinas_com_paradas": len(d["por_maquina"]),
+        "top_motivos": [
+            {"motivo": m["nome"], "tipo": m["classe"], "paradas": m["ocorrencias"], "tempo_s": m["tempo_s"], "pct_tempo": m["pct"]}
+            for m in d["pareto"][:5]
+        ],
+        "top_maquinas": d["por_maquina"][:5],
+        "por_funcionario": [
+            {"funcionario": f["nome"], "paradas": f["ocorrencias"], "tempo_s": f["tempo_s"]} for f in d["por_funcionario"][:5]
+        ],
         "eventos_recentes": [
             {
-                "maquina": e["device_name"],
+                "maquina": e["maquina"],
                 "inicio": datetime.fromtimestamp(e["inicio_ms"] / 1000).isoformat(),
-                "duracao_s": round(e["duracao_s"]),
-                "motivo": e["motivo"],
+                "duracao_s": e["duracao_s"],
+                "motivo": e["motivo"]["nome"],
                 "funcionario": e["funcionario"],
                 "em_andamento": e["em_andamento"],
             }
-            for e in data["eventos"][:20]
+            for e in d["eventos"]
         ],
     }
 
@@ -482,7 +483,7 @@ TOOLS: dict[str, dict] = {
             description=(
                 "Lista os códigos RFID cadastrados no sistema: motivos de parada e "
                 "funcionários. Use para responder 'quais motivos estão cadastrados?' ou "
-                "para traduzir um código que apareceu como 'não cadastrado'."
+                "para traduzir um código que apareceu como 'sem nome'."
             ),
             parameters={
                 "type": "object",

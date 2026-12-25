@@ -93,7 +93,7 @@ PARADAS (variáveis parada / maq_rfid / fun_rfid):
 - 'maq_rfid' = código do cartão RFID do MOTIVO da parada; 'fun_rfid' = cartão do FUNCIONÁRIO logado na máquina.
 - Use analyze_paradas para paradas, motivos, tempo parado, quem estava na máquina, Pareto e disciplina de apontamento.
 - 'Sem motivo apontado' = a máquina parou mas ninguém bateu o cartão do motivo — baixo % de apontamento é problema de disciplina operacional, vale destacar.
-- 'Código X (não cadastrado)' = cartão batido mas código não está no cadastro — sugira cadastrar em /cadastros.
+- 'Código X (sem nome)' = cartão batido mas sem nome na legenda — sugira preencher em Configurações → Códigos de parada (ou Funcionários).
 
 RELATÓRIOS (PDF/CSV):
 - Quando o usuário pedir um relatório/PDF/CSV/exportar/baixar, chame generate_report_link.

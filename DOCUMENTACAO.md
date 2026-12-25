@@ -309,28 +309,31 @@ Um cartão por máquina com o que está nela agora, atualizado a cada 10 segundo
 
 **Consultas à plataforma:** uma por atualização para a conta inteira, guardada por 8 s; dez telas abertas custam o mesmo que uma. Cada máquina fora do MES que estiver rodando custa mais uma, a do ciclo típico.
 
-### ⏸️ `/paradas` — Análise de paradas (RFID)
+### ⏸️ `/paradas` — Análise de paradas
 
-Reconstrói cada **evento de parada** a partir das transições da variável `parada` (0/1) e cruza com os apontamentos RFID:
+Com o **MES ligado**, mostra as paradas das máquinas do MES, as mesmas de **Fábrica → Paradas**: o motivo do cartão ou apontado na tela, a OP e o funcionário que estava na máquina. As da extrusora também entram.
+
+**A página mostra:**
+- KPIs: paradas (e quantas em andamento), tempo parado, tempo médio, **% com motivo apontado** (disciplina operacional!), tempo em setup e em paradas planejadas
+- **Tempo parado por motivo**, com o tipo (parada, setup ou planejada) e a categoria
+- Tabelas por máquina e por funcionário
+- Os eventos, do mais recente ao mais antigo: até 300 na tela e 200 no PDF. Os totais são sempre do período inteiro
+
+**Filtros:** hoje, turno atual, ontem, 7, 30 ou 90 dias, e a máquina. O **Baixar PDF** sai com os mesmos filtros (permissão *Relatórios*). A parada que começou antes do período conta só a parte de dentro dele.
+
+**O que não aparece:** o que aconteceu antes de a máquina entrar no MES, e a máquina desmarcada em Configurações → Coleta MES.
+
+**Motivo errado ou faltando:** aponte em **Fábrica → Paradas**, e vale nas duas telas. O cartão sem nome aparece como `"Código 24 (sem nome)"`; o nome entra em **Configurações → Códigos de parada** (ou **Funcionários**).
+
+**Com o MES desligado**, as paradas são reconstruídas das leituras da plataforma, sem a OP e sem o motivo apontado na tela:
 
 | Variável | O que é |
 |---|---|
-| `parada` | 1 = máquina parada, 0 = rodando. Transições marcam início/fim do evento |
-| `maq_rfid` | Código do cartão do **motivo** da parada (operador aponta batendo o cartão) |
-| `fun_rfid` | Código do cartão do **funcionário** logado na máquina |
+| `parada` | 1 = máquina parada, 0 = rodando. As mudanças marcam o início e o fim do evento |
+| `maq_rfid` | Cartão do **motivo**: vale o mais perto do início, dentro da parada (± 2 min de tolerância) |
+| `fun_rfid` | Crachá do **funcionário**: vale o último antes do fim da parada (até 24 h) |
 
-**Algoritmo de correlação:**
-- Motivo: apontamento `maq_rfid` mais próximo dentro da janela da parada (± 2 min de tolerância)
-- Funcionário: último badge `fun_rfid` antes do fim do evento (máx. 24h de idade)
-- Parada ainda aberta → badge "em andamento"; série que começa parada → início truncado na borda do período
-
-**A página mostra:**
-- KPIs: total de paradas, tempo total/médio, **% com motivo apontado** (disciplina operacional!), paradas em andamento, motivo campeão
-- **Pareto por motivo** com barra de % do tempo
-- Tabelas por máquina e por funcionário (tempo médio de retorno)
-- Lista de eventos individuais + botão **Baixar PDF**
-
-**Funciona hoje mesmo sem o firmware novo:** a variável `parada` já publica — eventos aparecem como "Sem motivo apontado" até as injetoras começarem a enviar `maq_rfid`/`fun_rfid`.
+O código do cartão vem no contexto da leitura (`{"maq_rfid": "24"}`), com o valor sempre 1. No firmware antigo, o próprio valor é o código.
 
 ### 🗂️ `/cadastros` — Cadastros RFID (só gestor)
 
@@ -339,7 +342,7 @@ Traduz os códigos brutos dos cartões em nomes legíveis:
 - **Motivos de parada**: código + nome + categoria (Material, Mecânica, Elétrica, Setup, Qualidade, Operacional)
 - **Funcionários**: código + nome. Para cadastrar todos de uma vez, a lista entra por arquivo CSV em **Configurações → Funcionários → Importar lista**
 
-Código que aparece nas análises sem cadastro é exibido como `"Código 12345 (não cadastrado)"` — basta cadastrar aqui que as análises passam a mostrar o nome.
+Código que aparece nas análises sem cadastro é exibido como `"Código 12345 (sem nome)"` — basta cadastrar aqui que as análises passam a mostrar o nome.
 
 ### 🔧 `/moldes` — Análise de moldes
 
@@ -1231,9 +1234,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.22.2 — Dezembro/2026
+**Versão da documentação:** 1.22.3 — Dezembro/2026
 
 ### Changelog
+
+- **1.22.3** — **Análise de paradas com os dados do MES**: a tela Paradas do menu refazia a conta direto da plataforma e lia só o valor do cartão, que no Display 43B é sempre 1. Todo motivo e todo funcionário saíam como "Código 1 (não cadastrado)". Agora ela mostra as mesmas paradas da Fábrica, com o motivo do cartão ou apontado na tela, a OP, o nome do funcionário e o tipo (parada, setup ou planejada), e o PDF também. O período ganhou turno atual, ontem e dia fabril. Com o MES desligado, continua lendo a plataforma, com o código certo do cartão. **Cartão de motivo na parada certa**: quando a máquina dava um ciclo e parava de novo, o cartão passado na parada nova ia para a anterior, e a nova ficava sem motivo
 
 - **1.22.2** — **Cartões RFID pelo NetBird**: com o app aberto de fora da fábrica, o agente do leitor recusava a página, e a tela dizia que ele estava fechado. O AgenteRFID 1.1.0 aceita a página aberta pelo NetBird, e continua recusando sites da internet; quem já tem o agente precisa baixar o novo, pelo link da tela. A tela também passa a dizer quando o agente está aberto mas não aceita o endereço
 
