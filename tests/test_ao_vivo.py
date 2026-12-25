@@ -1,12 +1,14 @@
 """Dashboard ao vivo (app/live.py): o que está em cada máquina agora, com o que a plataforma tem de
 mais novo por cima do que o MES guardou."""
 import asyncio
+from contextlib import contextmanager
 
 import pytest
 
 from apoio import MOLDE, t
 from app import cadastros as legenda, live
 from app.mes import cadastros, config, ordens, producao
+from app.mes.db import get_conn
 from test_coletor import SEM_REDE, coleta, erro_http  # noqa: F401 (fixture)
 from test_extrusao import extrusora
 from test_fase1 import chave, cliente, como  # noqa: F401 (fixtures)
@@ -219,6 +221,27 @@ def test_extrusora_no_mes_e_fora_dele(tela):
     assert (c["ext02"]["status"], c["ext02"]["extrusora"]) == ("produzindo", {"rpm": 1250})
     assert c["ext03"]["status"] == "ociosa"                                    # abaixo da rotação mínima
     assert tela(t(9, 14))["ext02"]["status"] == "ociosa"                       # 5 min sem rotação nova
+
+
+def test_atualizar_a_tela_nao_le_todos_os_ciclos(tela, monkeypatch):
+    """O banco de uma fábrica passa de um milhão de ciclos, e cada tela aberta pergunta a cada 10 s."""
+    consultas = []
+
+    @contextmanager
+    def espiada():
+        with get_conn() as c:
+            c.set_trace_callback(consultas.append)
+            yield c
+
+    for m in (live, producao, ordens):
+        monkeypatch.setattr(m, "get_conn", espiada)
+    tela.plataforma.publicar("inj01", "ciclo", (t(9), 20000))
+    tela.coletar(t(9, 1))
+    consultas.clear()
+    tela(t(9, 2))
+    with get_conn() as c:
+        plano = [r["detail"] for sql in consultas if "ciclos" in sql for r in c.execute("EXPLAIN QUERY PLAN " + sql)]
+    assert any("ts_ms>?" in p for p in plano) and not [p for p in plano if p.startswith(("SCAN ciclos", "SCAN x"))]
 
 
 # ------------------------------------------------------------- a plataforma

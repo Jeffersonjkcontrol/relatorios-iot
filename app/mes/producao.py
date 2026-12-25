@@ -94,10 +94,13 @@ def estado_maquinas() -> list[dict]:
     out = []
     with get_conn() as c:
         maquinas = c.execute("SELECT * FROM maquinas WHERE ativo = 1 ORDER BY nome COLLATE NOCASE").fetchall()
+        # Máquina por máquina, pelo índice (o CROSS JOIN fixa essa ordem no SQLite). Com GROUP BY
+        # ele lia todos os ciclos já gravados
         ultimos = {r["maquina_id"]: r for r in c.execute(
             "SELECT x.maquina_id, x.ts_ms, x.duracao_ms, d.codigo AS molde_codigo, d.descricao AS molde_descricao "
-            "FROM ciclos x JOIN (SELECT maquina_id, MAX(ts_ms) AS t FROM ciclos GROUP BY maquina_id) u "
-            "ON u.maquina_id = x.maquina_id AND u.t = x.ts_ms LEFT JOIN moldes d ON d.id = x.molde_id")}
+            "FROM maquinas m CROSS JOIN ciclos x ON x.maquina_id = m.id "
+            "AND x.ts_ms = (SELECT MAX(ts_ms) FROM ciclos WHERE maquina_id = m.id) "
+            "LEFT JOIN moldes d ON d.id = x.molde_id WHERE m.ativo = 1")}
         paradas = {r["maquina_id"]: r for r in c.execute("SELECT * FROM paradas WHERE fim_ms IS NULL")}
         dia: dict[int, dict[str, float]] = {}
         for r in c.execute(f"SELECT k.maquina_id, {_TIPO} AS un, SUM(k.pecas) FROM contagens k {_COM_PRODUTO} "
