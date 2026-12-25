@@ -230,7 +230,8 @@ Conjuntos completos: 3.900
   são os conjuntos que deixaram de fechar por causa dele.
 - **Iniciar** sem escolher máquina abre a OP em todas as máquinas das peças. Cada
   peça também começa sozinha quando o seu molde cicla — mesmo com a OP já rodando
-  nas outras máquinas. Pausar uma máquina não pausa as outras.
+  nas outras máquinas. O cartão de outra OP numa das máquinas tira a OP só dela;
+  **pausar** e **concluir**, na lista de OPs, valem para todas.
 - Qual peça recebe cada contagem: a do molde que a máquina informa; sem molde no
   contexto, a peça planejada para aquela máquina. Por isso duas peças do mesmo
   conjunto não podem ficar na mesma máquina.
