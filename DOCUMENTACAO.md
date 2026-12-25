@@ -1231,9 +1231,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.21.0 — Dezembro/2026
+**Versão da documentação:** 1.22.0 — Dezembro/2026
 
 ### Changelog
+
+- **1.22.0** — **Tela de TV com todos os dados e letra proporcional**: cada cartão mostra a situação na cor do topo e há quanto tempo, o motivo da parada, a OP e o produto com a produção e a meta, o operador, o ciclo, a produção do dia e o término previsto. Antes o nome comprido saía cortado e empurrava a situação para fora, a máquina parada não dizia a OP e o operador não aparecia. A letra é a maior com que todos os cartões cabem, igual em todos, também em TV 4K e em TV em pé. A máquina que parou de publicar sai como **Sem sinal**, e não como parada há dias. O painel ligado que ainda não fez nenhum ciclo sai como **Ociosa**, e a extrusora com a coleta atrasada vale pela última rotação publicada; no Ao vivo, as duas apareciam como Sem sinal. Quem abre a TV ou outra página sem estar logado volta para ela depois do login: antes caía na página inicial. Detalhes em [docs/MES.md](docs/MES.md) (Tela de TV)
 
 - **1.21.0** — **Ao vivo com a máquina inteira no cartão**: a OP e o produto com a produção e a meta, o operador, a produção do dia, o ciclo (último, típico e padrão), o molde, o refugo, o término previsto e, na parada, há quanto tempo e o motivo. Antes o cartão mostrava uma variável por vez. O crachá ou o cartão de OP passado agora aparece em segundos, sem esperar a coleta. Máquina fora do MES também aparece, com a contagem do próprio painel. Em **Mostrar também**, qualquer outra variável da conta entra no cartão. Com a plataforma fora do ar, a tela diz o motivo e fica com o que o MES tinha coletado. A tela Fábrica e a TV ficaram mais leves para o servidor: saber o último ciclo de cada máquina não lê mais todos os ciclos já gravados. Detalhes na seção `/live`
 

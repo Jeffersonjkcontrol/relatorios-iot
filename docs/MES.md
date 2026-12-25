@@ -430,23 +430,42 @@ reinícios do dispositivo e a causa (`reset_reason`: queda de tensão, watchdog.
 
 ## 6b. Tela de TV
 
-`/mes/tv` — para deixar numa TV no chão de fábrica: tela cheia, letras grandes,
-máquinas em ordem numérica (cada uma sempre no mesmo lugar), atualiza a cada 15 s
-e alterna as telas sozinha.
+`/mes/tv` — para deixar numa TV no chão de fábrica: tela cheia, um cartão por máquina
+em ordem numérica (cada uma sempre no mesmo lugar), atualizada a cada 15 s.
 Abre também pelo link **Abrir tela de TV** na página Fábrica.
 
-- `?porpagina=24` — máquinas por tela (padrão 24)
+O cartão mostra:
+
+- a **situação**, na cor do topo (verde produzindo, vermelho parada, amarelo ociosa,
+  cinza sem sinal), e há quanto tempo a máquina está parada, ociosa ou sem sinal
+- o **motivo** da parada
+- a **OP** e o produto, com as peças boas, a meta e a barra de quanto já saiu
+- o **operador**: o último crachá, que vale por 24 h
+- o último **ciclo**, a produção de **hoje** e o **término** previsto, em rosa quando
+  passa da entrega
+- na extrusora, os kg/h (sem o kg por rotação cadastrado, a rotação) e os kg do turno
+
+A letra é a maior com que os cartões cabem, igual em todos. Quando ela ficaria pequena
+demais para ler de longe, as máquinas se dividem em telas que se alternam sozinhas:
+numa TV Full HD cabem até 18 por tela. No endereço dá para mudar:
+
+- `?porpagina=24` — até 24 máquinas por tela, com letra menor
 - `?troca=15` — segundos por tela (padrão 15)
-- `?ordem=situacao` — paradas primeiro, depois ociosas, depois produzindo
+- `?ordem=situacao` — paradas primeiro, depois ociosas, produzindo e sem sinal
 
 Exige login: entre uma vez no navegador da TV com um usuário só de consulta
-(papel **operador**). O prefixo comum dos nomes ("Fábrica inj01" → "inj01") é
-omitido para o número ficar legível de longe.
+(papel **operador**), e ela volta para esta tela. O prefixo comum dos nomes
+("Fábrica inj01" → "inj01") é omitido para o número ficar legível de longe.
 
-O **Ao vivo** (`/live`) mostra mais dados por cartão: operador, ciclo, molde, refugo
-e término previsto. É mais atual que a Fábrica e a TV, porque põe as últimas
-leituras da plataforma por cima do que a coleta trouxe, e tem também as máquinas que
-estão fora do MES. Ver a seção `/live` em [DOCUMENTACAO.md](../DOCUMENTACAO.md).
+Os dados são os do **Ao vivo** (`/live`): o que a coleta trouxe, com as últimas leituras
+da plataforma por cima. Por isso a máquina que parou de publicar sai como "Sem sinal" e
+não como parada, que é o que a Fábrica mostra. O Ao vivo traz ainda o molde, o refugo, o
+ciclo típico e as máquinas que estão fora do MES. Ver a seção `/live` em
+[DOCUMENTACAO.md](../DOCUMENTACAO.md).
+
+- **Um dispositivo que não é máquina** (medidor de água, placa de teste) está na TV:
+  desmarque em Configurações → Coleta MES.
+- **Depois de atualizar o Nexus**, recarregue a página na TV (F5).
 
 ---
 

@@ -156,10 +156,13 @@ class _Painel:
         calada_ms = max(0, self.agora - ultima) if ultima else None
         if calada_ms is None or calada_ms > ESQUECE_MS:
             lidas = {}
+        rpm = lidas.get("rpm")
+        if m and m["extrusora"] and not m["extrusora"]["recente"] and rpm and self.agora - rpm.ts_ms <= SEM_DADOS_MS:
+            m = self._pela_rotacao(m, rpm)
         status, parada = self._situacao(lidas, m)
         if respondeu and (calada_ms is None or calada_ms > SEM_SINAL_MS):
             status, parada = "sem_dados", None
-        op, rpm = self._op(lidas, m), lidas.get("rpm")
+        op = self._op(lidas, m)
         return {
             "label": d["label"], "nome": m["nome"] if m else d["name"], "maquina": e_maquina, "no_mes": m is not None,
             "status": status if e_maquina else None, "parada": parada,
@@ -175,6 +178,15 @@ class _Painel:
         """O MES ainda não viu esta leitura. A que ele já viu não vale de novo: desfaria o que o
         gestor fez depois na tela (pausar a OP, por exemplo)."""
         return not m or p.ts_ms > self.coletado_ate
+
+    def _pela_rotacao(self, m: dict, rpm: Ponto) -> dict:
+        """A extrusora do MES com a coleta atrasada, ou ainda na primeira: vale a última rotação publicada."""
+        ex, valor = m["extrusora"], _numero(rpm.valor) or 0
+        girando = valor >= ex["rpm_min"]
+        return {**m, "status": "produzindo" if girando else "parada" if m["parada"] else "ociosa",
+                "parada": None if girando else m["parada"],
+                "extrusora": {**ex, "rpm": round(valor, 1), "vazio": False,
+                              "kg_h": (round(ex["k"] * valor, 1) if girando else 0) if ex["k"] else None}}
 
     def _situacao(self, lidas: dict[str, Ponto], m: dict | None) -> tuple[str, dict | None]:
         """(status, parada em curso), pelas leituras. A extrusora do MES tem regras próprias
@@ -194,6 +206,8 @@ class _Painel:
         elif rpm:
             rodando = (_numero(rpm.valor) or 0) >= RPM_MIN_PADRAO and self.agora - rpm.ts_ms <= SEM_DADOS_MS
             status = "produzindo" if rodando else "ociosa"
+        elif lidas and status == "sem_dados":
+            status = "ociosa"                    # o painel publica, e ainda não saiu nenhum ciclo
         if parada:
             cartao = lidas.get("motivo")
             if cartao and self._novidade(cartao, m) and cartao.ts_ms >= parada["inicio_ms"] - ANTES_MOTIVO_MS:
@@ -242,11 +256,11 @@ class _Painel:
     def _ciclo(self, d: dict, lidas: dict[str, Ponto], m: dict | None, op: dict | None) -> dict | None:
         p = lidas.get("ciclo")
         ms = duracao_ms(p.valor, self.plataforma, self.variaveis["ciclo"]) if p else None
-        atual = ms / 1000 if ms else m["ciclo_s"] if m else None
+        atual, ts = (ms / 1000, p.ts_ms) if ms else (m["ciclo_s"], m["ultimo_ciclo_ms"]) if m else (None, None)
         if atual is None:
             return None
-        return {"atual_s": round(atual, 2), "padrao_s": (op or {}).get("ciclo_padrao_s"),
-                **_ritmo(m["ciclos"] if m else d.get("ciclos", []))}
+        return {"atual_s": round(atual, 2), "ha_s": max(0, round((self.agora - ts) / 1000)),
+                "padrao_s": (op or {}).get("ciclo_padrao_s"), **_ritmo(m["ciclos"] if m else d.get("ciclos", []))}
 
     def _molde(self, lidas: dict[str, Ponto], m: dict | None) -> dict | None:
         contexto = lidas["ciclo"].contexto if "ciclo" in lidas else None

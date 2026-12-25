@@ -65,7 +65,7 @@ def test_painel_fora_do_mes_ja_mostra_op_operador_e_producao(tela):
     assert (c["nome"], c["maquina"], c["no_mes"], c["status"], c["parada"]) == ("Painel de teste", True, False, "produzindo", None)
     assert c["operador"] == {"codigo": "1001", "nome": "Ana Souza", "desde_ms": t(8, 50)}
     assert c["op"] == {"numero": "4711"} and c["contador"] == {"pecas": 184, "ts_ms": t(9, 30, 3)}
-    assert c["ciclo"] == {"atual_s": 20.0, "padrao_s": None, "tipico_s": 20.0, "tendencia": ""}
+    assert c["ciclo"] == {"atual_s": 20.0, "ha_s": 20, "padrao_s": None, "tipico_s": 20.0, "tendencia": ""}
     assert c["molde"] == {"codigo": "89-0001", "descricao": "Tampa"}
     assert (c["ultima_ms"], c["calada_s"], c["producao_dia"]) == (t(9, 36, 40), 20, None)
 
@@ -119,6 +119,29 @@ def test_parada_fora_do_mes_conta_da_ultima_injecao(tela):
     assert tela(t(9, 49))["painel"]["status"] == "ociosa"                      # 4 min sem ciclo, sem aviso de parada
 
 
+def test_ociosa_diz_ha_quanto_tempo_foi_o_ultimo_ciclo(tela):
+    p = tela.plataforma
+    for d in ("inj01", "painel"):                                              # no MES e fora dele
+        p.publicar(d, "parada", (t(8), 0))
+        p.publicar(d, "ciclo", (t(9), 20000))
+    tela.coletar(t(9, 1))
+    cartoes = tela(t(9, 12))
+    assert [(cartoes[d]["status"], cartoes[d]["ciclo"]["ha_s"]) for d in ("inj01", "painel")] == [("ociosa", 720)] * 2
+    p.fora_do_ar = SEM_REDE                                                    # só com o que o MES tem
+    assert tela(t(9, 14))["inj01"]["ciclo"]["ha_s"] == 840
+
+
+def test_painel_ligado_que_ainda_nao_produziu_esta_ocioso(tela):
+    p = tela.plataforma
+    for d in ("inj01", "painel"):                                              # no MES e fora dele
+        p.publicar(d, "injecao_hora", (t(9), 0))
+    p.publicar("inj02", "alertaparada", (t(9), 60))                            # quem manda é a plataforma, não o painel
+    tela.coletar(t(9, 1))
+    cartoes = tela(t(9, 5))
+    assert [cartoes[d]["status"] for d in ("inj01", "painel", "inj02")] == ["ociosa", "ociosa", "sem_dados"]
+    assert tela(t(10, 1))["painel"]["status"] == "sem_dados"                   # calado há mais de 1 h
+
+
 def test_sem_sinal_e_a_leitura_que_ja_nao_diz_nada(tela):
     p = tela.plataforma
     p.publicar("painel", "op_rfid", (t(8), 1, OP))
@@ -165,7 +188,7 @@ def test_maquina_do_mes_mostra_meta_producao_do_dia_e_previsao(tela):
     assert t(13, 50) < op["previsao_ms"] < t(14, 10) and op["atrasada"]        # 766 peças a 192/h; era para a véspera
     assert c["producao_dia"] == [{"unidade": "PC", "sigla": "pç", "quantidade": 240}]
     assert c["operador"] == {"codigo": "1001", "nome": "Ana Souza", "desde_ms": t(7, 50)}
-    assert c["ciclo"] == {"atual_s": 32.0, "padrao_s": 30.0, "tipico_s": 28.0, "tendencia": "subindo"}
+    assert c["ciclo"] == {"atual_s": 32.0, "ha_s": 50, "padrao_s": 30.0, "tipico_s": 28.0, "tendencia": "subindo"}
     assert c["molde"] == {"codigo": "89-0001", "descricao": "Tampa"}
     p.consultas.clear()
     tela(t(10, 0, 30))
@@ -221,6 +244,25 @@ def test_extrusora_no_mes_e_fora_dele(tela):
     assert (c["ext02"]["status"], c["ext02"]["extrusora"]) == ("produzindo", {"rpm": 1250})
     assert c["ext03"]["status"] == "ociosa"                                    # abaixo da rotação mínima
     assert tela(t(9, 14))["ext02"]["status"] == "ociosa"                       # 5 min sem rotação nova
+
+
+def test_extrusora_com_a_coleta_atrasada_vale_a_ultima_rotacao(tela):
+    p = tela.plataforma
+    extrusora("ext01")
+
+    def ext(agora):
+        c = tela(agora)["ext01"]
+        return c["status"], c["extrusora"]["rpm"], c["extrusora"]["kg_h"], c["parada"] and c["parada"]["inicio_ms"]
+
+    p.publicar("ext01", "rpm", (t(9), 1250))
+    assert ext(t(9, 0, 5)) == ("produzindo", 1250, 125.0, None)                # acabou de entrar no MES: nada coletado
+    p.publicar("ext01", "rpm", *[(t(9, 0, 10 * i), 0) for i in range(1, 61)])
+    tela.coletar(t(9, 10, 5))
+    p.publicar("ext01", "rpm", (t(9, 20), 12))                                 # segue parada, e a coleta não passou mais
+    assert ext(t(9, 20, 5)) == ("parada", 12, 0, t(9, 0, 10))
+    p.publicar("ext01", "rpm", (t(9, 21), 1300))                               # voltou
+    assert ext(t(9, 21, 5)) == ("produzindo", 1300, 130.0, None)
+    assert ext(t(9, 25))[0] == "parada"                                        # calou: volta a valer o que o MES tem
 
 
 def test_atualizar_a_tela_nao_le_todos_os_ciclos(tela, monkeypatch):

@@ -192,7 +192,8 @@ async def auth_middleware(request: Request, call_next):
         if path.startswith("/api/") or request.method != "GET":
             from fastapi.responses import JSONResponse
             return JSONResponse({"detail": "Não autenticado"}, status_code=401)
-        return RedirectResponse(url=f"/login?next={path}", status_code=303)
+        pedido = path + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(url=f"/login?next={quote(pedido)}", status_code=303)
 
     if user.must_change_password and path != "/change-password":
         return RedirectResponse(url="/login?must_change=1", status_code=303)
@@ -212,7 +213,7 @@ async def auth_middleware(request: Request, call_next):
 # Auditoria: registra toda requisição que altera algo (quem, o quê, quando)
 # ============================================================
 from app import auditoria  # noqa: E402
-from urllib.parse import parse_qs, urlparse  # noqa: E402
+from urllib.parse import parse_qs, quote, urlparse  # noqa: E402
 
 
 def _ip(request: Request) -> str:
@@ -261,6 +262,11 @@ async def page_maintenance(request: Request):
 # ============================================================
 # Auth: login / logout / trocar senha
 # ============================================================
+def _destino(pedido: str | None) -> str:
+    """A página pedida antes do login. Só deste app: num link forjado ela seria um site de fora."""
+    return pedido if pedido and pedido[0] == "/" and pedido[1:2] not in ("/", "\\") else "/"
+
+
 @app.get("/login", response_class=HTMLResponse)
 async def page_login(request: Request, must_change: int = 0):
     return templates.TemplateResponse("login.html", {
@@ -268,6 +274,7 @@ async def page_login(request: Request, must_change: int = 0):
         "must_change": bool(must_change),
         "error": request.query_params.get("error"),
         "info": request.query_params.get("info"),
+        "next": _destino(request.query_params.get("next")),
     })
 
 
@@ -290,7 +297,7 @@ async def do_login(
     res = get_user_by_username(username)
     if not res or not verify_password(password, res[1]):
         _auditar_login(request, username, "", "Tentativa de login com usuário ou senha errados", 401)
-        return RedirectResponse(url="/login?error=Usuário+ou+senha+inválidos", status_code=303)
+        return RedirectResponse(url="/login?error=Usuário+ou+senha+inválidos&next=" + quote(_destino(next)), status_code=303)
     user, pwd_hash = res
     _auditar_login(request, user.username, user.role, "Entrou no sistema", 200)
 
@@ -301,7 +308,7 @@ async def do_login(
                         httponly=True, samesite="lax", max_age=600)
         return resp
 
-    resp = RedirectResponse(url=next or "/", status_code=303)
+    resp = RedirectResponse(url=_destino(next), status_code=303)
     from app.admin import get_session_max_age_days
     max_age = get_session_max_age_days() * 24 * 3600
     resp.set_cookie(COOKIE_NAME, create_session_cookie(user.username),
