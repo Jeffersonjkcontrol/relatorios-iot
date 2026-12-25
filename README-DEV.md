@@ -59,8 +59,11 @@ curl "http://127.0.0.1:8000/api/devices?platform=jkcontrol"
 # Preview de uma variavel
 curl "http://127.0.0.1:8000/api/preview?platform=jkcontrol&device=jkcontrol_injetora000&variable=ciclo&start=-2h&end=now&limit=5"
 
-# Calcular OEE
-curl "http://127.0.0.1:8000/api/oee?platform=jkcontrol&device=jkcontrol_injetora000&variable=ciclo&start=-24h&end=now&ciclo_ideal=45"
+# OEE das maquinas do MES
+curl "http://127.0.0.1:8000/api/oee?periodo=7d"
+
+# OEE sem o MES: de uma maquina, pelos ciclos da plataforma
+curl "http://127.0.0.1:8000/api/oee?periodo=hoje&maquina=empresa_inj01&ciclo_ideal=45&cavidades=4&refugo=0"
 
 # Providers de IA ativos
 curl http://127.0.0.1:8000/api/ai/providers

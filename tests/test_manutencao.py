@@ -55,6 +55,8 @@ def test_motivos_de_falha_sugeridos_e_definidos(banco, cena):
 
 def test_mtbf_mttr_e_tempo_parado_por_falha(banco, cena):
     mid = cena["maq"]["id"]
+    with banco.get_conn() as c:                                 # o MES acompanha a máquina desde o começo do dia
+        c.execute("INSERT INTO sinais (maquina_id, variavel, ts_ms, valor) VALUES (?, 'parada', ?, 0)", (mid, t(0)))
     _parada(banco, mid, t(8), t(8, 30), "11")                   # falha 30 min
     _parada(banco, mid, t(14), t(15), "13")                     # falha 60 min
     _parada(banco, mid, t(10), t(10, 20), "20")                 # setup: não é falha, mas sai do tempo em operação

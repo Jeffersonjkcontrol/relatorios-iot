@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import asyncio
 
+from app import fonte
 from app.cadastros import codigos_da_classe
-from app.clients import make_client
 from app.clients.base import ValuePoint
-from app.config import PLATFORMS, settings
-from app.mes import cadastros, producao
+from app.config import PLATFORMS
 from app.mes import config as mes_config
+from app.mes import producao
 from app.mes.ingestao import Ponto, codigo_do_ponto
 
 VAR_PARADA, VAR_MOTIVO, VAR_FUNCIONARIO = "parada", "maq_rfid", "fun_rfid"
@@ -28,10 +28,6 @@ VAR_PARADA, VAR_MOTIVO, VAR_FUNCIONARIO = "parada", "maq_rfid", "fun_rfid"
 TOLERANCIA_MOTIVO_MS = 2 * 60 * 1000       # 2 minutos
 # Idade máxima do crachá para considerar o funcionário na máquina
 MAX_IDADE_FUNCIONARIO_MS = 24 * 3600 * 1000  # 24 horas
-
-
-class MaquinaDesconhecida(ValueError):
-    pass
 
 
 def _norm_bool(v) -> bool | None:
@@ -98,15 +94,8 @@ def build_stop_events(
 
 async def da_plataforma(platform: str, ini_ms: int, fim_ms: int, device: str | None = None, limite: int = 300) -> dict:
     """As paradas lidas direto da plataforma, no formato de `producao.somar_paradas` + `maquinas`."""
-    base_url, token = settings.platform(platform)
-    if not token:
-        raise ValueError(mes_config.SEM_CHAVE)
-    client = make_client(platform, base_url, token)
-    maquinas = [{"id": d["label"], "nome": d.get("name") or d["label"]}
-                for d in await client.list_devices() if d.get("label")]
+    client, maquinas = await fonte.plataforma(platform, device)
     alvo = [m for m in maquinas if not device or m["id"] == device]
-    if device and not alvo:
-        raise MaquinaDesconhecida("Máquina não encontrada na plataforma.")
     liberacao = codigos_da_classe("producao")        # o cartão que libera a máquina não é motivo
 
     async def serie(label: str, variavel: str) -> list[ValuePoint]:
@@ -130,10 +119,7 @@ async def da_plataforma(platform: str, ini_ms: int, fim_ms: int, device: str | N
 
 
 def _do_mes(p: dict, maquina: str, limite: int) -> dict:
-    maquinas = [{"id": str(m["id"]), "nome": m["nome"]} for m in cadastros.listar_maquinas(so_ativas=True)]
-    if maquina and maquina not in {m["id"] for m in maquinas}:
-        raise MaquinaDesconhecida("Máquina não encontrada no MES.")
-    return {"maquinas": maquinas,
+    return {"maquinas": fonte.maquinas_do_mes(maquina),
             **producao.paradas(p["ini_ms"], p["fim_ms"], int(maquina) if maquina else None, limite)}
 
 
@@ -142,7 +128,7 @@ async def analisar(periodo: str = "7d", maquina: str = "", limite: int = 300) ->
     eventos listar (os totais são sempre do período inteiro)."""
     p = await asyncio.to_thread(producao.resolver_periodo, periodo)
     if mes_config.mes_ativo():
-        fonte, d = "mes", await asyncio.to_thread(_do_mes, p, maquina, limite)
+        origem, d = "mes", await asyncio.to_thread(_do_mes, p, maquina, limite)
     else:
-        fonte, d = "plataforma", await da_plataforma(PLATFORMS[0]["id"], p["ini_ms"], p["ate_ms"], maquina, limite)
-    return {"fonte": fonte, "periodo": p, "maquina": next((m["nome"] for m in d["maquinas"] if m["id"] == maquina), ""), **d}
+        origem, d = "plataforma", await da_plataforma(PLATFORMS[0]["id"], p["ini_ms"], p["ate_ms"], maquina, limite)
+    return {"fonte": origem, "periodo": p, "maquina": next((m["nome"] for m in d["maquinas"] if m["id"] == maquina), ""), **d}

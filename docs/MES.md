@@ -379,6 +379,13 @@ O ciclo padrão vem da OP. **Sem ciclo padrão cadastrado**, a referência é o 
 que a própria máquina sustentou no período (percentil 20) e a Performance sai
 marcada com `*` (estimada). Máquina sem produção no período não entra no OEE da fábrica.
 
+As **cavidades** são as da OP, do molde ou do produto. A OP que nasce do cartão não tem
+nenhum dos três: valem as que o painel informava (`cavidade`) na hora de cada contagem e,
+sem elas, as cavidades padrão da máquina. O desempenho do operador usa a mesma regra.
+
+O período de cada máquina **começa quando o MES passa a ter dados dela**. Os dias de antes
+não contam nem como rodando, nem como parada. Vale também para o MTBF.
+
 Tempo parado sem motivo conta como parada não planejada. Enquanto a noite sem
 turno não tiver um código de "parada planejada", ela derruba a disponibilidade.
 
@@ -387,6 +394,15 @@ cadastrada, a referência é o kg/h que ela sustentou no período (percentil 80 
 minutos produzindo) e a Performance sai com `*`. Qualidade = (kg − refugo) ÷ kg.
 Com peças e kg no mesmo período, a qualidade da fábrica é a de cada unidade,
 ponderada pelo tempo produzindo das suas máquinas.
+
+Os números estão em **Fábrica → OEE** e na tela **OEE** do menu, que traz também:
+
+- **onde foi o tempo planejado**: produção boa (o próprio OEE), paradas, setup, ritmo
+  abaixo do padrão e refugo, somando 100%;
+- o **memorial de cálculo**, com a conta passo a passo, e o **PDF**;
+- os **avisos** do que pesa no número: performance estimada, máquina sem ritmo de
+  referência, produção que não cabe no tempo rodando (a performance para em 100%) e
+  período com dados só de uma parte. A IA recebe os mesmos avisos.
 
 ---
 

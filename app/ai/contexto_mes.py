@@ -37,7 +37,7 @@ ESCOPO = {
 CONCEITOS = {
     NUCLEO: """- OP (ordem de produção): produto, quantidade e máquina. Situações: planejada → liberada → em produção ⇄ pausada → concluída (ou cancelada). Boas = produzidas − refugo. A quantidade está na unidade do produto: peças (inteiras) ou kg (até 3 casas, campo unidade = kg); peças e kg nunca se somam — os totais vêm separados (pecas, kg). OP de conjunto: vários moldes/máquinas fazem as peças de um mesmo produto.
 - Previsão de término: pelo ritmo real da última hora; sem produção recente, pelo ciclo padrão e cavidades (teórico). "Termina depois da entrega" = vai atrasar; "entrega vencida" = a data já passou.
-- OEE = Disponibilidade × Performance × Qualidade. Tempo programado = período − paradas planejadas. Disponibilidade = (programado − paradas − setup) ÷ programado. Performance = tempo teórico das peças feitas (peças ÷ cavidades × ciclo padrão) ÷ tempo rodando (máx. 100%). Qualidade = boas ÷ total. Máquina sem produção no período fica fora do consolidado. Ao analisar, aponte o componente mais baixo (o gargalo).
+- OEE = Disponibilidade × Performance × Qualidade. Tempo programado = período − paradas planejadas. Disponibilidade = (programado − paradas − setup) ÷ programado. Performance = tempo teórico das peças feitas (peças ÷ cavidades × ciclo padrão) ÷ tempo rodando (máx. 100%). Qualidade = boas ÷ total. Máquina sem produção no período fica fora do consolidado; a que entrou no MES no meio do período conta a partir dali. Ao analisar, aponte o componente mais baixo (o gargalo).
 - Paradas: o MES detecta pela máquina; o motivo vem do cartão RFID do motivo batido na máquina ou é apontado na tela. Classes: parada, setup (troca de molde/ajuste) e planejada (não conta na disponibilidade). "Sem motivo apontado" com % baixo de apontamento é problema de disciplina — vale destacar.
 - Lote de produção: um por OP + máquina + turno + dia, código OP.AAMMDD.TURNO.MÁQUINA (ex.: OP-1001.261128.T2.INJ01), com etiqueta e QR code. A genealogia liga o lote à OP, à matéria-prima e (com Expedição) ao cliente.
 - Dia fabril: começa no primeiro turno cadastrado (ex.: 06:00), não à meia-noite.
@@ -65,6 +65,7 @@ COMO_FAZER = {
 - Etiqueta do lote: Fábrica → Rastreabilidade, abra o lote → etiqueta em PDF com QR code.
 - Cadastros (produtos, moldes, matérias-primas, turnos, códigos de parada, funcionários, cartões): menu Configurações. Funcionários e códigos de parada também entram por arquivo CSV ou lista colada: Importar lista, na aba de cada um (permissão Legenda).
 - O que está em cada máquina agora (OP, operador, produção, ciclo e parada), também nas que estão fora do MES: menu Ao vivo, onde fica o endereço da TV da fábrica.
+- PDF do OEE e das paradas, com o período e a máquina: menus OEE e Paradas, botão Baixar PDF (permissão Relatórios).
 - Relatórios em PDF/CSV das variáveis: menu Relatórios.""",
     "qualidade": "- Inspeção: Fábrica → Ordens, abra a OP em produção → Registrar inspeção (permissão Inspecionar). Plano de inspeção do produto: Configurações → Produtos.",
     "manutencao": "- Manutenção: Fábrica → Manutenção. Abrir OS (permissão Apontar ou Manutenção); atender, concluir, planos de preventiva e motivos de falha (permissão Manutenção). Preventiva de molde: menu Moldes.",

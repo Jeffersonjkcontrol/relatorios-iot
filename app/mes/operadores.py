@@ -27,6 +27,7 @@ from app.mes import cadastros, tempo, unidades
 from app.mes.cadastros import _opcional
 from app.mes.db import agora_ms, get_conn
 from app.mes.producao import _legenda, descrever_motivo
+from app.mes.ritmo import SQL_CAVIDADES
 
 HORA_MS = 3600 * 1000
 TETO_MS = 12 * HORA_MS            # período no posto nunca passa disso
@@ -108,7 +109,7 @@ def _medir(c: sqlite3.Connection, p: dict, legenda: dict) -> None:
                SUM(CASE WHEN x.ciclo_s IS NOT NULL THEN x.pecas * x.ciclo_s / x.cav END) AS padrao_s,
                COALESCE(SUM(CASE WHEN x.ciclo_s IS NULL AND x.un = 'PC' THEN x.pecas END), 0) AS sem_padrao
         FROM (SELECT k.pecas, {_TIPO} AS un,
-                     MAX(1, COALESCE(o.cavidades, m.cavidades, pr.cavidades, q.cavidades_padrao, 1)) AS cav,
+                     {SQL_CAVIDADES} AS cav,
                      CASE WHEN {_TIPO} = 'PC'
                           THEN COALESCE(o.ciclo_padrao_s, m.ciclo_padrao_s, pr.ciclo_padrao_s) END AS ciclo_s
               FROM contagens k JOIN maquinas q ON q.id = k.maquina_id

@@ -347,6 +347,7 @@ def t_maquinas_agora(user, maquina: str = "") -> dict:
     {**P_PERIODO, **P_MAQUINA})
 def t_oee(user, periodo: str = "", inicio: str = "", fim: str = "", maquina: str = "") -> dict:
     from app.mes import producao
+    from app.oee import avisos_do_mes
     p = _periodo(periodo, inicio, fim)
     m = _maquina(maquina)
     o = producao.oee(p["ini_ms"], p["fim_ms"], _mid(m))
@@ -362,6 +363,7 @@ def t_oee(user, periodo: str = "", inicio: str = "", fim: str = "", maquina: str
     return {"periodo": p["texto"], "geral": o["geral"], "por_maquina": maqs,
             "paradas": {"total": par["total"], "tempo_parado_s": par["tempo_s"],
                         "pct_com_motivo_apontado": par["pct_apontadas"]},
+            "avisos": avisos_do_mes(o["maquinas"]),
             "obs": "Máquina sem produção no período fica fora do consolidado (não estava programada)."}
 
 

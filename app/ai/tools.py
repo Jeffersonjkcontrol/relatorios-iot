@@ -35,7 +35,8 @@ def _client(platform: str):
 
 def _parse_when(when: str) -> int:
     """Aceita formatos: 'YYYY-MM-DD', 'YYYY-MM-DDTHH:MM', 'now', '-2h', '-1d', '-30m'."""
-    when = when.strip().lower()
+    texto = when.strip()
+    when = texto.lower()
     now = datetime.now()
     if when in ("now", "agora"):
         return int(now.timestamp() * 1000)
@@ -44,7 +45,7 @@ def _parse_when(when: str) -> int:
         unit = when[-1]
         delta = {"m": timedelta(minutes=n), "h": timedelta(hours=n), "d": timedelta(days=n)}[unit]
         return int((now - delta).timestamp() * 1000)
-    return date_to_ms(when)
+    return date_to_ms(texto)             # como veio: com o T em minúscula, a data com hora não é lida
 
 
 # Cache curto de devices por plataforma (resolucao name->label)
@@ -183,14 +184,14 @@ async def t_summarize_variable(platform: str, device: str, variable: str,
 
 async def t_compute_oee(platform: str, device: str, variable: str,
                          start: str, end: str, ciclo_ideal: float,
-                         refugo: int = 0, outlier_factor: float = 3.0, **_) -> dict:
+                         refugo: int = 0, outlier_factor: float = 3.0, cavidades: int = 1, **_) -> dict:
     device = await _resolve_device(platform, device)
     c = _client(platform)
     sms, ems = _parse_when(start), _parse_when(end)
     points = await c.get_values(device, variable, sms, ems)
     points.sort(key=lambda p: p.timestamp_ms)
     transform = get_transform(platform, variable)
-    result = compute_oee(points, ciclo_ideal, refugo, sms, ems, transform, outlier_factor)
+    result = compute_oee(points, ciclo_ideal, refugo, sms, ems, transform, outlier_factor, cavidades)
     d = oee_to_dict(result)
     # Adicionar versoes formatadas pra IA conseguir narrar facil
     d["formatted"] = {
@@ -300,7 +301,7 @@ async def t_generate_report_link(tipo: str, platform: str, device: str, variable
                                   formato: str = "pdf",
                                   ciclo_ideal: float | None = None,
                                   refugo: int = 0,
-                                  outlier_factor: float = 3.0,
+                                  cavidades: int = 1,
                                   **_) -> dict:
     """Gera URL absoluta que o frontend renderiza como botão de download.
     tipo: 'relatorio' (PDF/CSV de variável) ou 'oee' (PDF OEE).
@@ -316,11 +317,8 @@ async def t_generate_report_link(tipo: str, platform: str, device: str, variable
 
     if tipo == "oee":
         params = {
-            "platform": platform, "device": device_resolved, "variable": variable,
-            "start": start_iso, "end": end_iso,
-            "ciclo_ideal": str(ciclo_ideal or 0),
-            "refugo": str(refugo),
-            "outlier_factor": str(outlier_factor),
+            "periodo": "datas", "maquina": device_resolved, "inicio": start_iso, "fim": end_iso,
+            "ciclo_ideal": str(ciclo_ideal or 0), "cavidades": str(cavidades), "refugo": str(refugo),
         }
         return {
             "tipo": "oee",
@@ -428,6 +426,7 @@ TOOLS: dict[str, dict] = {
                     "start": {"type": "string"},
                     "end": {"type": "string"},
                     "ciclo_ideal": {"type": "number", "description": "Ciclo ideal em segundos"},
+                    "cavidades": {"type": "integer", "description": "Peças que saem em cada ciclo", "default": 1},
                     "refugo": {"type": "integer", "description": "Peças não conformes", "default": 0},
                     "outlier_factor": {"type": "number", "description": "Ciclos maiores que N × ideal viram paradas (padrão 3, 0 desativa)", "default": 3.0},
                 },
@@ -531,8 +530,8 @@ TOOLS: dict[str, dict] = {
                     "end": {"type": "string"},
                     "formato": {"type": "string", "enum": ["pdf", "csv"], "default": "pdf"},
                     "ciclo_ideal": {"type": "number", "description": "Obrigatório se tipo=oee"},
+                    "cavidades": {"type": "integer", "default": 1},
                     "refugo": {"type": "integer", "default": 0},
-                    "outlier_factor": {"type": "number", "default": 3.0},
                 },
                 "required": ["tipo", "platform", "device", "variable", "start", "end"],
             },

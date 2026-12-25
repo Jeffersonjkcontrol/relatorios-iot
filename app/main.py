@@ -19,14 +19,15 @@ from app.reports.csv_report import build_csv
 from app.reports.pdf_report import build_pdf
 from app.reports.pdf_oee import build_pdf_oee
 from app.reports.pdf_paradas import MAX_EVENTOS_PDF, build_pdf_paradas
-from app.oee import compute_oee, to_dict as oee_to_dict
+from app.fonte import MaquinaDesconhecida
+from app.oee import analisar as analisar_oee
 from app.transforms import format_value, get_transform
 from app.ai import db as ai_db
 from app.ai.agent import run_turn, deserialize_messages
 from app.ai.providers import list_providers
 from app.live import ao_vivo, variaveis_no_cartao
 from app.moldes import aggregate_moldes
-from app.paradas import MaquinaDesconhecida, analisar as analisar_paradas
+from app.paradas import analisar as analisar_paradas
 from app.cadastros import list_codigos, create_codigo, delete_codigo
 from app.admin import (
     is_maintenance_mode, set_maintenance_mode, get_maintenance_msg,
@@ -628,7 +629,7 @@ async def page_relatorios(request: Request):
 @app.get("/oee", response_class=HTMLResponse)
 async def page_oee(request: Request):
     return templates.TemplateResponse(
-        "oee.html", tctx(request, current_page="oee"),
+        "oee.html", tctx(request, current_page="oee", mes_ativo=mes_config.mes_ativo()),
     )
 
 
@@ -735,18 +736,21 @@ async def page_paradas(request: Request):
         request, current_page="paradas", mes_ativo=mes_config.mes_ativo()))
 
 
-async def _paradas(periodo: str, maquina: str, limite: int) -> dict:
+async def _analise(pedido) -> dict:
+    """O resultado de `analisar` (Paradas ou OEE), com cada erro no status dele."""
     try:
-        return await analisar_paradas(periodo, maquina, limite)
+        return await pedido
     except MaquinaDesconhecida as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
 
 
 @app.get("/api/paradas")
 async def api_paradas(periodo: str = "7d", maquina: str = ""):
-    return await _paradas(periodo, maquina, limite=300)
+    return await _analise(analisar_paradas(periodo, maquina, limite=300))
 
 
 @app.get("/cadastros", response_class=HTMLResponse)
@@ -787,7 +791,7 @@ async def relatorio_paradas(
     maquina: str = Form(""),
     _perm: User = Depends(require_perm("relatorios")),
 ):
-    data = await _paradas(periodo, maquina, limite=MAX_EVENTOS_PDF)
+    data = await _analise(analisar_paradas(periodo, maquina, limite=MAX_EVENTOS_PDF))
     fname = f"paradas_{datetime.now():%Y%m%d_%H%M%S}.pdf"
     return Response(
         content=build_pdf_paradas(data, PLATFORMS[0]["label"]),
@@ -1051,62 +1055,34 @@ async def gerar_relatorio(
 
 @app.get("/api/oee")
 async def api_oee(
-    platform: str,
-    device: str,
-    variable: str,
-    start: str,
-    end: str,
-    ciclo_ideal: float,
+    periodo: str = "7d",
+    maquina: str = "",
+    inicio: str = "",
+    fim: str = "",
+    ciclo_ideal: float = 0,
+    cavidades: int = 1,
     refugo: int = 0,
-    outlier_factor: float = 3.0,
 ):
-    client = _client(platform)
-    start_ms = date_to_ms(start) if start else None
-    end_ms = date_to_ms(end) if end else None
-
-    try:
-        points = await client.get_values(device, variable, start_ms, end_ms)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Erro ao buscar dados: {e}")
-
-    points.sort(key=lambda p: p.timestamp_ms)
-    transform = get_transform(platform, variable)
-    result = compute_oee(points, ciclo_ideal, refugo, start_ms, end_ms, transform, outlier_factor)
-    return oee_to_dict(result)
+    return await _analise(analisar_oee(periodo, maquina, inicio, fim, ciclo_ideal, cavidades, refugo))
 
 
 @app.post("/relatorio_oee")
 async def relatorio_oee(
-    platform: str = Form(...),
-    device: str = Form(...),
-    variable: str = Form(...),
-    start: str = Form(...),
-    end: str = Form(...),
-    ciclo_ideal: float = Form(...),
+    periodo: str = Form(...),          # obrigatório: o link de uma conversa antiga da IA traz outros campos
+    maquina: str = Form(""),
+    inicio: str = Form(""),
+    fim: str = Form(""),
+    ciclo_ideal: float = Form(0),
+    cavidades: int = Form(1),
     refugo: int = Form(0),
-    outlier_factor: float = Form(3.0),
     _perm: User = Depends(require_perm("relatorios")),
 ):
-    client = _client(platform)
-    start_ms = date_to_ms(start)
-    end_ms = date_to_ms(end)
-
-    try:
-        points = await client.get_values(device, variable, start_ms, end_ms)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Erro ao buscar dados: {e}")
-
-    points.sort(key=lambda p: p.timestamp_ms)
-    transform = get_transform(platform, variable)
-    result = compute_oee(points, ciclo_ideal, refugo, start_ms, end_ms, transform, outlier_factor)
-
-    platform_label = next((p["label"] for p in PLATFORMS if p["id"] == platform), platform)
-    pdf = build_pdf_oee(result, device, variable, platform_label)
-
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    fname = f"oee_{platform}_{device}_{stamp}.pdf"
+    data = await _analise(analisar_oee(periodo, maquina, inicio, fim, ciclo_ideal, cavidades, refugo))
+    if data["geral"] is None:
+        raise HTTPException(status_code=400, detail="Escolha a máquina.")
+    fname = f"oee_{datetime.now():%Y%m%d_%H%M%S}.pdf"
     return Response(
-        content=pdf,
+        content=build_pdf_oee(data, PLATFORMS[0]["label"]),
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{fname}"'},
     )

@@ -35,7 +35,7 @@ Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat
 ### Funcionalidades
 
 - 📊 **Relatórios** — consulta histórica de variáveis com preview, exportação PDF/CSV
-- ⚙️ **OEE** — cálculo de Disponibilidade × Performance × Qualidade com filtro de outliers
+- ⚙️ **OEE** — Disponibilidade × Performance × Qualidade das máquinas do MES, onde foi o tempo planejado e o PDF; sem o MES, calculadora pelos ciclos da plataforma
 - 🤖 **IA** — chat em português que consulta as APIs (Anthropic / OpenAI / Google / Ollama)
 - 📡 **Dashboard ao vivo** — a OP, o operador, a produção, o ciclo e a parada de cada máquina, atualizando a cada 10s
 - 🔧 **Análise de moldes** — extração e agregação a partir do `context.molde` dos ciclos
@@ -63,7 +63,9 @@ relatorios_ubidots/
 │   ├── main.py                    # FastAPI — rotas
 │   ├── config.py                  # pydantic-settings (.env)
 │   ├── transforms.py              # conversão (ms→s, etc.)
-│   ├── oee.py                     # cálculo OEE
+│   ├── oee.py                     # a tela OEE e o PDF: do MES ou, sem ele, dos ciclos da plataforma
+│   ├── paradas.py                 # a tela Paradas e o PDF, com as mesmas duas origens
+│   ├── fonte.py                   # as máquinas dessas duas telas
 │   ├── live.py                    # os cartões do Ao vivo
 │   ├── moldes.py                  # parser e agregação de moldes
 │   │
@@ -83,7 +85,9 @@ relatorios_ubidots/
 │   ├── reports/                   # geração PDF/CSV (reportlab)
 │   │   ├── csv_report.py
 │   │   ├── pdf_report.py
-│   │   └── pdf_oee.py
+│   │   ├── pdf_oee.py
+│   │   ├── pdf_paradas.py
+│   │   └── comum.py               # abertura, tabelas e folha dos PDFs de OEE e Paradas
 │   │
 │   ├── ai/                        # IA
 │   │   ├── agent.py               # loop agêntico
@@ -259,27 +263,27 @@ Consulta histórica e exportação. Fluxo:
 
 ### ⚙️ `/oee` — OEE
 
-Cálculo Overall Equipment Effectiveness.
+Com o **MES ligado**, mostra o OEE das máquinas do MES, os mesmos números de **Fábrica → OEE**. As paradas, as peças, o refugo, as cavidades e o ciclo padrão são os que o MES já tem: não há nada para digitar. As extrusoras entram em kg. As regras da conta estão em [docs/MES.md](docs/MES.md), seção 5.
 
-**Inputs:**
-- Máquina (dispositivo)
-- Variável de ciclo (padrão: `ciclo`)
-- Período início/fim
-- **Ciclo ideal** (segundos) — parâmetro do molde
-- **Refugo** (peças não conformes)
-- **Filtro de outliers** (multiplicador do ciclo ideal, padrão 3×)
+**A página mostra:**
+- OEE, Disponibilidade, Performance e Qualidade em cartões: verde a partir de 85%, amarelo a partir de 60%, vermelho abaixo
+- Produção, refugo e os tempos: planejado, rodando e parado
+- **Onde foi o tempo planejado**: quanto virou produção boa (o próprio OEE) e quanto se perdeu em paradas, setup, ritmo abaixo do padrão e refugo. Soma 100%
+- A tabela por máquina e, embaixo dela, os avisos do que pesa no número, como a performance estimada e o período com dados só de uma parte
+- O **memorial de cálculo**, com a conta passo a passo
 
-**Fórmulas:**
+**Filtros:** hoje, turno atual, ontem, 7, 30 ou 90 dias, ou **Escolher datas…**, com dia e hora; e a máquina. O **Baixar PDF** sai com os mesmos filtros (permissão *Relatórios*).
+
+**Com o MES desligado**, a tela é uma calculadora de uma injetora, pelos ciclos lidos da plataforma. A pessoa escolhe a máquina e informa o **ciclo ideal** (segundos), as **cavidades** (peças por ciclo) e o **refugo** (peças):
+
 ```
-Disponibilidade = tempo_produzindo / tempo_planejado
-Performance     = (ciclo_ideal × peças_totais) / tempo_produzindo
-Qualidade       = peças_boas / peças_totais
-OEE             = A × P × Q
+Disponibilidade = tempo rodando ÷ período
+Performance     = ciclos × ciclo ideal ÷ tempo rodando
+Qualidade       = (peças − refugo) ÷ peças
+OEE             = as três multiplicadas
 ```
 
-**Filtro de outliers:** ciclos maiores que `N × ideal` viram "paradas" (não somam no tempo produzindo). Útil pra ignorar ciclos absurdos (paradas longas, problemas).
-
-**Saída:** 4 KPI cards coloridos (verde ≥85%, amarelo ≥60%, vermelho abaixo), tabela detalhada e memorial de cálculo. Botão **Baixar PDF**.
+O ciclo maior que 3 vezes o ideal conta como parada.
 
 ### 📡 `/live` — Dashboard ao vivo
 
@@ -372,7 +376,7 @@ Sidebar de conversas anteriores + chat principal.
 **Tools que a IA pode chamar:**
 - `list_platforms`, `list_groups`, `list_devices`, `list_variables`
 - `summarize_variable` — estatísticas + 10 últimas amostras
-- `compute_oee` — cálculo completo
+- `compute_oee` — cálculo completo pelos ciclos da plataforma (com o MES ativo, a IA usa o OEE do MES)
 - `compare_devices` — comparar várias máquinas
 - `analyze_paradas` — paradas com Pareto por motivo, por máquina e por funcionário
 - `list_rfid_codes` — códigos RFID cadastrados (motivos/funcionários)
@@ -386,7 +390,7 @@ Sidebar de conversas anteriores + chat principal.
 - "Resumo de ciclo da inj01 nas últimas 24h"
 - "Calcule OEE da inj02 hoje, ciclo ideal 60s, sem refugo"
 - "Compare ciclo médio das inj01 e inj02 nesta semana"
-- "Gere PDF de OEE da inj01 ontem"
+- "Gere PDF de OEE da inj01 ontem" (com o MES ativo, o PDF sai da tela OEE)
 
 ### 👥 `/users` — Usuários e permissões (só gestor)
 
@@ -1234,9 +1238,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.22.3 — Dezembro/2026
+**Versão da documentação:** 1.22.4 — Dezembro/2026
 
 ### Changelog
+
+- **1.22.4** — **Tela OEE com os dados do MES**: a tela OEE do menu lia os ciclos de uma máquina por vez direto da plataforma, contava uma peça por ciclo e pedia o ciclo ideal e o refugo na mão. Agora ela mostra os mesmos números da Fábrica, de todas as máquinas, com as paradas, o refugo e o ciclo padrão que o MES já tem. Mostra também onde foi o tempo planejado, o memorial de cálculo e os avisos do que pesa no número, e o PDF também. Com o MES desligado, continua uma calculadora, agora com as cavidades. **Cavidades da OP que nasce do cartão**: sem cadastro, a conta usava 1 peça por ciclo, e a performance parava em 100% mesmo com a máquina lenta. Agora usa as que o painel informa, no OEE e no desempenho do operador. **Máquina nova no MES**: os dias de antes de ela entrar contavam como tempo rodando, o que levantava a disponibilidade e o MTBF e derrubava a performance. Agora a conta começa quando o MES passa a ter dados dela. **IA**: avisa o mesmo que a tela no OEE, e passa a ler período com hora nas consultas de variáveis ("das 8h às 12h")
 
 - **1.22.3** — **Análise de paradas com os dados do MES**: a tela Paradas do menu refazia a conta direto da plataforma e lia só o valor do cartão, que no Display 43B é sempre 1. Todo motivo e todo funcionário saíam como "Código 1 (não cadastrado)". Agora ela mostra as mesmas paradas da Fábrica, com o motivo do cartão ou apontado na tela, a OP, o nome do funcionário e o tipo (parada, setup ou planejada), e o PDF também. O período ganhou turno atual, ontem e dia fabril. Com o MES desligado, continua lendo a plataforma, com o código certo do cartão. **Cartão de motivo na parada certa**: quando a máquina dava um ciclo e parava de novo, o cartão passado na parada nova ia para a anterior, e a nova ficava sem motivo
 

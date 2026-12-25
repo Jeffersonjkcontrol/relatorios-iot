@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apoio import C, ingerir, t
+from app import fonte
 from app import main as principal
-from app import paradas as analise
 from app.ai import tools
 from app.auth import COOKIE_NAME, create_session_cookie, permissoes
 from app.auth.db import create_user
@@ -27,7 +27,7 @@ AGORA = t(18)
 def tela(banco, maq, monkeypatch):
     """Um dia na inj01: troca de molde (25 min), parada sem motivo (15) e outra aberta (35), com dois crachás."""
     monkeypatch.setattr(producao, "agora_ms", lambda: AGORA)
-    monkeypatch.setattr(analise.settings, "jkcontrol_token", "ag_teste")
+    monkeypatch.setattr(fonte.settings, "jkcontrol_token", "ag_teste")
     create_codigo("motivo", "10", "Troca de molde", "Setup", classe="setup")
     create_codigo("funcionario", "38", "Pessoa Um")
     config.set_("ativo", "1")
@@ -168,7 +168,7 @@ class Conta:
 def test_sem_o_mes_le_o_codigo_do_contexto_ou_do_valor(tela, monkeypatch, contexto):
     config.set_("ativo", "0")
     conta = Conta(contexto)
-    monkeypatch.setattr(analise, "make_client", lambda *_: conta)
+    monkeypatch.setattr(fonte, "make_client", lambda *_: conta)
     d = ver(tela)
     assert (d["fonte"], d["total"], d["tempo_s"], d["em_andamento"]) == ("plataforma", 2, 3000, 1)
     assert [(e["maquina"], e["motivo"]["nome"], e["funcionario"], e["duracao_s"], e["em_andamento"]) for e in d["eventos"]] == [
@@ -182,7 +182,7 @@ def test_sem_o_mes_le_o_codigo_do_contexto_ou_do_valor(tela, monkeypatch, contex
 
 
 def test_a_ia_sem_o_mes_ve_os_mesmos_codigos(tela, monkeypatch):
-    monkeypatch.setattr(analise, "make_client", lambda *_: Conta())
+    monkeypatch.setattr(fonte, "make_client", lambda *_: Conta())
     monkeypatch.setattr(tools, "_parse_when", {"-7d": t(0), "now": AGORA}.get)
     d = asyncio.run(tools.t_analyze_paradas("jkcontrol"))
     assert (d["total"], [m["motivo"] for m in d["top_motivos"]]) == (2, ["Código 24 (sem nome)", "Troca de molde"])
@@ -194,6 +194,6 @@ def test_plataforma_fora_do_ar_vira_aviso(tela, monkeypatch):
         async def list_devices(self):
             raise RuntimeError("sem resposta")
     config.set_("ativo", "0")
-    monkeypatch.setattr(analise, "make_client", lambda *_: Fora())
+    monkeypatch.setattr(fonte, "make_client", lambda *_: Fora())
     r = tela.get("/api/paradas")
     assert (r.status_code, r.json()["detail"]) == (502, "sem resposta")

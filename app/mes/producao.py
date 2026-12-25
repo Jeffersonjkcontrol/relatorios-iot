@@ -4,7 +4,8 @@ Tudo sai do banco local (mes.db) — abrir o painel não gera nenhuma chamada à
 plataforma IoT, então dez telas abertas custam o mesmo que uma.
 
 OEE = Disponibilidade × Performance × Qualidade, por máquina e período:
-- tempo planejado = janela − paradas de classe 'planejada' (refeição, sem programação)
+- tempo planejado = janela − paradas de classe 'planejada' (refeição, sem programação);
+  a janela da máquina começa quando o MES passa a ter dados dela (`_conhecida_desde`)
 - Disponibilidade  = (planejado − paradas não planejadas e de setup) / planejado
 - Performance      = tempo ideal do que foi feito / tempo produzindo
                      (tempo ideal no ritmo nominal — `ritmo.py`: peças ÷ cavidades
@@ -328,11 +329,21 @@ def _percentil(valores: list[int], p: float) -> float | None:
     return valores[int(len(valores) * p)]
 
 
+def _conhecida_desde(c, maquina_id: int) -> int | None:
+    """Desde quando o MES sabe da máquina; None = nenhum dado. É o primeiro sinal de parada (a última leitura de
+    antes do histórico já diz se ela rodava), a primeira parada ou o começo da primeira contagem com peças."""
+    return c.execute("""
+        SELECT MIN(ms) FROM (
+            SELECT MIN(ts_ms) AS ms FROM sinais WHERE maquina_id = :m AND variavel = 'parada'
+            UNION ALL SELECT MIN(inicio_ms) FROM paradas WHERE maquina_id = :m
+            UNION ALL SELECT 2 * ref_ms - ts_ms FROM (SELECT ref_ms, ts_ms FROM contagens
+                WHERE maquina_id = :m AND pecas > 0 ORDER BY ts_ms LIMIT 1))""", {"m": maquina_id}).fetchone()[0]
+
+
 def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
     """OEE por máquina e consolidado. Máquina sem produção no período fica fora
     do consolidado (não estava programada)."""
     ate = min(fim_ms, agora_ms())
-    janela_s = max(0, ate - ini_ms) / 1000
     legenda = _legenda()
     filtro = " AND q.id = ?" if maquina_id else ""
     args_m = [maquina_id] if maquina_id else []
@@ -340,14 +351,14 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
         maquinas = c.execute(f"SELECT q.* FROM maquinas q WHERE q.ativo = 1{filtro} ORDER BY q.nome", args_m).fetchall()
         prod = c.execute(f"""
             SELECT k.maquina_id, k.ordem_id, SUM(k.pecas) AS pecas, {_TIPO} AS unidade, o.produto_id,
-                   COALESCE(o.cavidades, m.cavidades, pr.cavidades, q.cavidades_padrao, 1) AS cav,
+                   {nominal.SQL_CAVIDADES} AS cav,
                    COALESCE(o.ciclo_padrao_s, m.ciclo_padrao_s, pr.ciclo_padrao_s) AS ciclo_s
             FROM contagens k JOIN maquinas q ON q.id = k.maquina_id
             LEFT JOIN ordens o ON o.id = k.ordem_id
             LEFT JOIN produtos pr ON pr.id = o.produto_id
             LEFT JOIN moldes m ON m.id = COALESCE(o.molde_id, k.molde_id)
-            WHERE k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0 GROUP BY k.maquina_id, k.ordem_id""",
-            (ini_ms, ate)).fetchall()
+            WHERE q.ativo = 1 AND k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0{filtro}
+            GROUP BY k.maquina_id, k.ordem_id, cav, ciclo_s""", (ini_ms, ate, *args_m)).fetchall()
         refugo: dict[str, dict[int, float]] = {PC: {}, KG: {}}
         for r in c.execute(
                 f"SELECT r.maquina_id, {_TIPO_REFUGO} AS un, SUM(r.quantidade) FROM refugos r "
@@ -355,9 +366,10 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
                 f"LEFT JOIN ordens o ON o.id = r.ordem_id LEFT JOIN produtos pr ON pr.id = o.produto_id "
                 f"WHERE r.ts_ms >= ? AND r.ts_ms < ? GROUP BY r.maquina_id, un", (ini_ms, ate)):
             refugo[r[1]][r[0]] = r[2]
-        ciclos = {}
-        for r in c.execute("SELECT maquina_id, duracao_ms FROM ciclos WHERE ts_ms >= ? AND ts_ms < ?", (ini_ms, ate)):
-            ciclos.setdefault(r["maquina_id"], []).append(r["duracao_ms"])
+        # sem ciclo padrão no cadastro, a referência é o ciclo que a própria máquina sustentou
+        refs = {mid: _percentil([r[0] for r in c.execute(
+                    "SELECT duracao_ms FROM ciclos WHERE maquina_id = ? AND ts_ms >= ? AND ts_ms < ?", (mid, ini_ms, ate))], 0.2)
+                for mid in {g["maquina_id"] for g in prod if g["unidade"] == PC and not g["ciclo_s"]}}
         # extrusora: vazão nominal de cada OP; sem ela, o kg/h que a extrusora sustentou
         vazoes: dict[tuple[int, int | None], float | None] = {}
         ref_kg_h: dict[int, float | None] = {}
@@ -369,6 +381,7 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
                 if None in [v for (mid_, _), v in vazoes.items() if mid_ == m["id"]]:
                     ref_kg_h[m["id"]] = extrusao.kg_h_referencia(c, m["id"], ini_ms, ate)
         linhas = _paradas_no_periodo(c, ini_ms, ate, maquina_id)
+        desde = {m["id"]: _conhecida_desde(c, m["id"]) for m in maquinas}
     parado: dict[int, dict[str, float]] = {}
     for p in linhas:
         fim = p["fim_ms"] if p["fim_ms"] is not None else ate
@@ -379,7 +392,7 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
             d[classe] = d.get(classe, 0) + dur
 
     out, soma = [], {"planejado": 0.0, "produzindo": 0.0, "ideal": 0.0, "pecas": 0, "refugo": 0,
-                     "produzindo_com_ritmo": 0.0}
+                     "produzindo_com_ritmo": 0.0, "setup": 0.0, "planejada": 0.0}
     soma_kg = {"kg": 0.0, "refugo": 0.0, "produzindo": 0.0}   # máquinas que produziram só kg
     for m in maquinas:
         mid = m["id"]
@@ -390,10 +403,11 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
         unidade = KG if kg and not pecas else PC
         qtd = kg if unidade == KG else pecas
         par = parado.get(mid, {})
-        planejado = max(0.0, janela_s - par.get("planejada", 0))
+        inicio = max(ini_ms, desde[mid]) if desde[mid] is not None else ate
+        planejado = max(0.0, (ate - inicio) / 1000 - par.get("planejada", 0))
         indisponivel = min(planejado, par.get("parada", 0) + par.get("setup", 0))
         produzindo = planejado - indisponivel
-        ref = _percentil(ciclos.get(mid, []), 0.2)
+        ref = refs.get(mid)
         ideal, estimado, sem_ritmo, vazao_estimada = 0.0, False, False, False
         for g in grupos:
             if g["unidade"] == KG:
@@ -424,6 +438,8 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
             "totais": unidades.totais({PC: pecas, KG: kg}),
             "planejado_s": round(planejado), "parado_s": round(indisponivel),
             "setup_s": round(par.get("setup", 0)), "planejada_s": round(par.get("planejada", 0)),
+            "produzindo_s": round(produzindo), "ideal_s": round(ideal),
+            "desde_ms": desde[mid] if (desde[mid] or 0) > ini_ms else None,    # o MES só sabe dela a partir daqui
             "disponibilidade": disp, "performance": perf, "qualidade": qual, "oee": valor,
             "ciclo_estimado": estimado and pecas > 0, "sem_ritmo_nominal": sem_ritmo and not ideal,
             "vazao_estimada": vazao_estimada and kg > 0, "tipo": m["tipo"],
@@ -433,7 +449,9 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
             soma["planejado"] += planejado
             soma["produzindo"] += produzindo
             soma["ideal"] += min(ideal, produzindo)
-            if not item["sem_ritmo_nominal"]:   # sem vazão nominal a performance é desconhecida, não 0%
+            soma["setup"] += min(indisponivel, par.get("setup", 0))
+            soma["planejada"] += par.get("planejada", 0)
+            if ideal:                           # sem ritmo de referência a performance é desconhecida, não 0%
                 soma["produzindo_com_ritmo"] += produzindo
         if unidade == PC and pecas > 0:
             soma["pecas"] += pecas
@@ -461,7 +479,12 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
                   "pecas": soma["pecas"], "refugo": soma["refugo"],
                   "kg": kg_total, "refugo_kg": unidades.arredondar(soma_kg["refugo"], KG),
                   "totais": unidades.totais({PC: sum(i["pecas"] for i in out), KG: kg_total}),
-                  "maquinas_com_producao": sum(1 for i in out if i["pecas"] > 0 or i["kg"] > 0)},
+                  "maquinas_com_producao": sum(1 for i in out if i["pecas"] > 0 or i["kg"] > 0),
+                  "planejado_s": round(soma["planejado"]), "produzindo_s": round(soma["produzindo"]),
+                  "parado_s": round(soma["planejado"] - soma["produzindo"]), "setup_s": round(soma["setup"]),
+                  "planejada_s": round(soma["planejada"]), "ideal_s": round(soma["ideal"]),
+                  # só as máquinas com ritmo de referência: a base da performance
+                  "produzindo_com_ritmo_s": round(soma["produzindo_com_ritmo"])},
         "maquinas": sorted(out, key=lambda i: (i["oee"] is None, -(i["oee"] or 0))),
     }
 

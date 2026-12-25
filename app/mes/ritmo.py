@@ -12,12 +12,23 @@ Uma regra só para OEE, previsão, PCP e custos:
 A ordem das operações é a mesma das contas que existiam em cada lugar, para os
 números das injetoras não mudarem nem na última casa. A produção por operador soma
 o mesmo tempo ideal dentro do SQL (`operadores._medir`), com as mesmas regras.
+
+No que já foi produzido (OEE e operador), as cavidades de cada contagem são as do
+cadastro: OP, molde ou produto. A OP que nasce do cartão não tem nenhum dos três:
+valem as que o painel informava naquela hora e, sem elas, as da máquina
+(`SQL_CAVIDADES`, a mesma ordem que a ingestão usa para contar peças).
 """
 from __future__ import annotations
 
 import sqlite3
 
 from app.mes import unidades
+
+# Para uma consulta com contagens k, máquina q, ordem o, produto pr e molde m
+SQL_CAVIDADES = """MAX(1, COALESCE(o.cavidades, m.cavidades, pr.cavidades,
+    (SELECT CASE WHEN ROUND(s.valor) BETWEEN 1 AND 128 THEN CAST(ROUND(s.valor) AS INTEGER) END FROM sinais s
+      WHERE s.maquina_id = k.maquina_id AND s.variavel = 'cavidade' AND s.ts_ms <= k.ref_ms
+      ORDER BY s.ts_ms DESC LIMIT 1), q.cavidades_padrao, 1))"""
 
 
 def vazao_h(c: sqlite3.Connection, maquina_id: int | None, produto_id: int | None, unidade) -> float | None:

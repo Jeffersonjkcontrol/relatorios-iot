@@ -887,6 +887,7 @@ button:focus-visible, .nav-link:focus-visible {
 .kpi-good { background: var(--kpi-good-grad); }
 .kpi-warn { background: var(--kpi-warn-grad); }
 .kpi-bad  { background: var(--kpi-bad-grad); }
+.kpi-nada { background: #64748b; }
 
 .kpi-header {
   display: flex;
@@ -1323,6 +1324,7 @@ body:has(.mes-wide) main { max-width: 1400px; }
 .pareto-topo { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--fs-sm); margin-bottom: 3px; }
 .pareto-trilho { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
 .pareto-trilho i { display: block; height: 100%; background: var(--primary); border-radius: 0 4px 4px 0; }
+.pareto-boa .pareto-trilho i { background: var(--success); }
 
 .prog { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin: 2px 0 var(--space-2); }
 .prog i { display: block; height: 100%; background: var(--primary); }

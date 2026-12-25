@@ -8,7 +8,7 @@ Tres tipos de saida: **Preview na tela**, **PDF formatado**, **CSV pra Excel/Pow
 ## Funcionalidades
 
 - 📊 **Relatorios** - filtro por dispositivo/variavel/periodo, com transformacoes de unidade configuraveis
-- ⚙️ **OEE** - calculo Disponibilidade × Performance × Qualidade com filtro de outliers (paradas longas)
+- ⚙️ **OEE** - Disponibilidade × Performance × Qualidade das maquinas do MES e onde foi o tempo; sem o MES, calculadora pelos ciclos da plataforma
 - 🤖 **IA** - chat em portugues que consulta as APIs e analisa os dados (Claude / GPT / Gemini / Ollama)
 - 🐳 **Docker** - empacotado pra rodar em qualquer servidor Linux
 
@@ -19,7 +19,8 @@ app/
 ├── main.py                 # FastAPI, rotas /, /oee, /ai, /config + endpoints /api/*
 ├── config.py               # pydantic-settings (.env): endereco e token da plataforma
 ├── transforms.py           # mapa (plataforma, variavel) -> conversao (ex.: ms->s)
-├── oee.py                  # calculo OEE com outlier filter
+├── oee.py                  # tela OEE e PDF: do MES ou, sem ele, dos ciclos da plataforma
+├── paradas.py              # tela Paradas e PDF, com as mesmas duas origens
 ├── clients/
 │   ├── nexus.py            # cliente NEXUS CORE (Bearer ag_...), nuvem ou local
 │   ├── mqtt.py             # MQTT minimo, so para o nome no painel
@@ -28,7 +29,8 @@ app/
 ├── reports/
 │   ├── csv_report.py       # UTF-8 BOM, colunas ctx.* separadas
 │   ├── pdf_report.py       # reportlab, landscape se tem context
-│   └── pdf_oee.py          # PDF de OEE com KPI cards coloridos
+│   ├── pdf_oee.py          # PDF de OEE com KPI cards coloridos
+│   └── pdf_paradas.py      # PDF de paradas
 ├── ai/
 │   ├── agent.py            # loop agentico (LLM -> tool -> LLM)
 │   ├── tools.py            # 8 tools (list_devices, compute_oee, generate_report_link...)
@@ -88,7 +90,7 @@ OLLAMA_BASE_URL=              # http://localhost:11434 se rodar local
 | GET | `/api/preview?platform=X&device=Y&variable=Z&start=&end=` | Preview com stats |
 | POST | `/relatorio` | PDF/CSV de uma variavel |
 | POST | `/relatorio_oee` | PDF de OEE |
-| GET | `/api/oee?...` | Calculo OEE (JSON) |
+| GET | `/api/oee?periodo=7d&maquina=` | OEE (JSON); `periodo=datas` usa `inicio` e `fim` |
 | GET | `/api/ai/providers` | LLM providers configurados |
 | POST | `/api/ai/chat` | Chat com IA (SSE streaming) |
 

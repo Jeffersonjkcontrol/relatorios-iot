@@ -85,6 +85,7 @@ PERÍODOS (formatos aceitos nas ferramentas IoT):
 IOT_SEM_MES = """
 OEE (pela plataforma IoT):
 - 'ciclo ideal' (segundos) é parâmetro do molde/peça — SEMPRE pergunte ao usuário se ele não informou.
+- Pergunte também as cavidades do molde (peças por ciclo): sem elas, conta 1 peça por ciclo.
 - Refugo padrão = 0 (se não informado). compute_oee com outlier_factor=3 por padrão.
 - Após calcular, indique qual KPI é o gargalo (A, P ou Q mais baixo) e sugira investigação.
 
@@ -103,7 +104,7 @@ RELATÓRIOS (PDF/CSV):
 
 IOT_COM_MES = """
 RELATÓRIOS (PDF/CSV) de variável: chame generate_report_link (tipo='relatorio'); o botão de download aparece na
-resposta — mencione-o. Para OEE e paradas não há relatório pela IA: oriente o usuário para Fábrica → aba OEE/Paradas.
+resposta — mencione-o. O PDF de OEE e o de paradas saem das telas OEE e Paradas do menu, no botão Baixar PDF.
 """
 
 # Rótulos dos chips das ferramentas IoT na conversa (as do MES têm o próprio rótulo)
@@ -136,7 +137,7 @@ def ferramentas_iot(user) -> list[ToolDef]:
             if mes:
                 params = copy.deepcopy(d.parameters)
                 params["properties"]["tipo"]["enum"] = ["relatorio"]
-                for k in ("ciclo_ideal", "refugo", "outlier_factor"):
+                for k in ("ciclo_ideal", "cavidades", "refugo"):
                     params["properties"].pop(k, None)
                 d = ToolDef(name=d.name, description="Gera um botão de download de PDF/CSV de uma variável "
                                                      "(tipo='relatorio').", parameters=params)
@@ -249,7 +250,7 @@ async def _executar(nome: str, argumentos: dict, user, permitidas_iot: set[str])
     if nome not in permitidas_iot:
         return json.dumps({"error": f"Ferramenta '{nome}' não está disponível nesta conversa."}, ensure_ascii=False)
     if nome == "generate_report_link" and mes_tools.mes_ativo() and (argumentos or {}).get("tipo") == "oee":
-        return json.dumps({"error": "Com o MES ativo, o OEE vem da tela Fábrica → OEE."}, ensure_ascii=False)
+        return json.dumps({"error": "Com o MES ativo, o PDF de OEE sai da tela OEE do menu, no botão Baixar PDF."}, ensure_ascii=False)
     return await execute_tool(nome, argumentos)
 
 
