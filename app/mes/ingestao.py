@@ -562,7 +562,8 @@ def associar_apontamentos(c: sqlite3.Connection, maquina_id: int, desde_ms: int,
 
     Regras:
     - Motivo: vale a ÚLTIMA batida entre 10 min antes do início e 2 min depois do
-      fim. Uma batida pertence a uma parada só (a mais antiga que a cobre).
+      fim. Uma batida pertence a uma parada só (a mais antiga que a cobre), e a que
+      veio depois de o dispositivo avisar a parada seguinte é da seguinte.
     - Cartões de 'produção (liberação)' — o que o operador bate para voltar a
       produzir — não são motivo e são ignorados.
     - Motivo apontado manualmente na tela nunca é sobrescrito pelo cartão.
@@ -588,14 +589,19 @@ def associar_apontamentos(c: sqlite3.Connection, maquina_id: int, desde_ms: int,
         (maquina_id, primeira)).fetchone()
     fim_anterior = anterior["fim_ms"] if anterior else None
 
+    def ultima_batida(fim_ms: int, seguinte: sqlite3.Row) -> int:
+        """Até quando a batida ainda é da parada que acabou em `fim_ms`."""
+        return min(fim_ms + DEPOIS_MOTIVO_MS, (seguinte["sinal_ms"] or seguinte["inicio_ms"]) - 1)
+
     alteradas = 0
-    for ev in paradas:
+    for ev, seguinte in zip(paradas, [*paradas[1:], None]):
         fim = ev["fim_ms"] if ev["fim_ms"] is not None else agora
         inicio_janela = ev["inicio_ms"] - ANTES_MOTIVO_MS
         if fim_anterior is not None:
-            inicio_janela = max(inicio_janela, fim_anterior + DEPOIS_MOTIVO_MS + 1)
+            inicio_janela = max(inicio_janela, ultima_batida(fim_anterior, ev) + 1)
+        fim_janela = ultima_batida(fim, seguinte) if seguinte else fim + DEPOIS_MOTIVO_MS
         if ev["motivo_origem"] != "manual":
-            candidatas = [b for b in batidas if inicio_janela <= b["ts_ms"] <= fim + DEPOIS_MOTIVO_MS]
+            candidatas = [b for b in batidas if inicio_janela <= b["ts_ms"] <= fim_janela]
             if candidatas:
                 b = candidatas[-1]
                 codigo = b["codigo"] or _normalize_codigo(b["valor"])

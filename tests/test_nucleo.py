@@ -351,6 +351,17 @@ def test_cartoes_rfid_viram_motivo_e_operador_da_parada(banco, maq):
         apontamentos.limpar_motivo_parada(99999)
 
 
+def test_cartao_passado_na_parada_nova_nao_vai_para_a_que_acabou_de_fechar(banco, maq):
+    """Um ciclo e a máquina para de novo: o cartão passado depois do novo aviso é da parada nova, mesmo a menos
+    de 2 min do fim da anterior. Antes do aviso ainda é o cartão atrasado da anterior."""
+    ingerir(banco, maq, alerta=[P(t(8), 60)],
+            parada=[P(t(9), 0), P(t(9, 30), 1), P(t(9, 40), 0), P(t(9, 41), 1), P(t(10), 0),
+                    P(t(11), 1), P(t(11, 10), 0), P(t(11, 11, 30), 1), P(t(11, 40), 0)],
+            motivo=[P(t(9, 31), 1001.0), P(t(9, 41, 14), 1002.0), P(t(11, 10, 50), 1003.0)])
+    assert [p["motivo_codigo"] for p in todas(banco, "SELECT motivo_codigo FROM paradas ORDER BY inicio_ms")] == [
+        "1001", "1002", "1003", None]
+
+
 # ------------------------------------------------------- refugo, meta, MP
 def test_refugo_meta_e_fila_de_webhooks(banco, maq):
     with banco.get_conn() as c:

@@ -266,8 +266,9 @@ Cada código de parada tem um tipo, que define o efeito no OEE:
 Mudar a legenda **corrige o histórico**: as paradas dos últimos 90 dias são reavaliadas.
 
 Regra de associação: vale a última batida de cartão entre 10 minutos antes do
-início da parada e 2 minutos depois do fim. Motivo apontado manualmente na tela
-tem precedência sobre o cartão.
+início da parada e 2 minutos depois do fim. Se a máquina deu um ciclo e parou de
+novo, o cartão passado depois do novo aviso é da parada nova. Motivo apontado
+manualmente na tela tem precedência sobre o cartão.
 
 ### Importar a lista de um CSV
 
