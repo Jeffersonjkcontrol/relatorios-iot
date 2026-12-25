@@ -177,6 +177,44 @@ def test_avisa_o_que_pesa_no_numero(tela, banco):
     assert [p["nome"] for p in d["perdas"]] == ["Rodando", "Paradas", "Setup"] and sum(p["pct"] for p in d["perdas"]) == pytest.approx(100)
 
 
+def memorial(d):
+    return {nome: (conta, valor) for nome, conta, valor in d["memorial"]}
+
+
+def test_o_memorial_mostra_o_tempo_ideal_inteiro_e_diz_do_limite(tela, banco):
+    d = ver(tela)
+    assert memorial(d)["Tempo ideal"][1] == "3h 00m" and "Tempo ideal com o limite" not in memorial(d)
+    assert memorial(d)["Performance"] == ("tempo ideal ÷ tempo rodando = 3h 00m ÷ 3h 00m", "100,0%")
+    assert d["cartoes"][2]["nota"] == "tempo ideal de 3h 00m em 3h 00m rodando"
+    with banco.get_conn() as c:
+        c.execute("UPDATE contagens SET pecas = pecas * 2")                    # peças para 6 h, em 3 h rodando
+    d = ver(tela)
+    assert (memorial(d)["Tempo ideal"][1], memorial(d)["Tempo ideal com o limite"][1]) == ("6h 00m", "3h 00m")
+    assert memorial(d)["Performance"] == ("tempo ideal com o limite ÷ tempo rodando = 3h 00m ÷ 3h 00m", "100,0%")
+    assert d["cartoes"][2]["nota"] == "tempo ideal de 6h 00m em 3h 00m rodando, com o limite de 100%"
+    texto = texto_do_pdf(tela.post("/relatorio_oee", data={"periodo": "hoje"}))
+    assert "Tempo ideal com o limite" in texto and "6h 00m" in texto
+
+    # a outra fez 1h30 em 3 h: o que sobra na primeira não cobre o que falta nela (4h30 ÷ 6h, e não 7h30 ÷ 6h)
+    dois = cadastros.obter_maquina_por_codigo("inj02")
+    ingerir(banco, dois, agora=AGORA, opcoes=Opcoes.da_config(), **{**manha(2), "op": []})
+    with banco.get_conn() as c:
+        c.execute("UPDATE sinais SET valor = 4 WHERE maquina_id = ? AND variavel = 'cavidade'", (dois["id"],))
+    d = ver(tela)
+    assert d["geral"]["performance"] == 0.75
+    assert memorial(d)["Performance"] == ("tempo ideal com o limite ÷ tempo rodando = 4h 30m ÷ 6h 00m", "75,0%")
+    assert d["cartoes"][2]["nota"] == "tempo ideal de 7h 30m em 6h 00m rodando, com o limite de 100% por máquina"
+
+    with banco.get_conn() as c:                                                # a segunda perde a referência
+        c.execute("DELETE FROM ciclos WHERE maquina_id = ?", (dois["id"],))
+    assert memorial(ver(tela))["Performance"][0] == (
+        "tempo ideal com o limite ÷ tempo rodando das máquinas com ritmo de referência = 3h 00m ÷ 3h 00m")
+    with banco.get_conn() as c:
+        c.execute("DELETE FROM ciclos")
+    d = ver(tela)
+    assert memorial(d)["Tempo ideal"][1] == "—" == memorial(d)["Performance"][1] and "0 s" not in str(d["memorial"])
+
+
 def test_periodo_com_producao_e_quase_nenhum_tempo(tela, banco, fabrica, monkeypatch):
     with banco.get_conn() as c:
         c.execute("INSERT INTO contagens (maquina_id, ts_ms, ref_ms, pecas) VALUES (?, ?, ?, 4)", (fabrica["id"], t(6) + 300, t(6) + 200))
@@ -302,6 +340,9 @@ def test_sem_o_mes_calcula_pelos_ciclos_da_plataforma(sem_mes):
     assert any("1 ciclo" in a for a in d["avisos"])                      # o de 10 min virou parada
     texto = texto_do_pdf(sem_mes.post("/relatorio_oee", data=pedido))
     assert "Injetora 01" in texto and "36,0%" in texto and "960" in texto
+    d = ver(sem_mes, **{**pedido, "ciclo_ideal": 36})                    # mais rápida que o ideal informado
+    assert (memorial(d)["Tempo ideal"][1], memorial(d)["Tempo ideal com o limite"][1]) == ("2h 24m", "2h 00m")
+    assert d["geral"]["performance"] == 1 and d["cartoes"][2]["nota"].endswith("em 2h 00m rodando, com o limite de 100%")
     assert ver(sem_mes, **{**pedido, "maquina": "empresa_medidor"})["geral"]["oee"] is None
 
 

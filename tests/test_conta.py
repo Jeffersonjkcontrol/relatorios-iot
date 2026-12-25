@@ -236,7 +236,7 @@ def test_tirar_e_por_de_volta_logo_nao_perde_nada(nexus):
     p, op = nexus.plataforma, {"op_rfid": "4711"}
     config.set_("alerta_parada_s", "0")
     p.publicar("inj01", "op_rfid", (t(7), 1, op))
-    p.publicar("inj01", "injecao_hora", (t(7), 1000, op), (t(7, 45), 1090, op))
+    p.publicar("inj01", "injecao_hora", (t(7, 30), 1000, op), (t(7, 45), 1090, op))
     p.publicar("inj01", "parada", (t(7), 0), (t(7, 50), 1))
     nexus(t(8))
     ordem = ordens.obter_por_numero("4711")

@@ -4,6 +4,8 @@ O operador bate o cartão da OP; a partir daí cada ciclo e cada leitura do
 totalizador saem com {"op_rfid": "<nº>"} no contexto. Os códigos dos demais
 cartões (máquina, operador, qualidade) também vêm no contexto, com valor 1.
 """
+import sqlite3
+
 import pytest
 
 from apoio import C, ingerir, lote, t, todas, um
@@ -87,6 +89,107 @@ def test_primeira_leitura_da_nova_op_vale_inteira_mesmo_sendo_maior(banco, maq):
     assert ordens.obter_por_numero(B)["qtd_produzida"] == 50
     assert calcular_delta(5, 50, 300, zerou=True) == (50, 0)
     assert calcular_delta(5, 999999, 300, zerou=True) == (0, 2)
+
+
+@pytest.mark.parametrize("cartao_atrasado", [False, True])
+@pytest.mark.parametrize("antes, fecha", [(1858, 1858), (1040, 1052), (5, 6)])
+def test_primeiro_cartao_nao_soma_de_novo_o_que_o_painel_ja_tinha(banco, maq, antes, fecha, cartao_atrasado):
+    """O painel contava sem OP. No 1º cartão ele fecha essa contagem já com a OP nova, e só depois zera."""
+    cartao = [C(t(8, 20) + 4, 1, op_rfid=A)]
+    ingerir(banco, maq, contador=[C(t(8), antes), C(t(8, 15), antes), C(t(8, 20), fecha, op_rfid=A)],
+            op=[] if cartao_atrasado else cartao)            # a coleta pegou a contagem e ainda não o cartão
+    ingerir(banco, maq, op=cartao, contador=[C(t(8, 30), 20, op_rfid=A), C(t(8, 45), 50, op_rfid=A)])
+    assert ordens.obter_por_numero(A)["qtd_produzida"] == 50 == lote(banco, "112729.261103.T1.INJ01")["pecas"]
+    assert um(banco, "SELECT SUM(pecas) FROM contagens WHERE ordem_id IS NULL") == fecha - antes
+    assert (lote(banco, "SEMOP.261103.T1.INJ01") or {"pecas": 0})["pecas"] == fecha - antes
+    assert um(banco, "SELECT COUNT(*) FROM contagens WHERE anomalia <> 0") == 0
+
+
+def test_v21_tira_da_op_as_pecas_de_antes_do_cartao(tmp_path):
+    """O que o MES gravava: a contagem de antes do 1º cartão inteira na OP, no lote e no molde dela."""
+    from app.mes import db
+    from app.mes.schema import MIGRATIONS
+    c = sqlite3.connect(tmp_path / "v20.db")
+    c.executescript("\n".join(MIGRATIONS[:20]) + "\nPRAGMA user_version = 20;")
+    c.executemany("INSERT INTO maquinas (plataforma, codigo, nome, criado_ms, atualizado_ms) VALUES ('jkcontrol', ?, ?, 1, 1)",
+                  [("inj01", "Injetora 01"), ("inj02", "Injetora 02"), ("inj03", "Injetora 03")])
+    c.execute("INSERT INTO moldes (codigo, descricao, cavidades, ciclos_acumulados, criado_ms, atualizado_ms) VALUES ('M1', 'Tampa', 2, 5000, 1, 1)")
+    c.executemany("INSERT INTO ordens (numero, molde_id, qtd_produzida, criado_ms, atualizado_ms) VALUES (?, ?, ?, 1, 1)",
+                  [(A, 1, 1884), (B, None, 50), ("333", None, 700)])
+    c.executemany("INSERT INTO lotes (codigo, ordem_id, maquina_id, dia, inicio_ms, fim_ms, pecas, criado_ms) VALUES (?, ?, ?, '2026-11-03', ?, ?, ?, 1)",
+                  [("sem", None, 1, t(8), t(8, 15), 40), ("A", 1, 1, t(8, 20), t(8, 45), 1884), ("B", 2, 2, t(8, 20), t(8, 30), 50),
+                   ("333", 3, 3, t(8, 20), t(8, 20), 700)])
+    c.executemany("INSERT INTO sinais (maquina_id, variavel, ts_ms, valor, codigo) VALUES (?, 'op', ?, 1, ?)",
+                  [(1, t(8, 20), A), (2, t(8, 20) + 4, B), (3, t(8, 20) + 35, "333")])
+    c.executemany("INSERT INTO contagens (maquina_id, ts_ms, ref_ms, contador, pecas, op_ctx, molde_id, ordem_id, lote_id) "
+                  "VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", [
+        (1, t(8, 15), 1840, 40, None, None, None, 1), (1, t(8, 20), 1858, 1858, A, 1, 1, 2),     # fecha o que veio antes
+        (1, t(8, 30), 0, 0, A, 1, 1, None), (1, t(8, 45), 26, 26, A, 1, 1, 2),
+        (2, t(8, 15), 5, 5, None, None, None, None), (2, t(8, 20), 6, 6, B, None, 2, 3),         # 6 + 44: a OP já dava 50
+        (2, t(8, 30), 50, 44, B, None, 2, 3),
+        (3, t(8, 15), 700, 0, None, None, None, None), (3, t(8, 20), 700, 700, "333", None, 3, 4)])   # a última leitura
+    c.commit(); c.close()
+    original = db.DB_PATH
+    try:
+        db.usar_banco(tmp_path / "v20.db")
+        assert todas(db, "SELECT numero, qtd_produzida FROM ordens ORDER BY id") == [
+            {"numero": A, "qtd_produzida": 26}, {"numero": B, "qtd_produzida": 50}, {"numero": "333", "qtd_produzida": 0}]
+        assert [(r["pecas"], r["inicio_ms"]) for r in todas(db, "SELECT pecas, inicio_ms FROM lotes ORDER BY id")] == [
+            (58, t(8, 15)), (26, t(8, 45)), (50, t(8, 20)), (0, t(8, 20))]
+        assert um(db, "SELECT ciclos_acumulados FROM moldes") == 5000 - 1858 // 2
+        assert [r["contador"] for r in todas(db, "SELECT contador FROM contagens WHERE ts_ms = ? ORDER BY maquina_id", t(8, 20))] == [0, 6, 0]
+        assert [(r["ordem_id"], r["detalhe"].split()[0]) for r in todas(db, "SELECT ordem_id, detalhe FROM ordem_eventos ORDER BY ordem_id")] == [
+            (1, "1858"), (3, "700")]
+    finally:
+        db.usar_banco(original)
+
+
+def test_cartao_de_molde_nao_zera_a_contagem(banco, maq):
+    """Ele tira a OP do contexto, e o painel segue contando de onde estava, até o próximo cartão de OP."""
+    molde = {"molde": "Tampa|#89-0001|#30seg"}
+    ingerir(banco, maq, op=[C(t(8), 1, op_rfid=A), C(t(8, 50) + 4, 1, op_rfid=B)], contador=[
+        C(t(8, 0, 5), 0, op_rfid=A), C(t(8, 15), 300, op_rfid=A), C(t(8, 30), 340, **molde), C(t(8, 45), 380, **molde),
+        C(t(8, 50), 390, **molde), C(t(9), 20, op_rfid=B)])
+    assert [ordens.obter_por_numero(n)["qtd_produzida"] for n in (A, B)] == [390, 20]
+
+
+@pytest.mark.parametrize("cartoes,fecha", [((4,), (0,)), ((4, 720), (0, 600)), ((700, 720), (0, 600))])   # em ms
+def test_reler_o_cartao_da_mesma_op_tambem_zera_o_painel(banco, maq, cartoes, fecha):
+    """Também quando ele é lido duas vezes no mesmo segundo, e o aviso do cartão chega depois da 2ª contagem final."""
+    ingerir(banco, maq, op=[C(t(8), 1, op_rfid=A), *(C(t(8, 16) + ms, 1, op_rfid=A) for ms in cartoes)],
+            contador=[C(t(8, 0, 5), 0, op_rfid=A), C(t(8, 15), 20, op_rfid=A),
+                      *(C(t(8, 16) + ms, 0 if ms else 22, op_rfid=A) for ms in fecha), C(t(8, 30), 40, op_rfid=A)])
+    assert ordens.obter_por_numero(A)["qtd_produzida"] == 22 + 40
+
+
+def test_cartao_da_op_certa_logo_depois_do_errado_vale(banco, maq):
+    """O ciclo atrasado da OP anterior não a reabre. O cartão dela, sim: foi o operador corrigindo a troca."""
+    ingerir(banco, maq, op=[C(t(8), 1, op_rfid=A), C(t(9), 1, op_rfid=B), C(t(9, 0, 40), 1, op_rfid=A)],
+            ciclo=[C(t(9, 0, 1), 17000, op_rfid=A)],
+            contador=[C(t(8, 0, 5), 0, op_rfid=A), C(t(9) - 4, 100, op_rfid=A), C(t(9, 0, 40) - 4, 0, op_rfid=B),
+                      C(t(9, 15), 30, molde="Tampa")])       # depois, um cartão de molde: a leitura vem sem OP
+    assert [ordens.obter_por_numero(n)["qtd_produzida"] for n in (A, B)] == [130, 0]
+    assert todas(banco, "SELECT inicio_ms, fim_ms FROM ordem_execucoes ORDER BY inicio_ms") == [
+        {"inicio_ms": t(8), "fim_ms": t(9)}, {"inicio_ms": t(9), "fim_ms": t(9, 0, 40)}, {"inicio_ms": t(9, 0, 40), "fim_ms": None}]
+
+
+def test_troca_sem_rede_nao_conta_duas_vezes(banco, maq):
+    """Quando a rede volta, a leitura do período, já com a OP nova, sai antes da contagem final e do cartão."""
+    ingerir(banco, maq, op=[C(t(9) + 24, 1, op_rfid=A), C(t(11) + 24, 1, op_rfid=B), C(t(11) + 80, 1, op_rfid="333")],
+            contador=[C(t(8), 1858), C(t(9), 40, op_rfid=A), C(t(9) + 20, 1861, op_rfid=A), C(t(9, 15), 52, op_rfid=A),
+                      C(t(10), 300, op_rfid=A), C(t(11), 700, op_rfid="333"), C(t(11) + 20, 306, op_rfid=A),
+                      C(t(11) + 76, 90, op_rfid=B), C(t(11, 15), 750, op_rfid="333")])
+    assert [ordens.obter_por_numero(n)["qtd_produzida"] for n in (A, B, "333")] == [306, 90, 750]
+    assert um(banco, "SELECT SUM(pecas) FROM contagens WHERE ordem_id IS NULL") == 3
+
+
+def test_depois_do_cartao_a_leitura_e_toda_da_op(banco, maq):
+    # o painel tinha 5 peças com o molde no contexto; a 1ª leitura com a OP já traz 50, contadas do zero
+    molde = {"molde": "Tampa|#89-0001|#30seg"}
+    ingerir(banco, maq, op=[C(t(8, 20) + 4, 1, op_rfid=A)],
+            contador=[C(t(8), 3, **molde), C(t(8, 20), 5, **molde), C(t(8, 30), 50, op_rfid=A)])
+    assert ordens.obter_por_numero(A)["qtd_produzida"] == 50
+    assert um(banco, "SELECT SUM(pecas) FROM contagens") == 52
 
 
 def test_sobreposicao_com_pontos_da_op_antiga_nao_reabre_nada(banco, maq):

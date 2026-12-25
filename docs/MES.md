@@ -57,7 +57,7 @@ Os nomes são editáveis em **Configurações → Coleta MES**. Variável em bra
 Cada máquina pede só o que o tipo dela usa: a injetora não pede `rpm` nem `rotacoes`;
 a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagnóstico.
 
-### Três regras que explicam os números
+### Quatro regras que explicam os números
 
 1. **As peças vêm do totalizador, não da contagem de ciclos.** Quantas leituras de
    `ciclo` a máquina publica depende do firmware: o Display 43B (desde a v2.2.2), uma por
@@ -74,6 +74,11 @@ a extrusora não pede ciclo, totalizador de peças, parada, cavidades nem diagn�
    `alerta_parada_s`. O `alertaparada` é lido como o firmware lê: abaixo de 1000 são
    segundos (como o jkcontrol.online manda), de 1000 para cima, milissegundos (como no
    firmware V12.x, 300000).
+4. **O cartão de OP zera o totalizador do painel, e cada OP conta do zero.** O que o
+   painel já tinha contado antes do primeiro cartão não entra na OP: fica na produção da
+   máquina, sem OP, e só desde que o MES a acompanha. O cartão de molde não zera, e a
+   contagem segue na OP que está na máquina. Sem rede na hora da troca, o painel guarda a
+   contagem final e o cartão, e as peças entram na OP certa quando a rede volta.
 
 ---
 
@@ -178,6 +183,8 @@ Estados: planejada → liberada → em produção ⇄ pausada → concluída (ou
   publicar com a OP aberta, desmarque-a em Configurações → Coleta MES: a OP segue nas outras.
 - OP pausada que não volta à máquina em 7 dias é encerrada sozinha (`auto_concluir_dias`).
 - Cartão batido de novo reabre uma OP concluída.
+- Cartão errado: bater em seguida o da OP certa, que volta para a máquina na hora. As
+  peças feitas entre um e outro ficam na OP do cartão errado.
 
 ### Unidade: peças ou kg
 
@@ -372,7 +379,8 @@ O que saber antes de ligar:
 - **Tempo planejado** = período − paradas planejadas.
 - **Disponibilidade** = (planejado − paradas não planejadas e de setup) ÷ planejado.
 - **Performance** = tempo ideal das peças feitas ÷ tempo produzindo, onde tempo
-  ideal = peças ÷ cavidades × ciclo padrão.
+  ideal = peças ÷ cavidades × ciclo padrão. A de cada máquina para em 100%: o tempo
+  ideal dela só vale até o tempo que ela rodou.
 - **Qualidade** = (peças − refugo) ÷ peças.
 
 O ciclo padrão vem da OP. **Sem ciclo padrão cadastrado**, a referência é o ciclo
@@ -399,7 +407,8 @@ Os números estão em **Fábrica → OEE** e na tela **OEE** do menu, que traz t
 
 - **onde foi o tempo planejado**: produção boa (o próprio OEE), paradas, setup, ritmo
   abaixo do padrão e refugo, somando 100%;
-- o **memorial de cálculo**, com a conta passo a passo, e o **PDF**;
+- o **memorial de cálculo**, com a conta passo a passo, e o **PDF**. Quando o limite de
+  100% entra, eles mostram o tempo ideal inteiro e quanto dele valeu na conta;
 - os **avisos** do que pesa no número: performance estimada, máquina sem ritmo de
   referência, produção que não cabe no tempo rodando (a performance para em 100%) e
   período com dados só de uma parte. A IA recebe os mesmos avisos.
@@ -1214,7 +1223,8 @@ app/clients/mqtt.py    cliente MQTT 3.1.1 mínimo, em asyncio (só o que o nome 
 - Contagem com resolução do totalizador (15 min no firmware JKControl V12.x): o painel de peças
   atualiza nessa cadência; ciclo e status são de minuto em minuto.
 - Eventos de cartão enfileirados pelo firmware sem rede chegam com o horário da
-  reconexão, não o da batida.
+  reconexão, não o da batida. As peças vão para a OP certa, menos quando houve várias
+  trocas na mesma queda e um cartão de molde no meio: as de uma podem ir para a vizinha.
 - Ciclos brutos (~90 mil leituras/dia com 45 máquinas) são guardados por 400 dias
   (Configurações → Coleta MES; 0 = sempre). Antes de apagar, o resumo do ciclo
   fica no lote — a genealogia continua completa. Peças, paradas, OPs, lotes e

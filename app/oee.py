@@ -268,8 +268,9 @@ async def _da_plataforma(platform: str, p: dict, maquina: str, ciclo_ideal: floa
     contas = {"disponibilidade": r.disponibilidade if fez else None, "performance": r.performance if fez else None,
               "qualidade": r.qualidade if fez else None, "oee": r.oee if fez else None,
               "pecas": r.pecas_totais, "kg": 0, "refugo": r.pecas_nao_conformes if fez else 0, "totais": unidades.totais({PC: r.pecas_totais})}
+    ideal = ciclo_ideal * r.ciclos
     geral = {**contas, **tempos, "refugo_kg": 0, "maquinas_com_producao": int(fez), "produzindo_com_ritmo_s": tempos["produzindo_s"],
-             "ideal_s": round(r.performance * r.tempo_produzindo_s)}
+             "ideal_s": round(min(ideal, r.tempo_produzindo_s)), "ideal_sem_limite_s": round(ideal)}
     item = {**contas, **tempos, "id": maquina, "nome": next(m["nome"] for m in maquinas if m["id"] == maquina),
             "quantidade": r.pecas_totais, "unidade": PC, "ciclo_estimado": False, "vazao_estimada": False, "sem_ritmo_nominal": False}
     if fez:
@@ -306,14 +307,16 @@ def _apresentar(d: dict, maquina: str, do_mes: bool) -> dict:
         return fmt_pct(None if v is None else v * 100)
     a, p, q = g["disponibilidade"], g["performance"], g["qualidade"]
     fez = g["maquinas_com_producao"] > 0
-    rodando, planejado, ideal, ritmo = (fmt_dur(g[k]) for k in ("produzindo_s", "planejado_s", "ideal_s", "produzindo_com_ritmo_s"))
+    rodando, planejado, ideal, sem_limite, ritmo = (fmt_dur(g[k]) for k in (
+        "produzindo_s", "planejado_s", "ideal_s", "ideal_sem_limite_s", "produzindo_com_ritmo_s"))
+    limite = "" if ideal == sem_limite else ", com o limite de 100%" + (" por máquina" if g["maquinas_com_producao"] > 1 else "")
     estimada = any(m["performance"] is not None and (m["ciclo_estimado"] or m["vazao_estimada"]) for m in d["por_maquina"])
     total = unidades.texto_totais(g["totais"])
     refugos = unidades.totais({PC: g["refugo"], KG: g["refugo_kg"]})
     refugo = unidades.texto_totais(refugos) if refugos else unidades.fmt(0, g["totais"][0]["unidade"] if fez else PC)
     notas = [maquina or f"{g['maquinas_com_producao']} de {len(d['por_maquina'])} máquinas com produção",
              f"rodou {rodando} de {planejado}" if fez else "",
-             f"tempo ideal de {ideal} em {ritmo} rodando" if p is not None else "", f"{refugo} de refugo" if fez else ""]
+             "" if p is None else f"tempo ideal de {sem_limite} em {ritmo} rodando{limite}", f"{refugo} de refugo" if fez else ""]
     nomes = ["OEE", "Disponibilidade", "Performance *" if estimada else "Performance", "Qualidade"]
     cartoes = [{"nome": n, "valor": v, "nota": t} for n, v, t in zip(nomes, (g["oee"], a, p, q), notas)]
     if not fez:
@@ -327,9 +330,13 @@ def _apresentar(d: dict, maquina: str, do_mes: bool) -> dict:
     memorial = [
         ["Tempo planejado", "o período das máquinas com produção, sem as paradas planejadas" if do_mes else "o período", planejado],
         ["Tempo ideal", "peças ÷ cavidades × ciclo padrão (na extrusora, kg ÷ vazão nominal)" if do_mes
-         else "ciclos × ciclo ideal", ideal],
+         else "ciclos × ciclo ideal", sem_limite if g["ideal_sem_limite_s"] else "—"],
+        *([["Tempo ideal com o limite", "até o tempo que cada máquina rodou, para a performance não passar de 100%", ideal]]
+          if limite else []),
         ["Disponibilidade", f"tempo rodando ÷ tempo planejado = {rodando} ÷ {planejado}", pct(a)],
-        ["Performance", f"tempo ideal ÷ tempo rodando = {ideal} ÷ {ritmo}", pct(p)],
+        ["Performance", f"tempo ideal{' com o limite' if limite else ''} ÷ tempo rodando"
+         + ("" if ritmo == rodando else " das máquinas com ritmo de referência")
+         + ("" if p is None else f" = {ideal} ÷ {ritmo}"), pct(p)],
         ["Qualidade", f"boas ÷ total = {boas} ÷ {total}" if len(g["totais"]) == 1
          else "a das peças e a do kg, cada uma com o peso do tempo rodando das suas máquinas", pct(q)],
         ["OEE", f"{pct(a)} × {pct(p)} × {pct(q)}", pct(g["oee"])]]

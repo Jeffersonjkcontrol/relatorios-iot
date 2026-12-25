@@ -1033,5 +1033,51 @@ UPDATE config SET valor = '0'
 UPDATE config SET valor = 'jkcontrol' WHERE chave = 'plataforma';
 """
 
+# 1º cartão de OP de um painel que já contava: a contagem de antes dele vinha com a OP nova e
+# entrava inteira na produção dela (hoje não entra: ingestao._ingerir_contador). As já gravadas
+# ficam com a diferença desde a leitura anterior, e na OP, no lote e no molde dessa leitura.
+# Se a seguinte não recomeçou do zero, a soma da OP já estava certa, e nada muda.
+V21 = """
+CREATE TEMP TABLE antes_do_cartao AS
+    SELECT k.id, k.molde_id, k.ordem_id, k.lote_id, k.pecas, a.molde_id AS molde_certo, a.ordem_id AS ordem_certa,
+           CASE WHEN ROUND(k.contador - a.contador) > 0 THEN a.lote_id END AS lote_certo,
+           CAST(ROUND(k.contador - a.contador) AS INTEGER) AS certas
+    FROM contagens k JOIN contagens a ON a.maquina_id = k.maquina_id AND a.ts_ms = (
+        SELECT MAX(ts_ms) FROM contagens WHERE maquina_id = k.maquina_id AND ts_ms < k.ts_ms AND contador IS NOT NULL)
+    WHERE k.op_ctx IS NOT NULL AND a.op_ctx IS NULL AND a.contador > 0 AND k.contador >= a.contador
+      AND k.pecas = ROUND(k.contador)
+      AND k.contador > COALESCE((SELECT contador FROM contagens WHERE maquina_id = k.maquina_id AND ts_ms > k.ts_ms
+                                 AND contador IS NOT NULL ORDER BY ts_ms LIMIT 1), 0)
+      AND EXISTS (SELECT 1 FROM sinais s WHERE s.maquina_id = k.maquina_id AND s.variavel = 'op'
+                  AND s.codigo = k.op_ctx COLLATE NOCASE AND s.ts_ms BETWEEN k.ts_ms - 1000 AND k.ts_ms + 1000)
+      AND NOT EXISTS (SELECT 1 FROM sinais s WHERE s.maquina_id = k.maquina_id AND s.variavel = 'op'
+                      AND s.codigo IS NOT NULL AND s.ts_ms >= a.ts_ms - 1000 AND s.ts_ms < k.ts_ms - 1000);
+UPDATE contagens SET contador = 0, pecas = x.certas, molde_id = x.molde_certo, ordem_id = x.ordem_certa,
+                     lote_id = x.lote_certo
+    FROM antes_do_cartao x WHERE x.id = contagens.id;
+UPDATE lotes SET
+    pecas = COALESCE((SELECT SUM(pecas) FROM contagens WHERE lote_id = lotes.id), 0),
+    inicio_ms = COALESCE((SELECT MIN(t) FROM (SELECT MIN(ref_ms) AS t FROM contagens WHERE lote_id = lotes.id
+                          UNION ALL SELECT MIN(ts_ms) FROM ciclos WHERE lote_id = lotes.id)), inicio_ms),
+    fim_ms = COALESCE((SELECT MAX(t) FROM (SELECT MAX(ts_ms) AS t FROM contagens WHERE lote_id = lotes.id
+                       UNION ALL SELECT MAX(ts_ms) FROM ciclos WHERE lote_id = lotes.id)), fim_ms)
+    WHERE id IN (SELECT lote_id FROM antes_do_cartao UNION SELECT lote_certo FROM antes_do_cartao);
+UPDATE ordens SET
+    qtd_produzida = COALESCE((SELECT SUM(pecas) FROM contagens WHERE ordem_id = ordens.id), 0),
+    atualizado_ms = 1000 * strftime('%s', 'now')
+    WHERE id IN (SELECT ordem_id FROM antes_do_cartao UNION SELECT ordem_certa FROM antes_do_cartao)
+      AND id NOT IN (SELECT ordem_id FROM ordem_moldes);
+UPDATE moldes SET ciclos_acumulados = MAX(0, ciclos_acumulados + x.batidas)
+    FROM (SELECT z.molde_id, CAST(ROUND(1.0 * SUM(z.pecas) / MAX(1, m.cavidades)) AS INTEGER) AS batidas
+          FROM (SELECT molde_id, -pecas AS pecas FROM antes_do_cartao
+                UNION ALL SELECT molde_certo, certas FROM antes_do_cartao) z JOIN moldes m ON m.id = z.molde_id
+          GROUP BY z.molde_id) x WHERE x.molde_id = moldes.id;
+INSERT INTO ordem_eventos (ordem_id, ts_ms, tipo, detalhe)
+    SELECT ordem_id, 1000 * strftime('%s', 'now'), 'contagem_corrigida',
+           pecas || ' peças que o painel já tinha contado antes do cartão saíram da produção'
+    FROM antes_do_cartao WHERE ordem_id IS NOT NULL;
+DROP TABLE antes_do_cartao;
+"""
+
 MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19,
-                         V20]
+                         V20, V21]

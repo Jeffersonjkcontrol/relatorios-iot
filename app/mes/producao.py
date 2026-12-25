@@ -391,8 +391,8 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
             d = parado.setdefault(p["maquina_id"], {})
             d[classe] = d.get(classe, 0) + dur
 
-    out, soma = [], {"planejado": 0.0, "produzindo": 0.0, "ideal": 0.0, "pecas": 0, "refugo": 0,
-                     "produzindo_com_ritmo": 0.0, "setup": 0.0, "planejada": 0.0}
+    out, soma = [], {"planejado": 0.0, "produzindo": 0.0, "ideal": 0.0, "ideal_sem_limite": 0.0, "pecas": 0,
+                     "refugo": 0, "produzindo_com_ritmo": 0.0, "setup": 0.0, "planejada": 0.0}
     soma_kg = {"kg": 0.0, "refugo": 0.0, "produzindo": 0.0}   # máquinas que produziram só kg
     for m in maquinas:
         mid = m["id"]
@@ -448,7 +448,8 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
         if pecas > 0 or kg > 0:
             soma["planejado"] += planejado
             soma["produzindo"] += produzindo
-            soma["ideal"] += min(ideal, produzindo)
+            soma["ideal"] += min(ideal, produzindo)         # a performance de cada máquina para em 100%
+            soma["ideal_sem_limite"] += ideal
             soma["setup"] += min(indisponivel, par.get("setup", 0))
             soma["planejada"] += par.get("planejada", 0)
             if ideal:                           # sem ritmo de referência a performance é desconhecida, não 0%
@@ -483,6 +484,7 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
                   "planejado_s": round(soma["planejado"]), "produzindo_s": round(soma["produzindo"]),
                   "parado_s": round(soma["planejado"] - soma["produzindo"]), "setup_s": round(soma["setup"]),
                   "planejada_s": round(soma["planejada"]), "ideal_s": round(soma["ideal"]),
+                  "ideal_sem_limite_s": round(soma["ideal_sem_limite"]),
                   # só as máquinas com ritmo de referência: a base da performance
                   "produzindo_com_ritmo_s": round(soma["produzindo_com_ritmo"])},
         "maquinas": sorted(out, key=lambda i: (i["oee"] is None, -(i["oee"] or 0))),

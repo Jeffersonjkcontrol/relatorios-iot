@@ -270,7 +270,7 @@ Com o **MES ligado**, mostra o OEE das máquinas do MES, os mesmos números de *
 - Produção, refugo e os tempos: planejado, rodando e parado
 - **Onde foi o tempo planejado**: quanto virou produção boa (o próprio OEE) e quanto se perdeu em paradas, setup, ritmo abaixo do padrão e refugo. Soma 100%
 - A tabela por máquina e, embaixo dela, os avisos do que pesa no número, como a performance estimada e o período com dados só de uma parte
-- O **memorial de cálculo**, com a conta passo a passo
+- O **memorial de cálculo**, com a conta passo a passo. Quando a performance para em 100%, ele mostra o tempo ideal inteiro e quanto dele valeu na conta
 
 **Filtros:** hoje, turno atual, ontem, 7, 30 ou 90 dias, ou **Escolher datas…**, com dia e hora; e a máquina. O **Baixar PDF** sai com os mesmos filtros (permissão *Relatórios*).
 
@@ -1238,9 +1238,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.22.4 — Dezembro/2026
+**Versão da documentação:** 1.22.5 — Dezembro/2026
 
 ### Changelog
+
+- **1.22.5** — **A OP conta do zero**: no primeiro cartão de OP de um painel que já vinha contando sem OP, tudo o que ele tinha no contador entrava na OP nova. Agora essas peças ficam na produção da máquina, sem OP, e só as feitas desde que o MES a acompanha. As que já tinham entrado a mais saem sozinhas na atualização; quantas foram fica no histórico da OP, que a IA consulta. A contagem também ficou certa quando o operador passa de novo o cartão da mesma OP, passa um cartão de molde no meio dela ou troca de OP com o painel sem rede. **Cartão errado corrigido em seguida**: o da OP certa, passado menos de 2 minutos depois, podia ser ignorado, e a máquina seguia na OP errada. **Memorial do OEE**: o tempo ideal aparecia já cortado pelo limite de 100% da performance, e a conta escrita não fechava. Agora ele mostra o tempo inteiro e, quando o limite entra, quanto valeu na conta
 
 - **1.22.4** — **Tela OEE com os dados do MES**: a tela OEE do menu lia os ciclos de uma máquina por vez direto da plataforma, contava uma peça por ciclo e pedia o ciclo ideal e o refugo na mão. Agora ela mostra os mesmos números da Fábrica, de todas as máquinas, com as paradas, o refugo e o ciclo padrão que o MES já tem. Mostra também onde foi o tempo planejado, o memorial de cálculo e os avisos do que pesa no número, e o PDF também. Com o MES desligado, continua uma calculadora, agora com as cavidades. **Cavidades da OP que nasce do cartão**: sem cadastro, a conta usava 1 peça por ciclo, e a performance parava em 100% mesmo com a máquina lenta. Agora usa as que o painel informa, no OEE e no desempenho do operador. **Máquina nova no MES**: os dias de antes de ela entrar contavam como tempo rodando, o que levantava a disponibilidade e o MTBF e derrubava a performance. Agora a conta começa quando o MES passa a ter dados dela. **IA**: avisa o mesmo que a tela no OEE, e passa a ler período com hora nas consultas de variáveis ("das 8h às 12h")
 

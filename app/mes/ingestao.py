@@ -12,7 +12,7 @@ label da plataforma) e grava:
     qualidade, bloqueio, reinicio,
     cavidade, alerta                guardados em `sinais` para consulta
 
-Três fatos medidos em campo moldam este módulo:
+Quatro fatos medidos em campo moldam este módulo:
 
 1. O firmware V12.x publica `ciclo` a cada 2 ciclos da máquina (o Display 43B, a
    cada um), e o totalizador conta todas as peças. Por isso a PRODUÇÃO vem do
@@ -23,6 +23,11 @@ Três fatos medidos em campo moldam este módulo:
    cobre (ref_ms) — senão o fim de cada turno cairia no turno seguinte.
 3. `parada = 1` só é publicado depois de N minutos sem injeção. O início real da
    parada é o instante do sinal menos esse atraso.
+4. O painel zera o totalizador no cartão de OP, mesmo no da OP que já estava nele, e só
+   nesse: o de molde tira a OP do contexto, e a contagem segue de onde estava. Antes de
+   zerar ele publica a contagem final, com a OP que estava nele; no 1º cartão não havia
+   nenhuma, e ela sai já com a OP nova. Sem rede, ele guarda essa contagem e o cartão.
+   Quando a rede volta, os dois saem logo depois da leitura do período, que já é da OP nova.
 
 Tudo é idempotente — reprocessar o mesmo lote de pontos não duplica nada: ciclos
 têm chave única (máquina, instante) e as séries de estado (contador, parada) só
@@ -59,6 +64,7 @@ MAX_IDADE_FUNC_MS = 24 * 3600 * 1000
 RETORNO_ESPURIO_MS = 2 * 60 * 1000       # ciclo da OP anterior que chega logo após a troca
 JANELA_AUTO_INICIO_MS = 30 * 60 * 1000   # início automático de OP só com dado "de agora"
 JANELA_EVENTO_MS = 30 * 60 * 1000        # webhooks só para o que é recente (não inundar no histórico)
+FOLGA_CARTAO_MS = 1000                   # o cartão de OP e a contagem que o painel fecha com ele saem juntos
 
 
 @dataclass
@@ -291,8 +297,8 @@ class _Ops:
         contagem final da OP ANTIGA no mesmo instante em que anuncia a nova.
         """
         chave = self.opcoes.ctx_op
-        linha = [(p.ts_ms, n) for p in eventos_op if (n := op_do_contexto(p.contexto, chave))]
-        linha += [(p.ts_ms, n) for p in ciclos if (n := op_do_contexto(p.contexto, chave))]
+        linha = [(p.ts_ms, n, True) for p in eventos_op if (n := op_do_contexto(p.contexto, chave))]
+        linha += [(p.ts_ms, n, False) for p in ciclos if (n := op_do_contexto(p.contexto, chave))]
         if not linha:
             return
         linha.sort()
@@ -305,13 +311,13 @@ class _Ops:
             "SELECT MAX(fim_ms) FROM ordem_execucoes WHERE maquina_id = ?", (mid,)).fetchone()[0] or 0
         anterior: tuple[str, int] | None = None     # (OP que acabou de sair, instante da troca)
 
-        for ts, numero in linha:
+        for ts, numero, cartao in linha:
             n = numero.lower()
             if atual and atual[0] == n:
                 continue
             if (atual and ts <= atual[1]) or ts < ultimo_fim:
                 continue                             # ponto antigo, relido pela sobreposição
-            if anterior and anterior[0] == n and ts - anterior[1] <= RETORNO_ESPURIO_MS:
+            if not cartao and anterior and anterior[0] == n and ts - anterior[1] <= RETORNO_ESPURIO_MS:
                 continue                             # ciclo medido antes da troca, publicado depois
             recente = self.agora - ts <= JANELA_EVENTO_MS
             if n not in self._ids:
@@ -422,7 +428,7 @@ def calcular_delta(anterior: float | None, atual: float, intervalo_s: float,
                    zerou: bool = False) -> tuple[int, int]:
     """(peças, anomalia) entre duas leituras do totalizador.
 
-    zerou=True: o dispositivo zerou o contador de propósito (troca de OP) — o
+    zerou=True: o dispositivo zerou o contador de propósito (cartão de OP) — o
     valor atual já é o produzido desde então, e isso não é anomalia.
     anomalia: 0 = normal, 1 = contador reiniciou sozinho (dispositivo religou /
     operador zerou), 2 = salto impossível descartado.
@@ -458,22 +464,38 @@ def _ingerir_contador(c, maquina, pontos, opcoes, atrib, ops, molde_atual, resum
         "SELECT ts_ms, contador, op_ctx FROM contagens WHERE maquina_id = ? AND contador IS NOT NULL "
         "ORDER BY ts_ms DESC LIMIT 1", (mid,)).fetchone()
     ts_ant, val_ant, op_ant = (ult["ts_ms"], ult["contador"], ult["op_ctx"]) if ult else (None, None, None)
+    cartoes = [r[0] for r in c.execute(
+        "SELECT ts_ms FROM sinais WHERE maquina_id = ? AND variavel = 'op' AND codigo IS NOT NULL AND ts_ms >= ? "
+        "ORDER BY ts_ms", (mid, (ts_ant or 0) - FOLGA_CARTAO_MS))]
+    desde = ts_ant                         # começo do intervalo: as que saem juntas cobrem o mesmo
     cav_molde: dict[int, int] = {}
 
-    for p in pontos:
+    for i, p in enumerate(pontos):
         valor = _numero(p.valor)
         if valor is None or valor < 0:
             continue
         if ts_ant is not None and p.ts_ms <= ts_ant:
             continue                       # já ingerido (ou fora de ordem): a série é só-acréscimo
         numero = op_do_contexto(p.contexto, opcoes.ctx_op)
-        # O firmware zera o totalizador quando entra outra OP
-        trocou_op = ts_ant is not None and (numero or "").lower() != (op_ant or "").lower()
-        intervalo_s = (p.ts_ms - ts_ant) / 1000 if ts_ant is not None else 0
-        pecas, anomalia = (0, 0) if so_base else calcular_delta(val_ant, valor, intervalo_s, zerou=trocou_op)
+        junto = [ts for ts in cartoes if p.ts_ms <= ts <= p.ts_ms + FOLGA_CARTAO_MS]
+        if junto and sum(q.ts_ms <= junto[-1] for q in pontos[i + 1:]) >= len(junto):
+            continue                       # cada cartão tem a sua contagem final: esta é a do período, e vem de novo
+        lido = ts_ant is not None and any(ts_ant <= ts + FOLGA_CARTAO_MS < p.ts_ms for ts in cartoes)
+        outra_op = bool(numero) and ts_ant is not None and numero.lower() != (op_ant or "").lower()
+        # OP nova sem cartão antes: ou ele não é coletado, ou é o 1º do painel e vem junto com esta leitura,
+        # que fecha o que foi contado antes dele
+        fechamento = outra_op and not lido and not op_ant and not so_base and valor >= val_ant
+        if desde is None or p.ts_ms - ts_ant > FOLGA_CARTAO_MS:
+            desde = ts_ant
+        intervalo_s = (p.ts_ms - desde) / 1000 if desde is not None else 0
+        pecas, anomalia = (0, 0) if so_base else calcular_delta(val_ant, valor, intervalo_s,
+                                                                zerou=lido or (outra_op and not fechamento))
         ref_ms = instante_de_atribuicao(ts_ant, p.ts_ms)
 
-        ordem_id = ops.id_de(numero, p.ts_ms) if numero else atrib.ordem_em(ref_ms)
+        if fechamento:
+            ordem_id, valor = atrib.ordem_em(ref_ms), 0.0     # a próxima leitura conta do zero
+        else:
+            ordem_id = ops.id_de(numero, p.ts_ms) if numero else atrib.ordem_em(ref_ms)
         molde_id = molde_atual.em(p.ts_ms)
         if molde_id is None and ordem_id:
             molde_id = ops.molde_de(ordem_id)

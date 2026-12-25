@@ -73,13 +73,16 @@ def test_painel_fora_do_mes_ja_mostra_op_operador_e_producao(tela):
     assert (c["ultima_ms"], c["calada_s"], c["producao_dia"]) == (t(9, 36, 40), 20, None)
 
 
-def test_contagem_da_op_que_saiu_nao_vale_para_a_que_entrou(tela):
-    """Na troca de cartão o painel ainda publica uma vez o total da OP anterior."""
+def test_contagem_de_antes_do_cartao_nao_vale_para_a_op_que_entrou(tela):
+    """Com o cartão o painel ainda publica uma vez o total de antes; no 1º cartão, já com a OP nova."""
     p = tela.plataforma
     p.publicar("painel", "injecao_hora", (t(9), 306, OP))
     p.publicar("painel", "op_rfid", (t(9), 1, {"op_rfid": "4712"}))
     p.publicar("sem_op", "injecao_hora", (t(9), 50))
+    p.publicar("novo", "injecao_hora", (t(9), 1858, OP))
+    p.publicar("novo", "op_rfid", (t(9), 1, OP))
     cartoes = tela(t(9, 5))
+    assert cartoes["novo"]["op"] == {"numero": "4711"} and cartoes["novo"]["contador"] is None
     assert cartoes["painel"]["op"] == {"numero": "4712"} and cartoes["painel"]["contador"] is None
     assert cartoes["sem_op"]["op"] is None and cartoes["sem_op"]["contador"] == {"pecas": 50, "ts_ms": t(9)}
     p.publicar("painel", "injecao_hora", (t(9, 15), 12, {"op_rfid": "4712"}))

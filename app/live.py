@@ -25,8 +25,8 @@ from app.mes import cadastros, config, molde_ctx, ordens, previsao, producao
 from app.mes.coletor import descrever_falha
 from app.mes.db import agora_ms, get_conn
 from app.mes.extrusao import RPM_MIN_PADRAO, SEM_DADOS_MS
-from app.mes.ingestao import (ANTES_MOTIVO_MS, MAX_IDADE_FUNC_MS, RETORNO_ESPURIO_MS, Ponto, _numero,
-                              codigo_do_ponto, duracao_ms, op_do_contexto)
+from app.mes.ingestao import (ANTES_MOTIVO_MS, FOLGA_CARTAO_MS, MAX_IDADE_FUNC_MS, RETORNO_ESPURIO_MS, Ponto,
+                              _numero, codigo_do_ponto, duracao_ms, op_do_contexto)
 from app.transforms import apply_value, get_transform
 
 VALE_S = 8                           # menos que os 10 s entre duas atualizações da tela
@@ -245,10 +245,10 @@ class _Painel:
 
     def _contador(self, lidas: dict[str, Ponto], m: dict | None, op: dict | None) -> dict | None:
         """O contador do painel, quando a produção da OP não está no MES. Ele zera a cada cartão de
-        OP, e na troca ainda sai uma vez com o total da anterior: esse não é da que entrou."""
-        p = lidas.get("contador")
+        OP, e com o cartão ainda sai uma vez com o total de antes: esse não é da que entrou."""
+        p, cartao = lidas.get("contador"), lidas.get("op")
         pecas = _numero(p.valor) if p else None
-        if pecas is None or (m and op is m["op"]):
+        if pecas is None or (m and op is m["op"]) or (cartao and p.ts_ms <= cartao.ts_ms + FOLGA_CARTAO_MS):
             return None
         do_contador = op_do_contexto(p.contexto, self.ctx_op) or ""
         if do_contador.lower() != (op["numero"].lower() if op else ""):
