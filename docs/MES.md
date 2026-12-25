@@ -964,7 +964,7 @@ Cadastrar vazões e parâmetros e aplicar k exige a permissão *Extrusão*
 ## 6i. Gravar cartões RFID
 
 **Configurações → Cartões RFID** grava os cartões das máquinas com o leitor
-**ACR122U** plugado num PC da mesma rede do app.
+**ACR122U** plugado num PC que abre o app pela rede da fábrica ou pelo NetBird.
 
 ### Como funciona
 
@@ -980,8 +980,11 @@ página do app (navegador)  ->  AgenteRFID.exe (127.0.0.1:47321)  ->  ACR122U (U
 - Precisa do driver do ACR122U instalado (o mesmo do programa antigo).
 - Deixe a janela do agente aberta enquanto grava. Se o navegador perguntar se a
   página pode acessar a rede local, permita.
-- O agente só aceita pedidos de páginas da rede local (`nexus-industrial.local`, IPs
-  192.168/10/172.16-31, localhost). Um site da internet não consegue usá-lo.
+- O agente só aceita pedidos de páginas da rede da fábrica: direto (`nexus-industrial.local`,
+  IPs 192.168/10/172.16-31, localhost) ou pelo NetBird (nomes `.netbird.cloud`, IPs
+  100.64 a 100.127), este a partir do agente 1.1.0. Um site da internet não consegue usá-lo.
+- Se a tela disser que o agente aberto **não aceita este endereço**, ele é de antes da
+  1.1.0 (a versão aparece na janela dele): feche-o, baixe o novo pelo link da tela e abra-o.
 
 ### O que dá para gravar
 

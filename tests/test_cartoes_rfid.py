@@ -122,7 +122,12 @@ def test_agente_acusa_falha_e_gravacao_nao_confirmada():
 @pytest.mark.parametrize("origem, ok", [
     ("http://relatorios.local", True), ("http://nexus-industrial.local", True), ("http://192.168.0.251", True), ("http://10.1.2.3:8000", True),
     ("http://172.20.0.5", True), ("http://localhost:8011", True), ("http://127.0.0.1:8000", True),
+    ("http://nexus.netbird.cloud", True), ("http://100.64.0.1", True), ("http://100.127.255.254:8000", True),
+    ("http://[fd05:fae6::1]", True),
     ("https://exemplo.com", False), ("http://8.8.8.8", False), ("http://relatorios.local.evil.com", False),
+    ("http://nexus.netbird.cloud.evil.com", False), ("https://netbird.cloud", False), ("http://evilnetbird.cloud", False),
+    ("https://nexus.abc.eu.proxy.netbird.io", False),            # serviço do NetBird aberto para a internet
+    ("http://100.63.255.255", False), ("http://100.128.0.1", False),
     (None, False), ("", False),
 ])
 def test_origens_permitidas(origem, ok):
@@ -161,6 +166,10 @@ def test_servidor_http_do_agente(monkeypatch):
         st, _, d = chamar("/ler", {"blocos": [1, 2]})
         assert d["blocos"] == {"1": "maq_rfid", "2": "10"}
         assert chamar("/gravar", {"blocos": {"3": "x"}})[0] == 409
+        netbird = "http://nexus.netbird.cloud"                   # de fora da fábrica
+        for caminho, corpo, metodo in (("/status", None, None), ("/gravar", None, "OPTIONS"), ("/ler", {"blocos": [1]}, None)):
+            st, cab, _ = chamar(caminho, corpo, origem=netbird, metodo=metodo)
+            assert st in (200, 204) and cab["Access-Control-Allow-Origin"] == netbird
         assert chamar("/gravar", {"blocos": {"1": "x"}}, origem="https://site-qualquer.com")[0] == 403
         assert chamar("/status", origem="http://8.8.8.8")[0] == 403
         assert chamar("/gravar", metodo="OPTIONS", origem="https://site-qualquer.com")[0] == 403

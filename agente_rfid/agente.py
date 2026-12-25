@@ -12,9 +12,10 @@ Rotas (JSON):
     POST /ler      {"blocos": [1, 2, 4, 5]}           -> {"blocos": {"1": "...", ...}, "uid": "..."}
     POST /gravar   {"blocos": {"1": "fun_rfid", ...}}  -> {"ok": true, "uid": "...", "conferido": true}
 
-Só aceita pedidos de páginas da rede local (http://nexus-industrial.local, IPs
-192.168.x.x / 10.x / 172.16-31.x, localhost): um site da internet aberto no
-mesmo navegador não consegue gravar cartões.
+Só aceita pedidos de páginas da rede da fábrica, direto (http://nexus-industrial.local,
+IPs 192.168.x.x / 10.x / 172.16-31.x, localhost) ou pelo NetBird (*.netbird.cloud,
+IPs 100.64-127.x.x): um site da internet aberto no mesmo navegador não consegue
+gravar cartões.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-VERSAO = "1.0.0"
+VERSAO = "1.1.0"
 PORTA = 47321
 BLOCOS_PERMITIDOS = {1, 2, 4, 5}
 TAMANHO = 16
@@ -148,18 +149,24 @@ def abrir_leitor():
 
 
 # ----------------------------------------------------------------- origem
+# NetBird, o acesso de fora da fábrica. O nome só existe dentro da rede privada dele, e o
+# `is_private` do Python não cobre a faixa dos IPs
+DOMINIOS = (".local", ".netbird.cloud")
+IPS_NETBIRD = ipaddress.ip_network("100.64.0.0/10")
+
+
 def origem_permitida(origem: str | None) -> bool:
-    """Só páginas da rede local podem usar o agente."""
+    """Só páginas da rede da fábrica, direto ou pelo NetBird, podem usar o agente."""
     if not origem:
         return False
     host = (urlparse(origem).hostname or "").lower()
-    if host == "localhost" or host.endswith(".local"):
+    if host == "localhost" or host.endswith(DOMINIOS):
         return True
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return ip.is_private or ip.is_loopback
+    return ip.is_private or ip.is_loopback or ip in IPS_NETBIRD
 
 
 # ------------------------------------------------------------- servidor HTTP

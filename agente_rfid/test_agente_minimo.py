@@ -19,6 +19,7 @@ def test_codificacao_e_blocos():
 def test_origem():
     assert agente.origem_permitida("http://relatorios.local")
     assert agente.origem_permitida("http://nexus-industrial.local")
+    assert agente.origem_permitida("http://nexus.netbird.cloud")
     assert not agente.origem_permitida("https://exemplo.com")
 
 

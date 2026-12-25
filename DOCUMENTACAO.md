@@ -629,6 +629,7 @@ Dashboard → **Networks** → **Add Network** → **Entire Subnet** → `192.16
 | Ping não responde | Policy de acesso | Dashboard → **Access Control → Policies**: precisa de regra cobrindo os grupos dos dois peers (padrão: `All` → `All`) |
 | Conecta mas não abre o app | UFW bloqueando a VPN | `sudo ufw allow in on wt0` |
 | Download do `.deb` expira | CDN do NetBird lento no BR | Baixar do GitHub release (ver acima) |
+| **Cartões RFID** não lê nem grava, com o agente aberto | AgenteRFID de antes da 1.1.0, que só aceita a página pela rede da fábrica | Fechar a janela dele, baixar o novo pelo link da tela e abrir |
 
 ```bash
 sudo netbird status -d          # status detalhado
@@ -1230,9 +1231,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.22.1 — Dezembro/2026
+**Versão da documentação:** 1.22.2 — Dezembro/2026
 
 ### Changelog
+
+- **1.22.2** — **Cartões RFID pelo NetBird**: com o app aberto de fora da fábrica, o agente do leitor recusava a página, e a tela dizia que ele estava fechado. O AgenteRFID 1.1.0 aceita a página aberta pelo NetBird, e continua recusando sites da internet; quem já tem o agente precisa baixar o novo, pelo link da tela. A tela também passa a dizer quando o agente está aberto mas não aceita o endereço
 
 - **1.22.1** — **Cartão com o que cada máquina fez**: quando a mesma OP estava aberta em duas máquinas, as duas mostravam as peças e o refugo da OP inteira, mesmo a que não tinha feito nada. Agora o número é o da máquina, e o total da OP aparece à parte, com a meta e o percentual (Ao vivo, TV, Fábrica e IA). A máquina sem sinal há mais de 24 h não mostra mais a OP no Ao vivo e na TV. **O login vale o prazo escolhido em Admin → Sessão dos usuários**: antes acabava em 7 dias, qualquer que fosse a escolha. E o segredo que assina os logins passa a ser de cada instalação, criado por ela mesma; quem não tinha `SESSION_SECRET` no `.env` entra de novo depois desta atualização, a TV também
 

@@ -149,9 +149,13 @@
       O agente RFID não está aberto neste computador. Ele é o programa que liga esta página ao leitor ACR122U.
       <ol style="margin:var(--space-2) 0 0; padding-left:var(--space-5);">
         <li>Instale o driver do ACR122U (o mesmo de antes) e plugue o leitor no USB.</li>
-        <li><a id="rf-baixar" href="#" target="_blank">Baixe o AgenteRFID.exe</a> e abra-o — deixe a janela dele aberta.</li>
+        <li><a class="rf-baixar" href="#" target="_blank">Baixe o AgenteRFID.exe</a> e abra-o — deixe a janela dele aberta.</li>
         <li>Se o navegador perguntar se esta página pode acessar dispositivos da rede local, clique em <strong>Permitir</strong>.</li>
       </ol>
+    </div>
+    <div id="rf-recusa" class="hint" style="margin-top:var(--space-3);" hidden>
+      Feche a janela do agente, <a class="rf-baixar" href="#" target="_blank">baixe o AgenteRFID.exe novo</a> e abra-o.
+      Ele aceita esta página aberta pela rede da fábrica ou pelo NetBird.
     </div>
   </div>
 
@@ -835,15 +839,20 @@
       if (!r.ok) throw new Error(d.erro || 'Falha no agente RFID');
       return d;
     } catch (e) {
-      if (e.name === 'AbortError' || e instanceof TypeError) throw new Error('AGENTE_FORA');
+      if (e.name === 'AbortError') throw new Error('AGENTE_FORA');
+      if (e instanceof TypeError) throw new Error(await agenteAberto() ? 'AGENTE_RECUSA' : 'AGENTE_FORA');
       throw e;
     } finally { clearTimeout(t); }
   }
+  // O navegador esconde da página a recusa do agente, como se ele estivesse fechado. Sem pedir
+  // para ler a resposta (no-cors), ainda dá para saber que alguém respondeu
+  const agenteAberto = () => fetch(AGENTE + '/status', {mode: 'no-cors', signal: AbortSignal.timeout(2000)}).then(() => true, () => false);
   async function rfEstado() {
-    let st = null;
-    try { st = await agente('/status', null, 2500); } catch (e) { st = null; }
+    let st = null, recusa = false;
+    try { st = await agente('/status', null, 2500); } catch (e) { recusa = e.message === 'AGENTE_RECUSA'; }
     const ponto = $('rf-ponto'), est = $('rf-estado'), det = $('rf-detalhe');
-    $('rf-instalar').hidden = !!st;
+    $('rf-instalar').hidden = !!st || recusa; $('rf-recusa').hidden = !recusa;
+    if (recusa) { ponto.style.background = '#ef4444'; est.textContent = 'O agente RFID aberto não aceita este endereço'; det.textContent = location.host; return null; }
     if (!st) { ponto.style.background = '#94a3b8'; est.textContent = 'Agente RFID não encontrado'; det.textContent = ''; return null; }
     if (!st.leitor) { ponto.style.background = '#ef4444'; est.textContent = 'Leitor não conectado'; det.textContent = st.erro || 'Plugue o ACR122U no USB.'; return st; }
     if (!st.cartao) { ponto.style.background = '#f59e0b'; est.textContent = 'Leitor pronto — aproxime um cartão'; det.textContent = st.leitor; return st; }
@@ -854,7 +863,7 @@
 
   async function cartoes() {
     rfOpcoes = await jget('/api/mes/cartoes/opcoes');
-    $('rf-baixar').href = rfOpcoes.url_agente;
+    document.querySelectorAll('.rf-baixar').forEach(a => a.href = rfOpcoes.url_agente);
     if (!$('rf-tipo').options.length)
       $('rf-tipo').innerHTML = Object.entries(rfOpcoes.tipos).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
     rfTipo(); rfLoteLista(); rfHistorico(); rfEstado();
@@ -874,7 +883,10 @@
     if (achado && $('rf-tipo').value !== 'op') $('rf-nome').value = achado.nome;
   };
   const rfMsg = (html, erro) => { $('rf-resultado').innerHTML = `<div class="card" style="margin:0; ${erro ? 'background:var(--danger-soft); color:var(--danger-text);' : 'background:var(--success-soft); color:var(--success-text);'}">${html}</div>`; };
-  const rfErro = e => e.message === 'AGENTE_FORA' ? 'O agente RFID não respondeu. Confira se a janela dele está aberta neste computador.' : e.message;
+  const rfErro = e => ({
+    AGENTE_FORA: 'O agente RFID não respondeu. Confira se a janela dele está aberta neste computador.',
+    AGENTE_RECUSA: `O agente RFID está aberto, mas não aceita esta página pelo endereço ${location.host}. Feche a janela dele e baixe o novo, pelo link do topo.`,
+  })[e.message] || e.message;
 
   async function rfGravarUm(tipo, conteudo, nome, confirmar) {
     const prep = await envia('/api/mes/cartoes/preparar', {tipo, conteudo, nome});
