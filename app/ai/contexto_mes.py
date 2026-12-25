@@ -64,7 +64,8 @@ COMO_FAZER = {
 - Apontar refugo: Fábrica → Ordens, abra a OP → Refugo, com o motivo (permissão Apontar).
 - Etiqueta do lote: Fábrica → Rastreabilidade, abra o lote → etiqueta em PDF com QR code.
 - Cadastros (produtos, moldes, matérias-primas, turnos, códigos de parada, funcionários, cartões): menu Configurações. Funcionários e códigos de parada também entram por arquivo CSV ou lista colada: Importar lista, na aba de cada um (permissão Legenda).
-- Relatórios em PDF/CSV das variáveis: menu Relatórios. A TV da fábrica: menu Ao vivo.""",
+- O que está em cada máquina agora (OP, operador, produção, ciclo e parada), também nas que estão fora do MES: menu Ao vivo, onde fica o endereço da TV da fábrica.
+- Relatórios em PDF/CSV das variáveis: menu Relatórios.""",
     "qualidade": "- Inspeção: Fábrica → Ordens, abra a OP em produção → Registrar inspeção (permissão Inspecionar). Plano de inspeção do produto: Configurações → Produtos.",
     "manutencao": "- Manutenção: Fábrica → Manutenção. Abrir OS (permissão Apontar ou Manutenção); atender, concluir, planos de preventiva e motivos de falha (permissão Manutenção). Preventiva de molde: menu Moldes.",
     "processo": "- Processo: Fábrica → Processo (situação agora, relatório, CSV). Parâmetros e receitas: na mesma aba (permissão Processo e receitas).",

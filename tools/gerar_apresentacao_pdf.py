@@ -323,8 +323,9 @@ def build(dest: Path):
     st.append(chips)
     st.append(Spacer(1, 2 * mm))
     st.append(Paragraph(
-        "Cada cartão mostra o ciclo atual, a média recente, a tendência e <b>qual molde está "
-        "montado</b>. Ideal para deixar aberto numa TV no chão de fábrica ou na sala do gestor.",
+        "Cada cartão mostra <b>a ordem de produção e quanto dela já saiu</b>, <b>quem está operando</b>, "
+        "a produção do dia, o ciclo, o molde e a previsão de término. Se a máquina parou, diz há quanto "
+        "tempo e por quê. Ideal para deixar aberto numa TV no chão de fábrica ou na sala do gestor.",
         S["body"]))
     st.append(callout("você enxerga uma máquina parada em segundos — não horas depois.", GREEN))
 

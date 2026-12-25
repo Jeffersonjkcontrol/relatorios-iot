@@ -35,7 +35,7 @@ relatorios_ubidots/
 - Auth: header `Authorization: Bearer ag_...`. A chave em uso (`settings.platform()`) e a do `.env` ou a que o gestor trocou na tela, guardada na config do `mes.db` (`CHAVE_TROCADA`, fora de `config.todas()`): vale a mudanca mais recente
 - Base REST: `/api` (sem prefixo de versao)
 - `GET /api/devices` retorna ARRAY direto com variaveis **embutidas** (`{label, name, variables: [{label, unit, data: [...]}]}`)
-- `GET /api/devices/data`: so a ultima leitura de cada variavel de todos os dispositivos (base da coleta do MES)
+- `GET /api/devices/data`: so a ultima leitura de cada variavel de todos os dispositivos (base da coleta do MES e do Ao vivo)
 - Historico: `GET /api/devices/:label/variables/:var/data?startDate=&endDate=&limit=` -> array `[{_id, timestamp(ISO), value, context}]`; `limit` ate 5000 (as mais recentes), `withMeta=1` diz se cortou
 - `POST /api/devices/:label/tokens` `{name}` cria a credencial MQTT do dispositivo: só com chave de nivel ADMIN do dono dele (o Nexus pede na tela e nao guarda, `app/mes/conta.py`)
 - O label do dispositivo leva o prefixo da empresa (`empresa_inj01`)

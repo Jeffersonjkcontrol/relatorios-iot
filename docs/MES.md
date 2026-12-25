@@ -443,6 +443,11 @@ Exige login: entre uma vez no navegador da TV com um usuário só de consulta
 (papel **operador**). O prefixo comum dos nomes ("Fábrica inj01" → "inj01") é
 omitido para o número ficar legível de longe.
 
+O **Ao vivo** (`/live`) mostra mais dados por cartão: operador, ciclo, molde, refugo
+e término previsto. É mais atual que a Fábrica e a TV, porque põe as últimas
+leituras da plataforma por cima do que a coleta trouxe, e tem também as máquinas que
+estão fora do MES. Ver a seção `/live` em [DOCUMENTACAO.md](../DOCUMENTACAO.md).
+
 ---
 
 ## 6c. Moldes, matéria-prima, previsão e qualidade

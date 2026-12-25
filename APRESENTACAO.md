@@ -38,7 +38,7 @@ Uma tela que mostra **todas as máquinas ao mesmo tempo**, atualizando sozinha a
 - 🟡 **Amarelo** — máquina ociosa (sem ciclo há alguns minutos)
 - 🔴 **Vermelho** — máquina parada
 
-Cada cartão mostra o ciclo atual, a média recente, a tendência (subindo/descendo) e **qual molde está montado**. Ideal para deixar aberto numa TV no chão de fábrica ou na sala do gestor.
+Cada cartão mostra **a ordem de produção e quanto dela já saiu**, **quem está operando**, a produção do dia, o ciclo, o molde e a previsão de término. Se a máquina parou, diz há quanto tempo e por quê. Ideal para deixar aberto numa TV no chão de fábrica ou na sala do gestor.
 
 **Benefício direto:** você enxerga uma máquina parada em segundos — não horas depois.
 

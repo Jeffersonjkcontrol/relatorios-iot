@@ -343,7 +343,7 @@ def descrever_falha(e: Exception) -> str:
         if recusou_a_chave(e):
             return f"A plataforma recusou a chave de leitura (HTTP {codigo}). {config.ONDE_COLAR}"
         return f"A plataforma respondeu com erro (HTTP {codigo}). A coleta continua de onde parou assim que ela voltar."
-    if isinstance(e, httpx.TransportError):
+    if isinstance(e, (httpx.TransportError, TimeoutError)):
         return "Sem resposta da plataforma. A coleta continua de onde parou assim que a conexão voltar."
     if isinstance(e, RuntimeError):
         return str(e)

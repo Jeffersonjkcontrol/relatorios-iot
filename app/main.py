@@ -24,7 +24,7 @@ from app.transforms import format_value, get_transform
 from app.ai import db as ai_db
 from app.ai.agent import run_turn, deserialize_messages
 from app.ai.providers import list_providers
-from app.live import get_live_snapshot
+from app.live import ao_vivo, variaveis_no_cartao
 from app.moldes import aggregate_moldes
 from app.paradas import analyze_paradas
 from app.cadastros import list_codigos, create_codigo, delete_codigo
@@ -651,15 +651,15 @@ async def page_ai(request: Request, user: User = Depends(require_perm("ia"))):
 
 @app.get("/live", response_class=HTMLResponse)
 async def page_live(request: Request):
-    return templates.TemplateResponse("live.html", tctx(request, current_page="live"))
+    return templates.TemplateResponse(
+        "live.html", tctx(request, current_page="live", no_cartao=variaveis_no_cartao()),
+    )
 
 
 @app.get("/api/live")
-async def api_live(platform: str, variable: str = "ciclo"):
-    try:
-        return await get_live_snapshot(platform, variable)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+async def api_live(platform: str, extras: str = ""):
+    """Os cartões do Ao vivo. `extras`: variáveis a mostrar além das do cartão, separadas por vírgula."""
+    return await ao_vivo(platform, [v for v in extras.split(",") if v])
 
 
 @app.get("/moldes", response_class=HTMLResponse)

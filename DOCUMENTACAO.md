@@ -37,7 +37,7 @@ Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat
 - 📊 **Relatórios** — consulta histórica de variáveis com preview, exportação PDF/CSV
 - ⚙️ **OEE** — cálculo de Disponibilidade × Performance × Qualidade com filtro de outliers
 - 🤖 **IA** — chat em português que consulta as APIs (Anthropic / OpenAI / Google / Ollama)
-- 📡 **Dashboard ao vivo** — status das máquinas atualizando a cada 10s
+- 📡 **Dashboard ao vivo** — a OP, o operador, a produção, o ciclo e a parada de cada máquina, atualizando a cada 10s
 - 🔧 **Análise de moldes** — extração e agregação a partir do `context.molde` dos ciclos
 - 🔐 **Multi-usuário** — papéis "gestor" (total) e "operador" (leitura)
 - 🛠️ **Painel Admin** — modo manutenção, restart, backup, logs
@@ -64,7 +64,7 @@ relatorios_ubidots/
 │   ├── config.py                  # pydantic-settings (.env)
 │   ├── transforms.py              # conversão (ms→s, etc.)
 │   ├── oee.py                     # cálculo OEE
-│   ├── live.py                    # snapshot ao vivo
+│   ├── live.py                    # os cartões do Ao vivo
 │   ├── moldes.py                  # parser e agregação de moldes
 │   │
 │   ├── auth/                      # autenticação multi-usuário
@@ -284,18 +284,31 @@ OEE             = A × P × Q
 
 ### 📡 `/live` — Dashboard ao vivo
 
-Grid de cards mostrando o status atual de cada máquina:
+Um cartão por máquina com o que está nela agora, atualizado a cada 10 segundos:
 
-| Status | Critério |
+- **OP** e produto, com as peças boas, a meta e a barra de quanto já saiu
+- **Operador**: o último crachá, que vale por 24 h, e desde quando
+- **Hoje**: a produção do dia fabril
+- **Ciclo**: o último, o típico dos últimos 30 minutos (com ↑ ou ↓ quando está mudando) e o padrão. O típico é a mediana, porque o primeiro ciclo depois de uma parada vem com a parada inteira dentro
+- **Molde**, **refugo** da OP e **término previsto**, com o aviso de quando passa da entrega
+- Na extrusora, a rotação, os kg/h e os kg do turno no lugar do ciclo
+
+| Situação | Critério |
 |---|---|
-| 🟢 **Ativo** | Último ciclo há menos de 2min |
-| 🟡 **Ocioso** | Entre 2 e 10min |
-| 🔴 **Parado** | Mais de 10min |
-| ⚫ **Offline** | Sem dados na última hora |
+| 🟢 **Produzindo** | Ciclo há menos de 3 min (o tempo de "ociosa" da coleta do MES). Na extrusora, rotação acima da mínima |
+| 🟡 **Ociosa** | Sem ciclo há mais que isso, e sem aviso de parada |
+| 🔴 **Parada** | O painel avisou a parada. O cartão diz há quanto tempo e o motivo |
+| ⚫ **Sem sinal** | O painel não publica nada há mais de 1 hora |
 
-**Polling:** 10 segundos. Cache backend de 8s evita martelar a API da plataforma.
+**De onde vem:** do que o MES guardou até a última coleta, com as leituras mais novas da plataforma por cima. O crachá ou o cartão de OP passado agora aparece em até 20 segundos, sem esperar a coleta.
 
-**Mostra:** valor atual, média recente, tendência (↑↓→), molde corrente (do `context`), botão Pausar.
+**Máquina fora do MES** também aparece, só com o que o painel dela publica. No lugar da meta vem a contagem do próprio painel, desde que o cartão da OP passou (o painel publica o contador a cada 15 minutos).
+
+**Mostrar também** põe no cartão qualquer outra variável da conta (temperatura, nível, pressão). O dispositivo que não é máquina, como um medidor de água, aparece quando publica uma das escolhidas. A escolha fica guardada no navegador.
+
+**Plataforma fora do ar:** um aviso no topo diz o motivo, e as máquinas do MES continuam na tela com o que tinha sido coletado.
+
+**Consultas à plataforma:** uma por atualização para a conta inteira, guardada por 8 s; dez telas abertas custam o mesmo que uma. Cada máquina fora do MES que estiver rodando custa mais uma, a do ciclo típico.
 
 ### ⏸️ `/paradas` — Análise de paradas (RFID)
 
@@ -1184,7 +1197,7 @@ SSH:           ssh jkcontrol@nexus-<cliente>.netbird.cloud
 - [ ] App responde em `http://nexus-industrial.local` (mDNS)
 - [ ] Login funciona (admin trocou senha)
 - [ ] Página `/relatorios` lista dispositivos (token da plataforma OK)
-- [ ] Página `/live` mostra cards atualizando
+- [ ] Página `/live` mostra os cartões das máquinas atualizando
 - [ ] Página `/ai` aceita perguntas (provedor IA OK)
 - [ ] Peer aparece no dashboard NetBird com nome correto
 - [ ] ⚠️ **Testado com 4G do celular** (fora da rede da fábrica): `http://<fqdn>.netbird.cloud` e `ssh jkcontrol@<fqdn>.netbird.cloud` — testar pela LAN não prova acesso remoto
@@ -1218,9 +1231,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.20.0 — Dezembro/2026
+**Versão da documentação:** 1.21.0 — Dezembro/2026
 
 ### Changelog
+
+- **1.21.0** — **Ao vivo com a máquina inteira no cartão**: a OP e o produto com a produção e a meta, o operador, a produção do dia, o ciclo (último, típico e padrão), o molde, o refugo, o término previsto e, na parada, há quanto tempo e o motivo. Antes o cartão mostrava uma variável por vez. O crachá ou o cartão de OP passado agora aparece em segundos, sem esperar a coleta. Máquina fora do MES também aparece, com a contagem do próprio painel. Em **Mostrar também**, qualquer outra variável da conta entra no cartão. Com a plataforma fora do ar, a tela diz o motivo e fica com o que o MES tinha coletado. Detalhes na seção `/live`
 
 - **1.20.0** — **Funcionários e códigos de parada entram por arquivo CSV** (Configurações → Funcionários ou Códigos de parada → Importar lista). As colunas são reconhecidas pelo título, em qualquer ordem e com outras no meio, e os acentos saem certos nos formatos em que o Excel salva. Antes de gravar, a tela mostra quem é novo, quem muda de nome e as linhas que ficam de fora, com o motivo; ninguém é apagado. Colar a lista passa pela mesma conferência: antes, uma linha de título diferente de `codigo` virava funcionário, e nome e matrícula em ordem trocada eram gravados trocados. Lista grande entra de uma vez (mil nomes levavam quase meio minuto). Detalhes em [docs/MES.md](docs/MES.md) (Importar a lista de um CSV)
 

@@ -30,11 +30,15 @@ class Plataforma:
             self.leituras.setdefault(dispositivo, {}).setdefault(variavel, []).append(
                 ValuePoint(ts, valor, ctx[0] if ctx else None))
 
-    async def conta(self):
+    async def valores(self):
         if self.fora_do_ar:
             raise self.fora_do_ar
-        return [{"label": d, "name": self.nomes.get(d, d), "leituras": {v: ps[-1].timestamp_ms for v, ps in vs.items()}}
+        return [{"label": d, "name": self.nomes.get(d, d), "valores": {v: ps[-1] for v, ps in vs.items()}}
                 for d, vs in self.leituras.items()]
+
+    async def conta(self):
+        return [{"label": d["label"], "name": d["name"], "leituras": {v: p.timestamp_ms for v, p in d["valores"].items()}}
+                for d in await self.valores()]
 
     async def ultimas_leituras(self):
         return {d["label"]: d["leituras"] for d in await self.conta()}
@@ -326,6 +330,11 @@ def test_cliente_insiste_no_que_e_passageiro(monkeypatch):
         with pytest.raises(erro):
             pedir(*respostas)
         assert len(pedidos) == tentativas
+    # o Ao vivo usa a mesma resposta, com o valor e o contexto de cada leitura
+    roteiro[:] = [httpx.Response(200, json=[{"label": "inj01", "name": "Injetora 01", "variables": {
+        "fun_rfid": {"value": 1, "context": {"fun_rfid": "1001"}, "timestamp": "2026-12-24T01:50:54.061Z"}, "vazia": {}}}])]
+    assert asyncio.run(cli.valores()) == [{"label": "inj01", "name": "Injetora 01", "valores": {
+        "fun_rfid": ValuePoint(1798077054061, 1, {"fun_rfid": "1001"})}}]
 
 
 def test_ciclo_da_plataforma_vem_em_milissegundos():
@@ -334,32 +343,6 @@ def test_ciclo_da_plataforma_vem_em_milissegundos():
     assert format_value(33962, get_transform("jkcontrol", "ciclo")) == "33,962 s"
     assert duracao_ms(33962, "jkcontrol") == 33962
     assert duracao_ms(585, "jkcontrol") == 585             # toque rápido na bancada, não 585 segundos
-
-
-def test_ao_vivo_diz_quem_nao_publica_a_variavel(monkeypatch):
-    import time
-
-    from app import live
-
-    class Conta:
-        consultas = []
-
-        async def list_devices(self):
-            return [{"label": "inj01", "name": "Injetora 01"}, {"label": "porta", "name": "Porta"}]
-
-        async def list_variables(self, variable_label=None):
-            return [{"label": variable_label, "device": {"label": "inj01"}}]
-
-        async def get_values(self, dispositivo, variavel, ini, fim, page_size):
-            self.consultas.append(dispositivo)
-            return [ValuePoint(int(time.time() * 1000) - 5000, 34000)]
-
-    monkeypatch.setattr(live, "_client", lambda _: Conta())
-    monkeypatch.setattr(live, "_CACHE", {})
-    a, b = asyncio.run(live.get_live_snapshot("jkcontrol", "ciclo"))
-    assert (a["name"], a["status"], a["last_value"], a["unit"]) == ("Injetora 01", "ativo", 34.0, "s")
-    assert (b["name"], b["status"], b["error"]) == ("Porta", "erro", "Não publica a variável 'ciclo'")
-    assert Conta.consultas == ["inj01"]
 
 
 def test_previa_do_relatorio_converte_uma_vez_so(monkeypatch):

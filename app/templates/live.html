@@ -2,9 +2,10 @@
 {% block title %}Ao vivo{% endblock %}
 
 {% block content %}
+<div class="mes-wide"></div>
 <div class="page-header">
   <h1>Dashboard ao vivo</h1>
-  <p>Status das máquinas em tempo quase-real (atualiza a cada 10 segundos).</p>
+  <p>O que está em cada máquina agora: OP, operador, produção, ciclo e parada. Atualiza a cada 10 segundos.</p>
 </div>
 
 <div class="card" style="display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap; padding:var(--space-4) var(--space-6);">
@@ -16,128 +17,179 @@
 </div>
 
 <div class="card live-toolbar">
-  <label style="flex-direction: row; align-items: center; gap: 8px;">
-    Variável:
-    <select id="live-variable" style="height: 36px; width: 160px;">
-      <option value="ciclo" selected>ciclo</option>
-    </select>
-  </label>
-  <div style="margin-left: auto; display: flex; align-items: center; gap: 12px;">
-    <span class="status" id="live-status"></span>
-    <button type="button" class="btn-secondary" id="live-pause">Pausar</button>
-  </div>
+  <details class="vivo-mais">
+    <summary>Mostrar também <span class="hint" id="mais-resumo"></span></summary>
+    <p class="hint">Outras variáveis que os dispositivos da conta publicam. A escolha fica guardada neste navegador.</p>
+    <div class="vivo-escolha" id="mais-lista"></div>
+  </details>
+  <span class="status" id="live-status"></span>
+  <button type="button" class="btn-secondary" id="live-pause">Pausar</button>
 </div>
 
-<div class="live-grid" id="live-grid">
+<div class="warnings licenca-aviso" id="live-aviso" hidden></div>
+<p class="hint" id="live-fora" hidden>Estas máquinas estão fora do MES, e o cartão mostra só o que o painel delas publica. Marcadas em
+  Configurações → Coleta MES, elas ganham a meta da OP, a produção do dia e a previsão de término.</p>
+
+<div class="live-grid vivo-grid" id="live-grid">
   <div class="live-loading">Carregando primeira leitura…</div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  const { jget, currentPlatform } = window.app;
+  const { jget, currentPlatform, fmtQtd, fmtTotais, temKg } = window.app;
+  const NO_CARTAO = {{ no_cartao | tojson }};      // variáveis que o cartão já mostra
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
   // endereço da TV no mesmo servidor em que a página foi aberta (nexus-industrial.local, IP ou NetBird)
   const tvUrl = location.origin + '/mes/tv';
-  document.getElementById('tv-url').textContent = tvUrl;
-  document.getElementById('tv-abrir').href = tvUrl;
-  document.getElementById('tv-copiar').addEventListener('click', async (ev) => {
+  $('tv-url').textContent = tvUrl;
+  $('tv-abrir').href = tvUrl;
+  $('tv-copiar').addEventListener('click', async (ev) => {
     try { await navigator.clipboard.writeText(tvUrl); ev.target.textContent = 'Copiado ✓'; }
     catch { window.prompt('Copie o endereço:', tvUrl); }
     setTimeout(() => ev.target.textContent = 'Copiar endereço', 2000);
   });
-  const $grid = document.getElementById('live-grid');
-  const $varSel = document.getElementById('live-variable');
-  const $status = document.getElementById('live-status');
-  const $btnPause = document.getElementById('live-pause');
-  let paused = false;
-  let timer = null;
 
-  function fmtN(v, dec = 2) {
-    if (v === null || v === undefined) return '—';
-    return Number(v).toFixed(dec).replace('.', ',');
+  /* ---------------- os textos ---------------- */
+  const num = (v, casas = 0) => Number(v).toLocaleString('pt-BR', {maximumFractionDigits: casas});
+  const seg = v => num(v, 2) + ' s';
+  function dur(s) {
+    if (s < 60) return Math.round(s) + ' s';
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`;
   }
-  function trendIcon(t) {
-    return { subindo: '↑', descendo: '↓', estavel: '→' }[t] || '';
-  }
-  function statusBadge(s) {
-    const labels = { ativo: '● Ativo', ocioso: '○ Ocioso', parado: '✕ Parado', offline: '✕ Offline', erro: '! Erro' };
-    return `<span class="live-status-badge live-${s}">${labels[s] || s}</span>`;
-  }
-  function fmtAgo(min) {
-    if (min === null || min === undefined) return '—';
-    if (min < 1) return 'agora';
-    if (min < 60) return `${Math.round(min)} min atrás`;
-    return `${(min/60).toFixed(1).replace('.', ',')} h atrás`;
+  // só a hora, se for de hoje
+  function quando(ms) {
+    const d = new Date(ms), hora = {hour: '2-digit', minute: '2-digit'};
+    return d.toLocaleString('pt-BR', d.toDateString() === new Date().toDateString() ? hora : {day: '2-digit', month: '2-digit', ...hora});
   }
 
-  function render(snapshot) {
-    if (!snapshot.length) {
-      $grid.innerHTML = '<div class="live-loading">Sem dispositivos.</div>';
-      return;
+  /* ---------------- o cartão ---------------- */
+  const LIVE = {produzindo: 'ativo', parada: 'parado', ociosa: 'ocioso', sem_dados: 'erro'};
+  const ROTULO = {produzindo: 'Produzindo', parada: 'Parada', ociosa: 'Ociosa', sem_dados: 'Sem sinal'};
+  const linha = (rotulo, valor, detalhe) => `<dt>${esc(rotulo)}</dt><dd>${valor}${detalhe ? ` <small>${detalhe}</small>` : ''}</dd>`;
+
+  function blocoOp(c) {
+    const op = c.op, n = c.contador;
+    if (!op && !n && c.status === 'sem_dados') return '';
+    let qtd = '', barra = '';
+    if (op && op.boas != null) {
+      qtd = `<b>${num(op.boas, 1)}</b> ${op.quantidade ? 'de ' + fmtQtd(op.quantidade, op.unidade, true) : esc(op.sigla) + ' nesta OP'}`;
+      if (op.pct != null) {
+        qtd += `<span class="vivo-pct">${num(op.pct, 1)}%</span>`;
+        barra = `<div class="prog"><i style="width:${op.pct}%"></i></div>`;
+      }
+    } else if (n) {
+      qtd = `<b>${num(n.pecas)}</b> ${op ? 'pç desde o cartão da OP' : 'pç no contador'}<span class="vivo-pct">às ${quando(n.ts_ms)}</span>`;
+    } else if (op && !c.extrusora) {
+      qtd = 'Ainda sem contagem desta OP';
     }
-    $grid.innerHTML = snapshot.map(d => `
-      <div class="live-card live-card-${d.status}">
-        <div class="live-card-head">
-          <div>
-            <div class="live-card-name">${d.name}</div>
-            <div class="live-card-label">${d.device}</div>
-          </div>
-          ${statusBadge(d.status)}
-        </div>
-        ${d.error ? `<div class="live-error">${d.error}</div>` : `
-        <div class="live-card-val">
-          ${fmtN(d.last_value)}<span class="live-card-unit">${d.unit || ''}</span>
-          <span class="live-trend">${trendIcon(d.trend)}</span>
-        </div>
-        <div class="live-card-meta">
-          <span>Média ${fmtN(d.mean_recent)} ${d.unit || ''}</span>
-          <span>${d.count_recent} amostras</span>
-        </div>
-        <div class="live-card-foot">
-          Última: ${fmtAgo(d.minutes_since_last)}
-          ${d.molde ? `<br>Molde: <code>${d.molde}</code>` : ''}
-        </div>
-        `}
-      </div>
-    `).join('');
+    return `<div class="vivo-op">${op ? `<strong>OP ${esc(op.numero)}</strong> ${esc(op.produto)}` : 'Sem OP'}</div>
+      ${qtd ? `<div class="vivo-qtd">${qtd}</div>` : ''}${barra}`;
   }
 
+  function linhas(c) {
+    const l = [], viva = c.status !== 'sem_dados', op = c.op || {}, ex = c.extrusora, o = c.operador;
+    if (o) l.push(linha('Operador', esc(o.nome || 'Crachá ' + o.codigo), (o.nome ? '' : 'sem cadastro · ') + 'desde ' + quando(o.desde_ms)));
+    else if (c.maquina && viva) l.push(linha('Operador', '—', 'sem crachá em 24 h'));
+    if (c.producao_dia) l.push(linha('Hoje', c.producao_dia.length ? fmtTotais(c.producao_dia) + (temKg(c.producao_dia) ? '' : ' pç') : ex ? '0 kg' : '0 pç'));
+    if (ex && viva) {
+      l.push(linha('Rotação', ex.rpm == null ? '—' : num(ex.rpm) + ' rpm', ex.vazio
+        ? '<span class="chip chip-alerta" title="Corrente abaixo da carga mínima: girando sem material">rosca em vazio</span>'
+        : ex.kg_h ? fmtQtd(ex.kg_h, 'KG') + '/h' : ''));
+      if (ex.turno) l.push(linha(ex.turno, fmtQtd(ex.kg_turno, 'KG')));
+    }
+    if (c.ciclo && viva) {
+      const seta = {subindo: ' ↑', descendo: ' ↓'}[c.ciclo.tendencia] || '';
+      l.push(linha('Ciclo', seg(c.ciclo.atual_s), [
+        c.ciclo.tipico_s != null ? `<span title="Mediana dos últimos 30 minutos">típico ${seg(c.ciclo.tipico_s)}${seta}</span>` : '',
+        c.ciclo.padrao_s ? 'padrão ' + seg(c.ciclo.padrao_s) : ''].filter(Boolean).join(' · ')));
+    }
+    if (c.molde && viva) l.push(linha('Molde', esc(c.molde.descricao || c.molde.codigo), c.molde.descricao ? esc(c.molde.codigo) : ''));
+    if (op.refugo) l.push(linha('Refugo', fmtQtd(op.refugo, op.unidade, true)));
+    if (op.previsao_ms && viva) l.push(linha('Término', quando(op.previsao_ms), op.atrasada ? '<span class="chip chip-critico">depois da entrega</span>' : 'previsto'));
+    for (const e of c.extras) {
+      const valor = typeof e.valor === 'number' ? num(e.valor, 3) : esc(e.valor);
+      const contexto = Object.entries(e.contexto).map(([k, v]) => `${k}: ${v}`).join(', ');
+      l.push(linha(e.variavel, `${valor} ${esc(e.unidade || unidades[c.label + '|' + e.variavel])}`,
+        `<span title="${esc(contexto)}">${quando(e.ts_ms)}</span>`));
+    }
+    return l.join('');
+  }
+
+  function cartao(c, temMes, semPlataforma) {
+    const classe = LIVE[c.status] || 'erro', p = c.parada;
+    const leitura = semPlataforma ? '' : c.calada_s == null ? 'Sem leitura na plataforma'
+      : 'Última leitura ' + (c.calada_s < 86400 ? 'há ' + dur(c.calada_s) : 'em ' + quando(c.ultima_ms));
+    return `<div class="live-card live-card-${classe} vivo-card">
+      <div class="live-card-head"><div><div class="live-card-name">${esc(c.nome)}</div><div class="live-card-label">${esc(c.label)}</div></div>
+        ${c.status ? `<span class="live-status-badge live-${classe}">${ROTULO[c.status]}</span>` : ''}</div>
+      ${p ? `<div class="vivo-parada" style="border-color:${esc(p.cor)}"><strong>Há ${dur(p.duracao_s)}</strong> ${esc(p.nome)}</div>` : ''}
+      ${c.maquina ? blocoOp(c) : ''}
+      <dl class="vivo-linhas">${linhas(c)}</dl>
+      <div class="live-card-foot">${leitura}${temMes && c.maquina && !c.no_mes
+        ? ' <span class="chip" title="Não está marcada em Configurações → Coleta MES: sem meta, produção do dia nem previsão">fora do MES</span>' : ''}</div>
+    </div>`;
+  }
+
+  // Cada máquina sempre no mesmo lugar; as sem sinal e o que não é máquina ficam no fim
+  const peso = c => !c.maquina ? 2 : c.status === 'sem_dados' ? 1 : 0;
+  function render(d) {
+    const lista = d.cartoes.sort((a, b) => peso(a) - peso(b) || a.nome.localeCompare(b.nome, 'pt-BR', {numeric: true}));
+    const temMes = lista.some(c => c.no_mes);
+    $('live-aviso').hidden = !d.aviso;
+    $('live-aviso').textContent = d.aviso + (temMes && d.coletado_ate_ms ? ` Os cartões mostram o que o MES coletou até ${quando(d.coletado_ate_ms)}.` : '');
+    $('live-fora').hidden = temMes || !lista.some(c => c.maquina);
+    $('live-grid').innerHTML = lista.map(c => cartao(c, temMes, !!d.aviso)).join('')
+      || `<div class="live-loading">${d.aviso ? '' : 'Nenhuma máquina publicou nesta conta ainda.'}</div>`;
+  }
+
+  /* ---------------- mostrar também ---------------- */
+  let extras = [], unidades = {};
+  try { extras = JSON.parse(localStorage.getItem('live-extras')) || []; } catch {}
+
+  function resumoExtras() { $('mais-resumo').textContent = extras.join(', '); }
+  async function carregarVariaveis() {
+    let lista = [];
+    try { lista = await jget(`/api/variables?platform=${currentPlatform()}`); } catch {}
+    unidades = Object.fromEntries(lista.map(v => [v.device_label + '|' + v.label, v.unit]));
+    const nomes = [...new Set([...lista.map(v => v.label), ...extras])].filter(v => !NO_CARTAO.includes(v)).sort();
+    $('mais-lista').innerHTML = nomes.map(v => `<label><input type="checkbox" value="${esc(v)}"${extras.includes(v) ? ' checked' : ''}> ${esc(v)}</label>`).join('')
+      || '<span class="hint">Nenhuma outra variável na conta.</span>';
+  }
+  $('mais-lista').addEventListener('change', () => {
+    extras = [...$('mais-lista').querySelectorAll('input:checked')].map(i => i.value);
+    localStorage.setItem('live-extras', JSON.stringify(extras));
+    resumoExtras();
+    refresh();
+  });
+
+  /* ---------------- atualização ---------------- */
+  let paused = false, pedido = 0;
   async function refresh() {
-    if (paused) return;
+    const este = ++pedido;
     try {
-      const data = await jget(`/api/live?platform=${encodeURIComponent(currentPlatform())}&variable=${encodeURIComponent($varSel.value)}`);
-      render(data);
-      $status.textContent = `Atualizado ${new Date().toLocaleTimeString('pt-BR')}`;
+      const d = await jget(`/api/live?platform=${currentPlatform()}&extras=${encodeURIComponent(extras.join(','))}`);
+      if (este !== pedido) return;                 // saiu outro depois (mais uma variável marcada)
+      render(d);
+      $('live-status').textContent = `Atualizado ${new Date().toLocaleTimeString('pt-BR')}`;
     } catch (e) {
-      $status.textContent = `Erro: ${e.message}`;
+      $('live-status').textContent = `Erro: ${e.message}`;
     }
   }
-
-  function scheduleNext() {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      await refresh();
-      scheduleNext();
-    }, 10000);
-  }
-
-  $btnPause.addEventListener('click', () => {
+  $('live-pause').addEventListener('click', () => {
     paused = !paused;
-    $btnPause.textContent = paused ? 'Continuar' : 'Pausar';
+    $('live-pause').textContent = paused ? 'Continuar' : 'Pausar';
     if (!paused) refresh();
   });
-  $varSel.addEventListener('change', refresh);
 
-  // As variáveis vêm da conta ativa: cada firmware publica com seus próprios nomes
-  async function carregarVariaveis() {
-    try {
-      const lista = await jget(`/api/variables?platform=${encodeURIComponent(currentPlatform())}`);
-      const nomes = [...new Set(lista.map(v => v.label))].sort();
-      if (!nomes.length) return;
-      const atual = nomes.includes('ciclo') ? 'ciclo' : nomes[0];
-      $varSel.innerHTML = nomes.map(n => `<option value="${n}"${n === atual ? ' selected' : ''}>${n}</option>`).join('');
-    } catch {}
-  }
-  carregarVariaveis().then(refresh).then(scheduleNext);
+  resumoExtras();
+  carregarVariaveis();
+  (async function laco() {
+    if (!paused) await refresh();
+    setTimeout(laco, 10000);
+  })();
 </script>
 {% endblock %}

@@ -127,23 +127,31 @@ class NexusCoreClient:
                 })
         return out
 
-    async def conta(self) -> list[dict[str, Any]]:
-        """Os dispositivos da conta numa consulta só: [{label, name, leituras}], com
-        `leituras` = {variável: instante da última}.
+    async def valores(self) -> list[dict[str, Any]]:
+        """Os dispositivos da conta com a última leitura de cada variável, numa consulta só:
+        [{label, name, valores: {variável: leitura}}]. Variável que nunca publicou não vem.
 
-        É a base do MES: diz o que existe e o que cada um publicou por último, sem as 100
-        leituras por variável que a listagem completa traz (medido com 8 dispositivos:
-        8 kB contra 340 kB). Variável que nunca publicou não vem."""
+        Dispensa as 100 leituras por variável que a listagem completa traz (medido com 8
+        dispositivos: 8 kB contra 340 kB)."""
         data = await self._get(f"{self.api}/devices/data")
         if not isinstance(data, list):       # não confundir resposta estranha com "conta vazia"
             raise ValueError("Resposta inesperada da plataforma em /api/devices/data.")
         out = []
         for d in data:
             if d.get("label"):
-                lidas = {v: _parse_ts((p or {}).get("timestamp")) for v, p in (d.get("variables") or {}).items()}
-                out.append({"label": d["label"], "name": d.get("name") or d["label"],
-                            "leituras": {v: ts for v, ts in lidas.items() if ts is not None}})
+                valores = {}
+                for v, p in (d.get("variables") or {}).items():
+                    ts_ms = _parse_ts((p or {}).get("timestamp"))
+                    if ts_ms is not None:
+                        valores[v] = ValuePoint(ts_ms, p.get("value"), p.get("context"))
+                out.append({"label": d["label"], "name": d.get("name") or d["label"], "valores": valores})
         return out
+
+    async def conta(self) -> list[dict[str, Any]]:
+        """Os dispositivos da conta: [{label, name, leituras}], com `leituras` = {variável:
+        instante da última}. É a base do MES: o que existe e quando cada um publicou."""
+        return [{"label": d["label"], "name": d["name"],
+                 "leituras": {v: p.timestamp_ms for v, p in d["valores"].items()}} for d in await self.valores()]
 
     async def ultimas_leituras(self) -> dict[str, dict[str, int]]:
         """{dispositivo: {variável: instante da última leitura}} da conta."""

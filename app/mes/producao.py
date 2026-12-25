@@ -84,7 +84,7 @@ def descrever_motivo(codigo: str | None, legenda: dict[str, dict]) -> dict:
 
 # --------------------------------------------------------- estado das máquinas
 def estado_maquinas() -> list[dict]:
-    """Um retrato de cada máquina ativa: status, OP, último ciclo, peças do dia."""
+    """Um retrato de cada máquina ativa: status, OP, operador, molde, último ciclo, peças do dia."""
     agora = agora_ms()
     turnos = cadastros.turnos_ativos()
     ini_dia, _ = tempo.janela_dia(tempo.dia_fabril(agora, turnos), turnos)
@@ -95,9 +95,9 @@ def estado_maquinas() -> list[dict]:
     with get_conn() as c:
         maquinas = c.execute("SELECT * FROM maquinas WHERE ativo = 1 ORDER BY nome COLLATE NOCASE").fetchall()
         ultimos = {r["maquina_id"]: r for r in c.execute(
-            "SELECT x.maquina_id, x.ts_ms, x.duracao_ms FROM ciclos x JOIN "
-            "(SELECT maquina_id, MAX(ts_ms) AS t FROM ciclos GROUP BY maquina_id) u "
-            "ON u.maquina_id = x.maquina_id AND u.t = x.ts_ms")}
+            "SELECT x.maquina_id, x.ts_ms, x.duracao_ms, d.codigo AS molde_codigo, d.descricao AS molde_descricao "
+            "FROM ciclos x JOIN (SELECT maquina_id, MAX(ts_ms) AS t FROM ciclos GROUP BY maquina_id) u "
+            "ON u.maquina_id = x.maquina_id AND u.t = x.ts_ms LEFT JOIN moldes d ON d.id = x.molde_id")}
         paradas = {r["maquina_id"]: r for r in c.execute("SELECT * FROM paradas WHERE fim_ms IS NULL")}
         dia: dict[int, dict[str, float]] = {}
         for r in c.execute(f"SELECT k.maquina_id, {_TIPO} AS un, SUM(k.pecas) FROM contagens k {_COM_PRODUTO} "
@@ -109,8 +109,8 @@ def estado_maquinas() -> list[dict]:
                    p.unidade AS produto_unidade, o.unidade AS unidade_op
             FROM ordem_execucoes e JOIN ordens o ON o.id = e.ordem_id
             LEFT JOIN produtos p ON p.id = o.produto_id WHERE e.fim_ms IS NULL""")}
-        operadores = {r["maquina_id"]: r["codigo"] for r in c.execute(
-            "SELECT s.maquina_id, s.codigo FROM sinais s JOIN "
+        operadores = {r["maquina_id"]: r for r in c.execute(
+            "SELECT s.maquina_id, s.codigo, s.ts_ms FROM sinais s JOIN "
             "(SELECT maquina_id, MAX(ts_ms) AS t FROM sinais WHERE variavel = 'funcionario' AND ts_ms >= ? "
             " GROUP BY maquina_id) u ON u.maquina_id = s.maquina_id AND u.t = s.ts_ms "
             "WHERE s.variavel = 'funcionario'", (agora - 24 * HORA_MS,))}
@@ -147,11 +147,14 @@ def estado_maquinas() -> list[dict]:
             "pecas_dia": dia.get(mid, {}).get(PC, 0) or 0,
             "kg_dia": unidades.arredondar(dia.get(mid, {}).get(KG, 0) or 0, KG),
             "producao_dia": unidades.totais(dia.get(mid, {})),
-            "operador": None, "parada": None, "op": None,
+            "operador": None, "parada": None, "op": None, "molde": None,
         }
-        cod = operadores.get(mid)
-        if cod:
-            item["operador"] = {"codigo": cod, "nome": nomes_func.get(cod)}
+        cracha = operadores.get(mid)
+        if cracha and cracha["codigo"]:
+            item["operador"] = {"codigo": cracha["codigo"], "nome": nomes_func.get(cracha["codigo"]),
+                                "desde_ms": cracha["ts_ms"]}
+        if ult and ult["molde_codigo"]:
+            item["molde"] = {"codigo": ult["molde_codigo"], "descricao": ult["molde_descricao"]}
         if par:
             item["parada"] = {"id": par["id"], "inicio_ms": par["inicio_ms"],
                               "duracao_s": round((agora - par["inicio_ms"]) / 1000),
