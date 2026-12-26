@@ -18,7 +18,8 @@ def registrar_paginas(app, templates, tctx) -> None:
         if not modulos.liberado("pcp") or not pode(current_user(request), "op_planejar"):
             return RedirectResponse(url="/mes", status_code=303)
         return templates.TemplateResponse("pcp.html", tctx(request, current_page="pcp",
-                                                            pcp_estado=modulos.situacao("pcp").estado))
+                                                            pcp_estado=modulos.situacao("pcp").estado,
+                                                            ordens_no_pcp=pcp.ordens_no_pcp()))
 
 
 @router.get("/api/mes/pcp", dependencies=[Depends(modulos.exigir("pcp"))])

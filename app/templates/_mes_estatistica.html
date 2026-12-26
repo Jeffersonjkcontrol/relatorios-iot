@@ -113,14 +113,13 @@
 </dialog>
 {% endmacro %}
 
-{% macro script(escrita) %}
-/* ---------------- controle estatístico (módulo Controle estatístico) ---------------- */
+{# a grade de medidas do diálogo de inspeção da OP; o PCP importa só esta parte #}
+{% macro script_medidas(escrita) %}
+/* ---- grade de medidas na inspeção da OP (módulo Controle estatístico) ---- */
 const EST_ESCRITA = {{ 'true' if escrita else 'false' }};
-const EST_EDITA = EST_ESCRITA && !!PODE.estatistica, EST_LANCA = EST_ESCRITA && !!PODE.inspecionar;
 let EST = {cars: [], opcoes: null, carta: null, alvo: null, ops: [], insp: []};
 const efmt = (v, casas, extra) => v == null ? '—' : Number(v).toLocaleString('pt-BR',
   {minimumFractionDigits: (casas ?? 2) + (extra || 0), maximumFractionDigits: (casas ?? 2) + (extra || 0)});
-const eidx = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const enum_ = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
 const eforaEspec = (v, k) => v != null && ((k.lie != null && v < k.lie) || (k.lse != null && v > k.lse));
 function eespec(k, curto) {
@@ -128,6 +127,51 @@ function eespec(k, curto) {
   const f = k.lie == null ? `até ${efmt(k.lse, k.casas)}` : k.lse == null ? `mín. ${efmt(k.lie, k.casas)}` : `${efmt(k.lie, k.casas)} – ${efmt(k.lse, k.casas)}`;
   return f + u + (!curto && k.nominal != null ? ` <span class="hint">nominal ${efmt(k.nominal, k.casas)}</span>` : '');
 }
+function estGradeInspecao(d, f) {
+  const el = $('insp-medidas');
+  EST.insp = EST_ESCRITA ? (d.caracteristicas || []) : [];
+  if (!el) return;
+  if (!EST.insp.length) { el.innerHTML = ''; return; }
+  const guardados = {};
+  el.querySelectorAll('input[data-car]').forEach(i => { guardados[i.dataset.car + ':' + i.dataset.peca] = i.value; });
+  const amostra = Math.max(1, Math.min(10, Number(f.amostra.value) || 1));
+  const linhas = Math.min(amostra, Math.max(...EST.insp.map(k => k.subgrupo)));
+  el.innerHTML = `<h3 class="sub" style="margin-top:var(--space-3);">Medidas das peças <span class="hint">(opcional; vai para o controle estatístico)</span></h3>
+    <div class="table-wrap"><table class="moldes-table"><thead><tr><th>Peça</th>${EST.insp.map(k => `<th class="num">${esc(k.nome)}<br><span class="hint">${eespec(k, true)}</span></th>`).join('')}</tr></thead><tbody>` +
+    Array.from({length: linhas}, (_, i) => `<tr><td>${i + 1}</td>${EST.insp.map(k => `<td>${i < k.subgrupo
+      ? `<input data-car="${k.id}" data-peca="${i}" inputmode="decimal" autocomplete="off" value="${esc(guardados[k.id + ':' + i] || '')}" style="text-align:right; width:100%; min-width:70px; box-sizing:border-box;">`
+      : ''}</td>`).join('')}</tr>`).join('') + '</tbody></table></div><p class="hint" id="insp-med-aviso"></p>';
+  el.querySelectorAll('input[data-car]').forEach(i => i.oninput = () => estConferirInspecao(f));
+  estConferirInspecao(f);
+}
+function estConferirInspecao(f) {
+  const pecas = new Set(), nomes = [];
+  $('insp-medidas').querySelectorAll('input[data-car]').forEach(i => {
+    const k = EST.insp.find(x => x.id === +i.dataset.car), fora = eforaEspec(enum_(i.value), k);
+    i.style.borderColor = fora ? 'var(--danger)' : '';
+    if (fora) { pecas.add(+i.dataset.peca); nomes.push(`${k.nome} (peça ${+i.dataset.peca + 1})`); }
+  });
+  if (pecas.size > (Number(f.reprovadas.value) || 0)) { f.reprovadas.value = pecas.size; f.resultado.value = 'reprovado'; }
+  if (pecas.size && !f.observacao.value.trim()) f.observacao.value = 'Fora da especificação: ' + nomes.join(', ');
+  $('insp-med-aviso').textContent = pecas.size ? `${pecas.size} peça(s) com medida fora da especificação: conte-as entre as reprovadas.` : '';
+}
+function estMedidasInspecao() {
+  const el = $('insp-medidas');
+  if (!el || !EST.insp.length) return [];
+  return EST.insp.map(k => {
+    const v = [];
+    el.querySelectorAll(`input[data-car="${k.id}"]`).forEach(i => { v[+i.dataset.peca] = i.value.trim() || null; });
+    return {caracteristica_id: k.id, valores: Array.from({length: v.length}, (_, i) => v[i] ?? null)};
+  }).filter(m => m.valores.some(x => x != null));
+}
+{% endmacro %}
+
+{% macro script(escrita) %}
+{{ script_medidas(escrita) }}
+
+/* ---------------- controle estatístico (módulo Controle estatístico) ---------------- */
+const EST_EDITA = EST_ESCRITA && !!PODE.estatistica, EST_LANCA = EST_ESCRITA && !!PODE.inspecionar;
+const eidx = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const EREGRA = {R1: 'além do limite', R2: '7 do mesmo lado', R3: '6 em tendência', R4: '2 de 3 além de 2σ', E: 'fora da especificação'};
 const EREGRA_LONGO = {R1: 'Ponto além do limite de controle', R2: '7 pontos seguidos do mesmo lado da média',
   R3: '6 pontos seguidos subindo ou descendo', R4: '2 de 3 pontos além de 2 sigma, do mesmo lado', E: 'Peça fora da especificação'};
@@ -487,43 +531,5 @@ function desenharCartaEst(d) {
   });
 }
 
-/* ---- grade de medidas na inspeção da OP ---- */
-function estGradeInspecao(d, f) {
-  const el = $('insp-medidas');
-  EST.insp = EST_ESCRITA ? (d.caracteristicas || []) : [];
-  if (!el) return;
-  if (!EST.insp.length) { el.innerHTML = ''; return; }
-  const guardados = {};
-  el.querySelectorAll('input[data-car]').forEach(i => { guardados[i.dataset.car + ':' + i.dataset.peca] = i.value; });
-  const amostra = Math.max(1, Math.min(10, Number(f.amostra.value) || 1));
-  const linhas = Math.min(amostra, Math.max(...EST.insp.map(k => k.subgrupo)));
-  el.innerHTML = `<h3 class="sub" style="margin-top:var(--space-3);">Medidas das peças <span class="hint">(opcional; vai para o controle estatístico)</span></h3>
-    <div class="table-wrap"><table class="moldes-table"><thead><tr><th>Peça</th>${EST.insp.map(k => `<th class="num">${esc(k.nome)}<br><span class="hint">${eespec(k, true)}</span></th>`).join('')}</tr></thead><tbody>` +
-    Array.from({length: linhas}, (_, i) => `<tr><td>${i + 1}</td>${EST.insp.map(k => `<td>${i < k.subgrupo
-      ? `<input data-car="${k.id}" data-peca="${i}" inputmode="decimal" autocomplete="off" value="${esc(guardados[k.id + ':' + i] || '')}" style="text-align:right; width:100%; min-width:70px; box-sizing:border-box;">`
-      : ''}</td>`).join('')}</tr>`).join('') + '</tbody></table></div><p class="hint" id="insp-med-aviso"></p>';
-  el.querySelectorAll('input[data-car]').forEach(i => i.oninput = () => estConferirInspecao(f));
-  estConferirInspecao(f);
-}
-function estConferirInspecao(f) {
-  const pecas = new Set(), nomes = [];
-  $('insp-medidas').querySelectorAll('input[data-car]').forEach(i => {
-    const k = EST.insp.find(x => x.id === +i.dataset.car), fora = eforaEspec(enum_(i.value), k);
-    i.style.borderColor = fora ? 'var(--danger)' : '';
-    if (fora) { pecas.add(+i.dataset.peca); nomes.push(`${k.nome} (peça ${+i.dataset.peca + 1})`); }
-  });
-  if (pecas.size > (Number(f.reprovadas.value) || 0)) { f.reprovadas.value = pecas.size; f.resultado.value = 'reprovado'; }
-  if (pecas.size && !f.observacao.value.trim()) f.observacao.value = 'Fora da especificação: ' + nomes.join(', ');
-  $('insp-med-aviso').textContent = pecas.size ? `${pecas.size} peça(s) com medida fora da especificação: conte-as entre as reprovadas.` : '';
-}
-function estMedidasInspecao() {
-  const el = $('insp-medidas');
-  if (!el || !EST.insp.length) return [];
-  return EST.insp.map(k => {
-    const v = [];
-    el.querySelectorAll(`input[data-car="${k.id}"]`).forEach(i => { v[+i.dataset.peca] = i.value.trim() || null; });
-    return {caracteristica_id: k.id, valores: Array.from({length: v.length}, (_, i) => v[i] ?? null)};
-  }).filter(m => m.valores.some(x => x != null));
-}
 ABAS.estatistica = estatisticaAba;
 {% endmacro %}

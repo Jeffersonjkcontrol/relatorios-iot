@@ -183,6 +183,23 @@ Estados: planejada → liberada → em produção ⇄ pausada → concluída (ou
 - Cartão errado: bater em seguida o da OP certa, que volta para a máquina na hora. As
   peças feitas entre um e outro ficam na OP do cartão errado.
 
+### Onde se planeja e onde se executa
+
+Com o módulo **PCP** em uso, cada tela fica com uma parte:
+
+| | O que se faz | Onde | Permissão |
+|---|---|---|---|
+| **Planejar** | Nova OP, completar, liberar, editar, cancelar e reabrir | **PCP → Ordens** | *Planejar OP* |
+| **Executar** | iniciar, pausar, concluir, refugo, matéria-prima, pesagem e inspeção | **Fábrica → Ordens** | *Executar OP*, *Apontar* e *Inspecionar* |
+
+PCP → Ordens tem também as ações de executar, para quem tem as duas permissões não precisar
+trocar de tela. Quem planeja vê em Fábrica → Ordens o atalho **Planejar no PCP**. Quem só
+executa não abre o PCP e trabalha em Fábrica → Ordens, como sempre.
+
+Sem o PCP na licença, com a licença dele vencida ou com o PCP escondido do menu
+(Configurações → Geral → Módulos), as duas partes ficam em **Fábrica → Ordens**. Criar OP não
+depende do módulo.
+
 ### Quando a OP termina
 
 Chegar à quantidade planejada **não encerra** a OP. Ela segue em produção e contando, com o
@@ -195,14 +212,14 @@ Ela passa a **concluída** quando:
 
 - o cartão de outra OP passa na máquina e a quantidade já foi atingida
   (`auto_concluir_na_troca`). Se ainda falta, ela fica **pausada**
-- alguém clica em **concluir**, em Fábrica → Ordens ou no PCP (permissão *Executar OP*). A
+- alguém clica em **concluir**, na lista de ordens ou no cartão da OP no PCP (permissão *Executar OP*). A
   tela pergunta antes, com o que falta e as máquinas em que a OP roda: ela termina em todas.
   Se a máquina continuar rodando com o cartão dessa OP, o próximo ciclo reabre a OP; passe
   antes o cartão da próxima
 - alguém inicia outra OP na máquina pela tela, com a opção **Concluir a OP que está lá**
 - ficou pausada pela troca de cartão e não voltou à máquina em 7 dias (`auto_concluir_dias`)
 
-Fábrica → Ordens → **Encerradas** mostra cada OP com a situação (concluída ou cancelada) e o
+A lista **Encerradas**, em Ordens, mostra cada OP com a situação (concluída ou cancelada) e o
 dia e a hora em que terminou, da última para a primeira. Na que saiu pela troca de cartão ou
 pelos 7 dias, vale a hora em que ela deixou a máquina. A lista de ordens se atualiza sozinha a
 cada 30 s.
@@ -398,8 +415,10 @@ O que saber antes de ligar:
 
 Quando a OP da máquina chega à quantidade planejada, o Nexus avisa o painel dela, pelo mesmo
 acesso do nome (seção 4a). No Nexus não há o que ligar: o painel que está **Conectado** já
-recebe. Para mostrar o aviso, o firmware do painel precisa tratar `op_completa`. O 2.6.0 ainda
-não trata, e ignora.
+recebe. O painel mostra o aviso a partir do firmware **2.7.0**; os anteriores o ignoram.
+
+Depois de atualizar um painel para o 2.7.0, passe um cartão de OP nele, mesmo que seja o da OP
+que já está lá. Só com o cartão ele sabe qual OP está na máquina, e até lá descarta o aviso.
 
 | | Tópico | Corpo |
 |---|---|---|
@@ -433,9 +452,12 @@ As regras:
 **Quanto tempo leva.** O aviso segue a contagem oficial, e o painel publica o contador a cada
 15 minutos: ele pode sair até 16 minutos depois da última peça. O Nexus não adianta a conta
 pelos ciclos, porque com o contador travado por um cartão de máquina o painel publica o ciclo e
-não conta a peça. Quem pode adiantar é o firmware: com o `planejado` e o `boas` que recebe
-quando o cartão passa, ele sabe quantas peças faltam e publica o contador assim que elas saem.
-O Nexus confirma em até 1 minuto.
+não conta a peça. Quem adianta é o firmware, a partir do 2.7.0: com o `planejado` e o `boas`
+que recebe quando o cartão passa, ele sabe quantas peças faltam e publica o contador assim que
+elas saem. O Nexus confirma em até 1 minuto. Em OP com quantidade quebrada (por peso) ele não
+adianta, porque conta peças. Em OP rodando em mais de uma máquina também não: cada painel só
+conhece as próprias peças, e o aviso sai com a contagem normal, em até 16 minutos. Na de
+conjunto ele adianta, porque cada peça é de uma máquina só.
 
 A coluna **Último aviso de OP**, em Configurações → Coleta MES, mostra o que cada painel
 recebeu por último, e quando.
@@ -585,7 +607,7 @@ que estão fora do MES. Ver a seção `/live` em [DOCUMENTACAO.md](../DOCUMENTAC
   Na OP, a ação **matéria-prima** registra o lote que entrou na máquina (dá para
   cadastrar o lote na hora). Abastecer um lote novo da mesma matéria-prima
   encerra o anterior. É o que liga lote de resina → lote de peças na genealogia.
-- **Previsão de término** (Fábrica → Ordens): quanto falta ÷ ritmo. Ritmo real das
+- **Previsão de término** (na lista de ordens): quanto falta ÷ ritmo. Ritmo real das
   últimas 2 h; sem produção recente, pelo ciclo padrão × cavidades ("teórico") —
   na extrusora, pela vazão nominal do produto (kg/h). Avisa quando a previsão passa
   da entrega.
@@ -659,15 +681,16 @@ setor fabril: faturamento, financeiro, fiscal e RH ficam fora.
 
 ## 6e. PCP e pedidos de venda (módulos PCP e Pedidos)
 
-**PCP** (menu **PCP**, permissão *Planejar OP*): transforma a fila de cada máquina
-num calendário.
+**PCP** (menu **PCP**, permissão *Planejar OP*), com duas abas: **Programação** e **Ordens**.
+Em Ordens se criam e se editam as OPs (*Onde se planeja e onde se executa*, seção 3). A
+Programação transforma a fila de cada máquina num calendário:
 
 - Ordem da fila: a OP que está rodando primeiro (não muda de lugar nem de
   máquina); depois as demais pela prioridade, que o PCP define arrastando os
   cartões (ou ▲ ▼ / "mover para…"). Mudar de fila troca a máquina da OP e fica
   no histórico dela como *replanejada*.
 - O cartão da OP que está rodando tem o botão **concluir** (permissão *Executar OP*), o mesmo
-  de Fábrica → Ordens. A OP que já fez o planejado aparece com **quantidade atingida** e não
+  da lista de ordens. A OP que já fez o planejado aparece com **quantidade atingida** e não
   ocupa mais tempo na fila (ver *Quando a OP termina*, seção 3).
 - Duração: OP rodando pelo ritmo real (o mesmo da previsão de término); as
   próximas por `3600 ÷ ciclo padrão × cavidades` (do molde, se tiver) — na
@@ -1253,6 +1276,7 @@ app/mes/
   rastreabilidade.py   genealogia e etiqueta
   apontamentos.py      refugo, matéria-prima, motivo manual
   previsao.py          previsão de término da OP, situação da preventiva
+  pcp.py               fila e calendário de cada máquina; em que tela se planeja a OP (ordens_no_pcp)
   qualidade.py         plano de inspeção e inspeções (módulo Qualidade)
   processo.py          parâmetros, receitas (revisões), leituras e faixa (módulo Processo e receitas)
   estatistica.py       características, medições, cartas, sinais e capacidade (módulo Controle estatístico)
@@ -1269,6 +1293,7 @@ app/mes/
   rotas_cracha.py      /api/mes/cracha (Configurações → Coleta MES)
   api.py               /api/v1 (ERP)      rotas.py   /api/mes/* (telas)
   rotas_gestao.py      /gestao e /api/mes/{clientes,fornecedores,fichas,estoque}
+app/templates/_mes_ordens.html  lista de ordens, ações e diálogos: Fábrica → Ordens e PCP → Ordens
 app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
 app/mes/lista_legenda.py  lê, confere e grava a lista de funcionários ou de paradas vinda de um CSV
 app/clients/nexus.py   cliente da API do jkcontrol.online ou da plataforma local (só leitura, menos criar o acesso ao crachá)
@@ -1296,7 +1321,8 @@ app/clients/mqtt.py    cliente MQTT 3.1.1 mínimo, em asyncio (só o que os pain
 ### Limites conhecidos
 
 - Contagem com resolução do totalizador (15 min nos firmwares JKControl V12.x e 43B): as peças e o
-  aviso de OP completa seguem essa cadência; ciclo e status são de minuto em minuto.
+  aviso de OP completa seguem essa cadência; ciclo e status são de minuto em minuto. O 43B, a
+  partir do 2.7.0, publica também assim que a OP chega à quantidade planejada.
 - Eventos de cartão enfileirados pelo firmware sem rede chegam com o horário da
   reconexão, não o da batida. As peças vão para a OP certa, menos quando houve várias
   trocas na mesma queda e um cartão de molde no meio: as de uma podem ir para a vizinha.

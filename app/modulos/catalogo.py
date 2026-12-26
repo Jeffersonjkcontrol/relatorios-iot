@@ -43,7 +43,8 @@ CATALOGO: tuple[Modulo, ...] = (
            "molde (por batidas); MTBF, MTTR e tempo parado por falha a partir das paradas com motivo.", "mes",
            disponivel=True),
     Modulo("pcp", "PCP / Programação", "Sequência de OPs por máquina (arrastar e soltar), Gantt que respeita "
-           "os turnos e a troca de molde, carga das máquinas e atraso previsto contra o prazo.", "mes",
+           "os turnos e a troca de molde, carga das máquinas e atraso previsto contra o prazo. As OPs se criam e "
+           "se editam nele; sem o PCP, em Fábrica → Ordens.", "mes",
            disponivel=True, menu=(("PCP", "/pcp"),), perms=("op_planejar",)),
     Modulo("mao_obra", "Produção por operador", "Quem esteve em cada máquina (cartão RFID), com peças, refugo, "
            "paradas e desempenho por operador, máquina e dia; habilitação do operador por máquina com alerta. "

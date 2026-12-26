@@ -1,0 +1,454 @@
+{# Ordens de produção: a lista, as ações de cada OP e os diálogos. As duas telas usam este arquivo:
+   Fábrica → Ordens (mes.html) e PCP → Ordens (pcp.html).
+   planeja: a tela tem também Nova OP, completar, liberar, editar, cancelar e reabrir. Com o PCP em uso
+   (no_pcp) isso fica só nele, e a Fábrica executa. A regra está em app/mes/pcp.py, ordens_no_pcp.
+   secao() e dialogos() vão no conteúdo; script() vai DENTRO do script da página, que já tem $, esc, num, hora,
+   dur, stat, post, jget, fmtQtd, concluirOp, PODE, QUALIDADE e a aba aberta em `aba`. #}
+
+{% macro secao(planeja, link_pcp=False) %}
+<section class="aba hidden" id="aba-ordens">
+  <div class="card" style="padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;">
+    <button class="tab active" data-st="em_producao">Em produção <b id="n-em_producao"></b></button>
+    <button class="tab" data-st="pausada">Pausadas <b id="n-pausada"></b></button>
+    <button class="tab" data-st="planejada,liberada">Na fila <b id="n-fila"></b></button>
+    <button class="tab" data-st="concluida,cancelada">Encerradas <b id="n-concluida"></b></button>
+    <input type="text" id="busca-op" placeholder="Buscar OP, produto, cliente" style="margin-left:auto; width:240px;">
+    {% if planeja %}<button type="button" class="btn-primary" id="btn-nova-op">Nova OP</button>{% endif %}
+    {% if link_pcp %}<a class="btn-secondary" href="/pcp#ordens" title="Nova OP, completar, liberar, editar, cancelar e reabrir">Planejar no PCP</a>{% endif %}
+  </div>
+  <div class="card">
+    <div class="table-wrap" style="max-height:620px;"><table class="moldes-table"><thead><tr>
+      <th>OP</th><th>Produto</th><th>Máquina</th><th class="num">Boas</th><th class="num">Planejado</th>
+      <th style="min-width:140px;">Progresso</th><th id="th-fim">Previsão de término</th><th>Origem</th><th></th>
+    </tr></thead><tbody id="tab-ordens"></tbody></table></div>
+  </div>
+</section>
+{% endmacro %}
+
+{% macro dialogos(planeja) %}
+{% if planeja %}
+<dialog id="dlg-op" class="dlg">
+  <form method="dialog" id="form-op">
+    <h2 class="card-titulo" id="dlg-titulo">Nova OP</h2>
+    <p class="hint" id="dlg-dica"></p>
+    <div class="grid">
+      <label>Número<input name="numero" placeholder="automático se vazio"></label>
+      <label>Código do produto<input name="produto_codigo" required list="lista-produtos"></label>
+      <label>Descrição do produto<input name="produto_descricao" placeholder="só para produto novo"></label>
+      <label>Quantidade planejada<input name="quantidade" type="number" min="1" required></label>
+      <label class="op-simples">Máquina<select name="maquina_id"></select></label>
+      <label class="op-simples">Molde<select name="molde_id"></select></label>
+      <label class="op-simples">Ciclo padrão (s)<input name="ciclo_padrao_s" type="number" step="0.1" min="0.1" placeholder="herda do molde/produto"></label>
+      <label class="op-simples">Cavidades<input name="cavidades" type="number" min="1" max="128" placeholder="herda do molde/produto"></label>
+      <label>Entrega prevista<input name="data_fim_prev" type="date"></label>
+      <label>Cliente<input name="cliente"></label>
+      <label>Pedido<input name="pedido"></label>
+    </div>
+    <datalist id="lista-produtos"></datalist>
+    <label style="flex-direction:row; align-items:center; gap:8px; margin-top:var(--space-3);">
+      <input type="checkbox" id="op-eh-conjunto" style="height:auto;"> Produto completo montado com peças de moldes diferentes (conjunto)</label>
+    <p class="hint" id="op-sugestao"></p>
+    <div id="op-conjunto" hidden style="margin-top:var(--space-2);">
+      <p class="hint">Uma linha por peça: o molde, a máquina em que ele roda e quantas peças desse molde vão em 1 produto completo.
+        A OP conta <strong>conjuntos completos</strong> — a peça mais atrasada manda. Ciclo e cavidades vêm do cadastro de cada molde.</p>
+      <table class="moldes-table" style="width:100%; table-layout:fixed;"><thead><tr><th style="width:42%;">Molde (peça)</th>
+        <th style="width:30%;">Máquina</th><th class="num" style="width:14%;" title="Peças deste molde em 1 produto completo">Pç/conj.</th><th style="width:14%;"></th></tr></thead>
+        <tbody id="op-linhas"></tbody></table>
+      <button type="button" class="btn-link" id="op-add-linha">+ acrescentar peça</button>
+    </div>
+    <label id="lbl-liberar" style="flex-direction:row; align-items:center; gap:8px; margin-top:var(--space-3);">
+      <input type="checkbox" name="liberar" checked style="height:auto;"> Liberar para o chão de fábrica</label>
+    <p class="error" id="dlg-erro"></p>
+    <div class="actions">
+      <button type="submit" class="btn-primary">Salvar</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+{% endif %}
+<dialog id="dlg-ini" class="dlg">
+  <form method="dialog" id="form-ini">
+    <h2 class="card-titulo">Iniciar OP <span id="ini-num"></span></h2>
+    <label>Máquina<select name="maquina_id" required></select></label>
+    <label style="margin-top:var(--space-3);">Se a máquina já estiver com outra OP
+      <select name="substituir"><option value="">Não iniciar (avisar)</option>
+        <option value="pausar">Pausar a OP que está lá</option><option value="concluir">Concluir a OP que está lá</option></select></label>
+    <p class="error" id="ini-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Iniciar</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Cancelar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-ref" class="dlg">
+  <form method="dialog" id="form-ref">
+    <h2 class="card-titulo">Refugo da OP <span id="ref-num"></span></h2>
+    <div class="grid">
+      <label>Quantidade<input name="quantidade" type="number" min="1" required></label>
+      <label>Motivo<select name="motivo_id" required></select></label>
+      <label id="lbl-ref-peca" hidden>Peça (molde · máquina)<select name="maquina_id" required disabled></select></label>
+    </div>
+    <label style="margin-top:var(--space-3);">Observação<input name="observacao"></label>
+    <p class="error" id="ref-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Apontar</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+    <div id="ref-lista" style="margin-top:var(--space-4);"></div>
+  </form>
+</dialog>
+<dialog id="dlg-insp" class="dlg">
+  <form method="dialog" id="form-insp">
+    <h2 class="card-titulo">Inspeção da OP <span id="insp-num"></span></h2>
+    <p class="hint" id="insp-plano"></p>
+    <div class="form-insp-campos">
+      <div class="grid">
+        <label>Amostra (peças)<input name="amostra" type="number" min="1" required value="1"></label>
+        <label>Peças reprovadas<input name="reprovadas" type="number" min="0" value="0"></label>
+        <label>Resultado<select name="resultado"><option value="aprovado">Aprovado</option><option value="reprovado">Reprovado</option></select></label>
+      </div>
+      <div id="insp-medidas"></div>
+      <label style="margin-top:var(--space-3);">Observação <span class="hint">(obrigatória ao reprovar)</span><input name="observacao" maxlength="500"></label>
+      <p class="error" id="insp-erro"></p>
+      <div class="actions"><button type="submit" class="btn-primary">Registrar inspeção</button>
+        <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+    </div>
+    <div id="insp-lista" style="margin-top:var(--space-4);"></div>
+  </form>
+</dialog>
+<dialog id="dlg-mp" class="dlg">
+  <form method="dialog" id="form-mp">
+    <h2 class="card-titulo">Matéria-prima da OP <span id="mp-num"></span></h2>
+    <p class="hint">Registre cada lote de resina/master que entra na máquina. Abastecer um lote novo da mesma matéria-prima encerra o anterior.</p>
+    <p class="warnings" id="mp-sem-cadastro" hidden>Nenhuma matéria-prima cadastrada. Peça para cadastrar em Configurações → Matérias-primas.</p>
+    <label>Lote<select name="lote_mp_id"></select></label>
+    <div class="grid" id="mp-novo" hidden style="margin-top:var(--space-3);">
+      <label>Matéria-prima<select name="mp_id"></select></label>
+      <label>Nº do lote<input name="novo_codigo" maxlength="60"></label>
+      <label>Fornecedor<input name="fornecedor" maxlength="80"></label>
+    </div>
+    <div class="grid" style="margin-top:var(--space-3);">
+      <label>Quantidade (opcional)<input name="quantidade" type="number" step="0.01" min="0"></label>
+      <label>Observação<input name="observacao" maxlength="300"></label>
+    </div>
+    <p class="error" id="mp-erro"></p>
+    <div class="actions"><button type="submit" class="btn-primary">Abastecer</button>
+      <button type="button" class="btn-secondary" onclick="this.closest('dialog').close()">Fechar</button></div>
+    <div id="mp-lista" style="margin-top:var(--space-4);"></div>
+  </form>
+</dialog>
+{% endmacro %}
+
+{% macro script(planeja, no_pcp=False) %}
+/* ---------------- ordens ---------------- */
+const PLANEJA_OP = {{ 'true' if planeja else 'false' }};
+let statusOp = 'em_producao';
+async function ordensAba() {
+  const st = statusOp, d = await jget(`/api/mes/ordens?status=${st}&busca=${encodeURIComponent($('busca-op').value)}`), c = d.contagem;
+  if (st !== statusOp) return;                 // trocaram de lista enquanto esta vinha
+  $('n-em_producao').textContent = c.em_producao; $('n-pausada').textContent = c.pausada;
+  $('n-fila').textContent = c.planejada + c.liberada; $('n-concluida').textContent = c.concluida + c.cancelada;
+  $('th-fim').textContent = st.startsWith('concluida') ? 'Encerramento' : 'Previsão de término';
+  $('tab-ordens').innerHTML = d.ordens.map(o => `<tr>
+    <td><strong>${esc(o.numero)}</strong>${o.inspecao && o.inspecao.atrasada ? ' <span class="chip chip-alerta" title="Plano: a cada ' + o.inspecao.intervalo_min + ' min">inspeção atrasada</span>' : ''}</td>
+    <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : '<span class="chip chip-alerta" title="Vista no cartão da máquina: falta completar o cadastro{{ ', em PCP → Ordens' if no_pcp and not planeja }}">sem cadastro</span>'}${o.conjunto ? ` <span class="chip" title="Produto completo feito com ${o.linhas.length} moldes">conjunto · ${o.linhas.length} moldes</span>` : ''}</td>
+    <td>${celMaquinaOp(o)}</td><td class="num"${o.conjunto ? ' title="conjuntos completos com peças boas"' : ''}>${fmtQtd(o.qtd_boas, o.unidade)}${chipPesagem(o)}</td>
+    <td class="num">${o.quantidade ? fmtQtd(o.quantidade, o.unidade) : '—'}</td>
+    <td>${o.pct == null ? '' : `<div class="prog${o.atingida ? ' feita' : ''}" title="${o.pct}%"><i style="width:${o.pct}%"></i></div>${o.atingida && !o.encerrada_ms ? ATINGIDA : ''}`}</td>
+    <td>${fimDaOp(o)}</td>
+    <td>${esc(o.origem_rotulo)}</td>
+    <td style="min-width:270px; text-align:right;">${acoes(o)}</td></tr>`).join('')
+    || '<tr><td colspan="9" class="hint" style="padding:var(--space-5); text-align:center;">Nenhuma ordem aqui.</td></tr>';
+  ordensNaTela = Object.fromEntries(d.ordens.map(o => [o.id, o]));
+  document.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => acaoOp(b.dataset.acao, ordensNaTela[b.dataset.id]));
+}
+// OP de extrusora com pesagem: a balança × o kg que o k contou no mesmo intervalo
+const chipPesagem = o => !o.pesagens ? '' : `<div class="hint" style="white-space:nowrap;" title="${o.pesagens.n} pesagem(ns): ${fmtQtd(o.pesagens.kg_pesado, 'KG')} na balança × ${fmtQtd(o.pesagens.kg_estimado, 'KG')} contados pelo k no mesmo intervalo">pesado ${o.pesagens.diferenca_pct > 0 ? '+' : ''}${String(o.pesagens.diferenca_pct).replace('.', ',')}%</div>`;
+// fez o planejado e continua aberta: quem termina a OP é a troca de cartão ou alguém pela tela
+const ATINGIDA = '<span class="chip chip-ok" title="A produção boa chegou ao planejado. A OP termina quando o cartão da próxima passa na máquina, ou em Ordens → concluir">quantidade atingida</span>';
+// na encerrada, como e quando terminou; nas outras, a previsão
+function fimDaOp(o) {
+  if (!['concluida', 'cancelada'].includes(o.status)) return previsaoOp(o);
+  const chip = `<span class="chip${o.status === 'concluida' ? ' chip-ok' : ''}">${esc(o.status_rotulo.toLowerCase())}</span>`;
+  if (!o.encerrada_ms) return chip;
+  const fim = new Date(o.encerrada_ms), ano = fim.getFullYear() === new Date().getFullYear() ? {} : {year: 'numeric'};
+  return `<span style="white-space:nowrap;">${chip} ${fim.toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', ...ano, hour:'2-digit', minute:'2-digit'})}</span>`;
+}
+function previsaoOp(o) {
+  if (!o.previsao_ms) return o.status === 'em_producao' && o.restante ? '<span class="hint">sem ritmo ainda</span>' : '';
+  const kg = o.unidade === 'KG';
+  const titulo = `${kg ? fmtQtd(o.ritmo_h, 'KG') : num(o.ritmo_h) + ' peças'}/h — ${o.previsao_base === 'real' ? 'ritmo real das últimas 2 h' : (kg ? 'pela vazão nominal' : 'pelo ciclo padrão') + ' (sem produção recente)'}`;
+  return `<span title="${titulo}">${hora(o.previsao_ms)}</span>${o.previsao_base === 'teorico' ? ' <span class="chip">teórico</span>' : ''}${o.atrasada ? ' <span class="chip chip-critico">depois da entrega</span>' : ''}`;
+}
+function celMaquinaOp(o) {
+  if (!o.conjunto) return esc(o.exec_maquinas || o.maquina_nome || '') + (o.molde_codigo ? `<div class="hint">molde ${esc(o.molde_codigo)}</div>` : '');
+  return o.linhas.map(l => `<div class="hint" style="white-space:nowrap;" title="${esc(l.molde_descricao || '')}: ${num(l.pecas)} peças, ${num(l.refugo)} refugo">
+    <span style="color:${l.rodando ? 'var(--ok, #2e7d32)' : 'inherit'}">${l.rodando ? '●' : '○'}</span>
+    ${esc(l.molde_codigo)}${l.pecas_por_conjunto > 1 ? ' ×' + l.pecas_por_conjunto : ''} · ${esc(l.maquina_nome || 'sem máquina')} ·
+    ${num(l.boas)}${l.necessarias ? ' / ' + num(l.necessarias) : ''} pç${l.gargalo ? ' <span class="chip chip-alerta">gargalo</span>' : ''}</div>`).join('');
+}
+let ordensNaTela = {}, base = null;
+async function carregarBase() {
+  if (!base) base = await jget('/api/mes/base');
+  return base;
+}
+function acoes(o) {
+  const b = (acao, rotulo) => `<button class="btn-link" style="white-space:nowrap;" data-acao="${acao}" data-id="${o.id}">${rotulo}</button>`;
+  const st = o.status, a = [], p = {{ '[]' if planeja and no_pcp else 'a' }};             // no PCP, planejar vem antes de executar
+  if (st === 'planejada' && PLANEJA_OP) p.push(b('liberar', 'liberar'));
+  if (PODE.op_executar && ['planejada', 'liberada', 'pausada'].includes(st)) a.push(b('iniciar', st === 'pausada' ? 'retomar' : 'iniciar'));
+  if (PODE.op_executar && st === 'em_producao') a.push(b('pausar', 'pausar'));
+  if (PODE.op_executar && ['em_producao', 'pausada'].includes(st)) a.push(b('concluir', 'concluir'));
+  if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('refugo', 'refugo'));
+  if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('mp', 'matéria-prima'));
+  if (typeof abrirPesagem === 'function' && EXT_APONTA && o.extrusora_id && ['em_producao', 'pausada', 'concluida'].includes(st)) a.push(b('pesagem', 'pesagem'));
+  if (QUALIDADE !== 'desligado' && ['em_producao', 'pausada', 'concluida'].includes(st)) a.push(b('inspecao', 'inspeção'));
+  if (PLANEJA_OP && !['concluida', 'cancelada'].includes(st)) p.push(b('editar', o.cadastro_incompleto ? 'completar' : 'editar'));
+  if (PLANEJA_OP && ['planejada', 'liberada'].includes(st)) p.push(b('cancelar', 'cancelar'));
+  if (PLANEJA_OP && ['concluida', 'cancelada'].includes(st)) p.push(b('reabrir', 'reabrir'));
+  return (p === a ? a : [...p, ...a]).join(' ');
+}
+const opcoesMaquina = (sel, vazio) => (vazio ? '<option value="">— definir depois —</option>' : '') +
+  base.maquinas.map(m => `<option value="${m.id}"${m.id == sel ? ' selected' : ''}>${esc(m.nome)}</option>`).join('');
+async function acaoOp(acao, o) {
+  if (acao === 'editar') return abrirOp(o);
+  if (acao === 'iniciar') {
+    await carregarBase();
+    $('form-ini').reset(); $('ini-erro').textContent = ''; $('ini-num').textContent = o.numero;
+    const sel = $('form-ini').maquina_id;
+    $('form-ini').dataset.id = o.id; sel.innerHTML = opcoesMaquina(o.maquina_id, false);
+    sel.required = !o.conjunto;
+    if (o.conjunto) {                                  // conjunto: por padrão, todas as peças de uma vez
+      sel.insertAdjacentHTML('afterbegin', `<option value="">Todas as máquinas do conjunto (${o.linhas.filter(l => l.maquina_id && !l.rodando).length})</option>`);
+      sel.value = '';
+    }
+    return $('dlg-ini').showModal();
+  }
+  if (acao === 'refugo') {
+    await carregarBase();
+    $('form-ref').reset(); $('ref-erro').textContent = ''; $('ref-num').textContent = o.numero; $('form-ref').dataset.id = o.id;
+    const refQtd = $('form-ref').quantidade, refKg = o.unidade === 'KG';
+    refQtd.step = refKg ? '0.001' : '1'; refQtd.min = refKg ? '0.001' : '1';
+    refQtd.closest('label').firstChild.textContent = refKg ? 'Quantidade (kg)' : 'Quantidade';
+    $('form-ref').dataset.unidade = o.unidade || 'PC';
+    $('form-ref').motivo_id.innerHTML = base.motivos_refugo.map(m => `<option value="${m.id}">${esc(m.descricao)}</option>`).join('');
+    // conjunto: o refugo é de uma peça — a máquina diz qual
+    const peca = $('form-ref').maquina_id, comPeca = o.conjunto && o.linhas.some(l => l.maquina_id);
+    $('lbl-ref-peca').hidden = !comPeca; peca.disabled = !comPeca;
+    peca.innerHTML = comPeca ? o.linhas.filter(l => l.maquina_id).map(l =>
+      `<option value="${l.maquina_id}">${esc(l.molde_codigo)} · ${esc(l.maquina_nome)}</option>`).join('') : '';
+    listarRefugos(o.id);
+    return $('dlg-ref').showModal();
+  }
+  if (acao === 'mp') return abrirMp(o);
+  if (acao === 'pesagem') return abrirPesagem({ordem: o});
+  if (acao === 'inspecao') return abrirInspecao(o);
+  if (acao === 'concluir') {
+    const falta = !o.restante ? '' : o.conjunto ? num(o.restante) + ' conjunto(s)' : fmtQtd(o.restante, o.unidade, true);
+    try { if (await concluirOp({id: o.id, numero: o.numero, maquinas: o.exec_maquinas, falta, conjunto: o.conjunto})) ordensAba(); }
+    catch (e) { alert(e.message); }
+    return;
+  }
+  const pergunta = {cancelar: 'Cancelar', pausar: 'Pausar'}[acao];
+  if (pergunta && !confirm(`${pergunta} a OP ${o.numero}?`)) return;
+  try { await post(`/api/mes/ordens/${o.id}/${acao}`); ordensAba(); } catch (e) { alert(e.message); }
+}
+async function listarRefugos(ordemId) {
+  const lista = await jget('/api/mes/refugos?ordem_id=' + ordemId);
+  $('ref-lista').innerHTML = lista.length ? '<table class="moldes-table"><thead><tr><th>Quando</th><th class="num">Qtd</th><th>Motivo</th><th>Quem</th></tr></thead><tbody>' +
+    lista.map(r => `<tr><td class="num">${hora(r.ts_ms)}</td><td class="num">${fmtQtd(r.quantidade, $('form-ref').dataset.unidade)}</td><td>${esc(r.motivo_descricao || '')}</td><td>${esc(r.usuario)}</td></tr>`).join('') +
+    '</tbody></table>' : '<p class="hint">Nenhum refugo apontado nesta OP.</p>';
+}
+/* ---- matéria-prima abastecida na máquina da OP ---- */
+async function abrirMp(o) {
+  const f = $('form-mp');
+  f.reset(); $('mp-erro').textContent = ''; $('mp-num').textContent = o.numero; f.dataset.id = o.id;
+  const [lotes, mps] = await Promise.all([jget('/api/mes/lotes-mp'), jget('/api/mes/mps')]);
+  f.lote_mp_id.innerHTML = '<option value="">— lote novo —</option>' +
+    lotes.map(l => `<option value="${l.id}">${esc(l.codigo)} · ${esc(l.mp_codigo)} — ${esc(l.mp_descricao)}</option>`).join('');
+  f.mp_id.innerHTML = mps.filter(m => m.ativo).map(m => `<option value="${m.id}">${esc(m.codigo)} — ${esc(m.descricao)}</option>`).join('');
+  $('mp-sem-cadastro').hidden = mps.length > 0;
+  if (lotes.length) f.lote_mp_id.value = lotes[0].id;
+  novoLoteVisivel();
+  listarConsumos(o.id);
+  $('dlg-mp').showModal();
+}
+function novoLoteVisivel() { $('mp-novo').hidden = !!$('form-mp').lote_mp_id.value; }
+$('form-mp').lote_mp_id.onchange = novoLoteVisivel;
+async function listarConsumos(ordemId) {
+  const lista = await jget('/api/mes/consumos?ordem_id=' + ordemId);
+  $('mp-lista').innerHTML = lista.length ? '<table class="moldes-table"><thead><tr><th>Lote</th><th>Matéria-prima</th><th>Máquina</th><th>Desde</th><th>Até</th><th></th></tr></thead><tbody>' +
+    lista.map(k => `<tr><td><code>${esc(k.lote_codigo)}</code></td><td>${esc(k.mp_descricao)}</td><td>${esc(k.maquina_nome)}</td>
+      <td class="num">${hora(k.inicio_ms)}</td><td class="num">${k.fim_ms ? hora(k.fim_ms) : '<span class="chip chip-ok">em uso</span>'}</td>
+      <td>${k.fim_ms ? '' : `<button type="button" class="btn-link" data-fim-consumo="${k.id}">terminou</button>`}</td></tr>`).join('') +
+    '</tbody></table>' : '<p class="hint">Nenhum lote de matéria-prima abastecido nesta OP.</p>';
+  document.querySelectorAll('[data-fim-consumo]').forEach(b => b.onclick = async () => {
+    try { await post(`/api/mes/consumos/${b.dataset.fimConsumo}/encerrar`); listarConsumos(ordemId); } catch (e) { $('mp-erro').textContent = e.message; }
+  });
+}
+$('form-mp').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target, d = Object.fromEntries(new FormData(f));
+  try {
+    let lote = d.lote_mp_id;
+    if (!lote) lote = (await post('/api/mes/lotes-mp', {mp_id: d.mp_id, codigo: d.novo_codigo, fornecedor: d.fornecedor})).id;
+    await post('/api/mes/consumos', {ordem_id: f.dataset.id, lote_mp_id: lote, quantidade: d.quantidade, observacao: d.observacao});
+    f.quantidade.value = ''; f.observacao.value = ''; $('mp-erro').textContent = '';
+    abrirMp(ordensNaTela[f.dataset.id]);
+  } catch (e) { $('mp-erro').textContent = e.message; }
+};
+/* ---- inspeção de qualidade (módulo Qualidade) ---- */
+async function abrirInspecao(o) {
+  const f = $('form-insp');
+  f.reset(); $('insp-erro').textContent = ''; $('insp-num').textContent = o.numero; f.dataset.id = o.id;
+  const d = await jget('/api/mes/qualidade/inspecoes?ordem_id=' + o.id);
+  $('insp-plano').innerHTML = d.plano ? `Plano: a cada <strong>${d.plano.intervalo_min} min</strong>, amostra de <strong>${d.plano.amostra}</strong> peça(s).${d.plano.instrucoes ? ' Conferir: ' + esc(d.plano.instrucoes) : ''}`
+    : 'Este produto não tem plano de inspeção (Configurações → Produtos). A inspeção pode ser registrada mesmo assim.';
+  if (d.plano) f.amostra.value = d.plano.amostra;
+  $('insp-medidas').innerHTML = '';
+  if (typeof estGradeInspecao === 'function') estGradeInspecao(d, f);
+  const pode = PODE.inspecionar && QUALIDADE === 'ativo' && o.status !== 'concluida';
+  f.querySelector('.form-insp-campos').hidden = !pode;
+  const comMedidas = d.inspecoes.some(i => (i.medicoes || []).length);
+  const medida = m => `${esc(m.nome)} ${Number(m.media).toLocaleString('pt-BR', {minimumFractionDigits: m.casas + 1, maximumFractionDigits: m.casas + 1})}${m.unidade ? ' ' + esc(m.unidade) : ''}` +
+    ` <span class="hint">(${m.n} pç.${m.fora_espec ? ', ' + m.fora_espec + ' fora' : ''})</span>`;
+  $('insp-lista').innerHTML = d.inspecoes.length ? `<table class="moldes-table"><thead><tr><th>Quando</th><th>Resultado</th><th class="num">Amostra</th><th class="num">Reprov.</th>${comMedidas ? '<th>Medidas (média)</th>' : ''}<th>Observação</th><th>Quem</th></tr></thead><tbody>` +
+    d.inspecoes.map(i => `<tr><td class="num">${hora(i.ts_ms)}</td><td><span class="chip ${i.resultado === 'aprovado' ? 'chip-ok' : 'chip-critico'}">${i.resultado}</span></td>
+      <td class="num">${i.amostra}</td><td class="num">${i.reprovadas}</td>${comMedidas ? `<td>${(i.medicoes || []).map(medida).join('<br>')}</td>` : ''}<td>${esc(i.observacao)}</td><td>${esc(i.usuario)}</td></tr>`).join('') +
+    '</tbody></table>' : '<p class="hint">Nenhuma inspeção registrada nesta OP.</p>';
+  $('dlg-insp').showModal();
+}
+$('form-insp').reprovadas.oninput = ev => { $('form-insp').resultado.value = Number(ev.target.value) > 0 ? 'reprovado' : 'aprovado'; };
+$('form-insp').amostra.oninput = () => { if (typeof estGradeInspecao === 'function') estGradeInspecao({caracteristicas: EST.insp}, $('form-insp')); };
+$('form-insp').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    const medicoes = typeof estMedidasInspecao === 'function' ? estMedidasInspecao() : [];
+    const r = await post('/api/mes/qualidade/inspecoes', {ordem_id: f.dataset.id, ...Object.fromEntries(new FormData(f)), medicoes});
+    const sinais = (r.medicoes || []).filter(m => m.sinais.length).map(m => `${m.caracteristica}: ${m.sinais.join('; ')}`);
+    if (sinais.length) alert('Atenção, fora de controle — ' + sinais.join(' | ') + '. A inspeção foi gravada.');
+    abrirInspecao(ordensNaTela[f.dataset.id]); ordensAba();
+  } catch (e) { $('insp-erro').textContent = e.message; }
+};
+$('form-ini').onsubmit = async ev => {
+  ev.preventDefault();
+  try { await post(`/api/mes/ordens/${ev.target.dataset.id}/iniciar`, Object.fromEntries(new FormData(ev.target))); $('dlg-ini').close(); ordensAba(); }
+  catch (e) { $('ini-erro').textContent = e.message; }
+};
+$('form-ref').onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    await post('/api/mes/refugos', {ordem_id: ev.target.dataset.id, ...Object.fromEntries(new FormData(ev.target))});
+    ev.target.quantidade.value = ''; ev.target.observacao.value = ''; listarRefugos(ev.target.dataset.id); ordensAba();
+  } catch (e) { $('ref-erro').textContent = e.message; }
+};
+document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => {
+  statusOp = b.dataset.st;
+  document.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('active', x === b));
+  ordensAba();
+});
+$('busca-op').oninput = window.app.debounced(ordensAba, 350);
+{% if planeja %}
+
+/* ---- nova OP, completar e editar ---- */
+async function abrirOp(o) {
+  await carregarBase();
+  const f = $('form-op');
+  f.reset(); $('dlg-erro').textContent = ''; f.dataset.id = o ? o.id : '';
+  $('dlg-titulo').textContent = o ? (o.cadastro_incompleto ? 'Completar OP ' : 'Editar OP ') + o.numero : 'Nova OP';
+  $('dlg-dica').textContent = o && o.cadastro_incompleto ? 'Esta OP foi vista no cartão da máquina. Informe os dados que o PCP tem dela.' : '';
+  $('lista-produtos').innerHTML = base.produtos.map(p => `<option value="${esc(p.codigo)}">${esc(p.descricao)}</option>`).join('');
+  f.maquina_id.innerHTML = opcoesMaquina(o && o.maquina_id, true);
+  $('lbl-liberar').hidden = !!o; f.numero.disabled = !!o;
+  if (o) for (const k of ['numero', 'produto_codigo', 'ciclo_padrao_s', 'cavidades', 'data_fim_prev', 'cliente', 'pedido'])
+    f[k].value = o[k] ?? '';
+  if (o && o.quantidade) f.quantidade.value = o.quantidade;
+  passoQuantidade();
+  f.molde_id.innerHTML = opcoesMolde(o && o.molde_id);
+  $('op-linhas').innerHTML = (o && o.conjunto ? o.linhas : []).map(linhaConjunto).join('');
+  $('op-eh-conjunto').checked = !!(o && o.conjunto);
+  $('op-sugestao').innerHTML = '';
+  modoConjunto(); dicaMolde();
+  $('dlg-op').showModal();
+}
+/* ---- molde da OP / conjunto de moldes ---- */
+const produtoDoForm = () => {
+  const cod = ($('form-op').produto_codigo.value || '').trim().toLowerCase();
+  return base.produtos.find(p => p.codigo.toLowerCase() === cod);
+};
+function opcoesMolde(sel) {
+  const p = produtoDoForm(), op = m => `<option value="${m.id}"${m.id == sel ? ' selected' : ''}>${esc(m.codigo)}${m.descricao && m.descricao !== m.codigo ? ' — ' + esc(m.descricao) : ''}</option>`;
+  const doProduto = p ? base.moldes.filter(m => m.produto_id === p.id) : [];
+  const outros = base.moldes.filter(m => !doProduto.includes(m));
+  return '<option value="">— sem molde —</option>' +
+    (doProduto.length ? `<optgroup label="Moldes deste produto">${doProduto.map(op).join('')}</optgroup><optgroup label="Outros moldes">` : '') +
+    outros.map(op).join('') + (doProduto.length ? '</optgroup>' : '');
+}
+const linhaConjunto = l => `<tr><td><select data-l="molde_id" style="width:100%; min-width:0;">${opcoesMolde(l.molde_id)}</select></td>
+  <td><select data-l="maquina_id" style="width:100%; min-width:0;">${opcoesMaquina(l.maquina_id, true)}</select></td>
+  <td class="num"><input data-l="pecas_por_conjunto" type="number" min="1" max="1000" value="${l.pecas_por_conjunto || 1}" style="width:100%; min-width:0;"></td>
+  <td><button type="button" class="btn-link" data-rm-linha>remover</button></td></tr>`;
+function modoConjunto() {
+  const f = $('form-op'), conj = $('op-eh-conjunto').checked;
+  $('op-conjunto').hidden = !conj;
+  f.querySelectorAll('.op-simples').forEach(l => { l.hidden = conj; l.querySelectorAll('input, select').forEach(x => x.disabled = conj); });
+  if (conj && !$('op-linhas').children.length) {     // começa com a peça já escolhida + uma em branco
+    $('op-linhas').innerHTML = linhaConjunto({molde_id: f.molde_id.value, maquina_id: f.maquina_id.value}) + linhaConjunto({});
+  }
+}
+function dicaMolde() {
+  const f = $('form-op'), m = base.moldes.find(x => x.id == f.molde_id.value);
+  f.ciclo_padrao_s.placeholder = m && m.ciclo_padrao_s ? `do molde: ${String(m.ciclo_padrao_s).replace('.', ',')}` : 'herda do molde/produto';
+  f.cavidades.placeholder = m && m.cavidades ? `do molde: ${m.cavidades}` : 'herda do molde/produto';
+}
+async function sugerirConjunto() {
+  const f = $('form-op');
+  f.molde_id.innerHTML = opcoesMolde(f.molde_id.value);
+  $('op-linhas').querySelectorAll('select[data-l="molde_id"]').forEach(s => { s.innerHTML = opcoesMolde(s.value); });
+  const p = produtoDoForm();
+  if (p && !f.molde_id.value) {                       // um molde só cadastrado para o produto: já escolhe
+    const dele = base.moldes.filter(m => m.produto_id === p.id);
+    if (dele.length === 1) { f.molde_id.value = dele[0].id; dicaMolde(); }
+  }
+  $('op-sugestao').innerHTML = '';
+  if (!p || f.dataset.id || $('op-eh-conjunto').checked) return;
+  const s = await jget('/api/mes/ordens/conjunto-sugerido?produto_codigo=' + encodeURIComponent(p.codigo));
+  if (!s.moldes) return;
+  $('op-sugestao').innerHTML = `A última OP deste produto (${esc(s.ordem_numero)}) foi um conjunto: ${s.moldes.map(m => `${m.pecas_por_conjunto}× ${esc(m.molde_codigo)}`).join(' + ')}.
+    <button type="button" class="btn-link" id="op-usar-sugestao">usar a mesma estrutura</button>`;
+  $('op-usar-sugestao').onclick = () => {
+    $('op-linhas').innerHTML = s.moldes.map(linhaConjunto).join('');
+    $('op-eh-conjunto').checked = true; $('op-sugestao').innerHTML = ''; modoConjunto();
+  };
+}
+$('op-eh-conjunto').onchange = modoConjunto;
+$('form-op').molde_id.onchange = dicaMolde;
+$('form-op').produto_codigo.onchange = () => { passoQuantidade(); sugerirConjunto().catch(() => {}); };
+// quantidade na unidade do produto: kg aceita 3 casas; peça, inteiro
+function passoQuantidade() {
+  const p = produtoDoForm(), kg = !!p && String(p.unidade || '').toUpperCase() === 'KG', q = $('form-op').quantidade;
+  q.step = kg ? '0.001' : '1'; q.min = kg ? '0.001' : '1';
+  q.closest('label').firstChild.textContent = kg ? 'Quantidade planejada (kg)' : 'Quantidade planejada';
+}
+$('op-add-linha').onclick = () => $('op-linhas').insertAdjacentHTML('beforeend', linhaConjunto({}));
+$('op-linhas').onclick = ev => { if (ev.target.matches('[data-rm-linha]')) ev.target.closest('tr').remove(); };
+$('btn-nova-op').onclick = () => abrirOp(null);
+$('form-op').onsubmit = async ev => {
+  ev.preventDefault();
+  const dados = Object.fromEntries(new FormData(ev.target)), id = ev.target.dataset.id;
+  dados.liberar = !id && ev.target.liberar.checked;
+  dados.moldes = [];                                  // vazio = OP de um molde só
+  if ($('op-eh-conjunto').checked) {
+    dados.moldes = [...$('op-linhas').querySelectorAll('tr')].map(tr => Object.fromEntries(
+      [...tr.querySelectorAll('[data-l]')].map(x => [x.dataset.l, x.value]))).filter(l => l.molde_id);
+    if (dados.moldes.length < 2) {
+      $('dlg-erro').textContent = 'Um conjunto precisa de pelo menos 2 moldes. Com um molde só, desmarque a opção de conjunto.';
+      return;
+    }
+  }
+  try {
+    await post(id ? `/api/mes/ordens/${id}/editar` : '/api/mes/ordens', dados);
+    base = null; $('dlg-op').close(); ordensAba();
+  } catch (e) { $('dlg-erro').textContent = e.message; }
+};
+{% endif %}
+{% endmacro %}

@@ -26,10 +26,18 @@ from datetime import timedelta
 from app.mes import cadastros, config, ordens, previsao, tempo, unidades
 from app.mes import ritmo as nominal
 from app.mes.db import agora_ms, get_conn
+from app.modulos import registro as modulos
 
 DIA_MS = 86_400_000
 HORA_MS = 3_600_000
 HORIZONTE_DIAS = 180            # além disso o calendário corre 24 h (só para não travar)
+
+
+def ordens_no_pcp() -> bool:
+    """Onde se planeja a OP (nova, completar, liberar, editar, cancelar e reabrir). Com o PCP em uso, na aba
+    Ordens dele, e a Fábrica só executa. Sem o módulo, com a licença vencida ou com o PCP escondido do menu,
+    tudo em Fábrica → Ordens: criar OP é do MES e nunca para por causa do PCP."""
+    return modulos.visivel("pcp") and modulos.liberado("pcp", escrita=True)
 
 
 def janelas_de_trabalho(ini_ms: int, fim_ms: int, turnos: list) -> list[tuple[int, int]]:

@@ -11,6 +11,7 @@ E que o usuário pode ver — liberou um módulo, a IA passa a conhecê-lo.
 from __future__ import annotations
 
 from app.ai import mes_tools
+from app.mes import pcp
 from app.modulos import registro as modulos
 from app.modulos.catalogo import CATALOGO
 
@@ -60,7 +61,7 @@ CONCEITOS = {
 COMO_FAZER = {
     NUCLEO: """- Menu Fábrica: abas Visão geral, Produção, Paradas, OEE, Ordens, Rastreabilidade e Saúde da contagem (mais as abas dos módulos liberados).
 - Apontar motivo de parada: Fábrica → Paradas, no campo "apontar…" da linha (permissão Apontar) — ou bater o cartão do motivo na máquina.
-- Criar/editar OP: Fábrica → Ordens → Nova OP (permissão Planejar OP). Iniciar, pausar e concluir: na própria OP (permissão Executar OP) ou pelo cartão da OP na máquina.
+- Criar (Nova OP), completar, liberar, editar, cancelar e reabrir OP: {onde_planejar} (permissão Planejar OP). Iniciar, pausar e concluir: Fábrica → Ordens, na própria OP (permissão Executar OP), ou pelo cartão da OP na máquina.
 - Apontar refugo: Fábrica → Ordens, abra a OP → Refugo, com o motivo (permissão Apontar).
 - Etiqueta do lote: Fábrica → Rastreabilidade, abra o lote → etiqueta em PDF com QR code.
 - Cadastros (produtos, moldes, matérias-primas, turnos, códigos de parada, funcionários, cartões): menu Configurações. Funcionários e códigos de parada também entram por arquivo CSV ou lista colada: Importar lista, na aba de cada um (permissão Legenda).
@@ -160,7 +161,8 @@ def instrucoes(user) -> str:
                         "JKControl pode liberá-lo. Não invente dados deles.")
     linhas += ["", "CONCEITOS"] + [CONCEITOS[k] for k in chaves if k in CONCEITOS]
     linhas += ["", "ONDE FICA / COMO FAZER (a IA só consulta; quem altera é a pessoa, na tela)"]
-    linhas += [COMO_FAZER[k] for k in chaves if k in COMO_FAZER]
+    onde = "PCP → Ordens" if pcp.ordens_no_pcp() else "Fábrica → Ordens"
+    linhas += [COMO_FAZER[k].replace("{onde_planejar}", onde) for k in chaves if k in COMO_FAZER]
     return "\n".join(linhas)
 
 

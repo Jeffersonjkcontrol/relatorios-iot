@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from app import cadastros as legenda
 from app.auth import User, pode, require_gestor, require_perm, require_user
-from app.mes import apontamentos, cadastros, cartoes, config, conjunto, conta, eventos, ingestao, integracao, lista_legenda, ordens, previsao, producao, qualidade, rastreabilidade
+from app.mes import apontamentos, cadastros, cartoes, config, conjunto, conta, eventos, ingestao, integracao, lista_legenda, ordens, pcp, previsao, producao, qualidade, rastreabilidade
 from app.mes.db import get_conn
 from app.modulos import registro as modulos
 from app.mes.coletor import coletor, descrever_falha
@@ -34,7 +34,7 @@ def _periodo(periodo: str, inicio: str = "", fim: str = "") -> dict:
 def registrar_paginas(app, templates, tctx) -> None:
     @app.get("/mes", response_class=HTMLResponse)
     async def pagina_mes(request: Request):
-        return templates.TemplateResponse("mes.html", tctx(request, current_page="mes"))
+        return templates.TemplateResponse("mes.html", tctx(request, current_page="mes", ordens_no_pcp=pcp.ordens_no_pcp()))
 
     @app.get("/mes/tv", response_class=HTMLResponse)
     async def pagina_tv(request: Request):

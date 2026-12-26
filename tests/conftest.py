@@ -34,9 +34,11 @@ def banco(tmp_path):
     banco_geral.DB_PATH = tmp_path / "ai_history.db"
     legenda._init()
     import app.admin.settings as ajustes
+    import app.ai.knowledge as conhecimento
     import app.auth.db as usuarios
     usuarios._init()
     ajustes._init()
+    conhecimento._init()
     yield db
     banco_geral.DB_PATH = original
     db.usar_banco(Path(_TMP) / "mes.db")

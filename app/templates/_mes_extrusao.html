@@ -1,6 +1,7 @@
 {# Aba Extrusão da Fábrica (módulo Extrusão, Fase 3 do docs/PLANO_EXTRUSAO.md). Importado por mes.html:
    secao(escrita) vai no conteúdo; script(escrita) vai DENTRO do script da página, logo depois de ABAS.
-   Outras abas usam abrirPesagem({ordem}) (ação "pesagem" das Ordens) e alertasExtrusao() (Visão geral). #}
+   A Visão geral usa alertasExtrusao(). A ação "pesagem" das Ordens usa abrirPesagem({ordem}): o PCP, que não tem
+   esta aba, importa só dialogos() e script_pesagem(escrita). #}
 
 {% macro secao(escrita) %}
 <section class="aba hidden" id="aba-extrusao">
@@ -75,6 +76,10 @@
   </div>
 </section>
 
+{{ dialogos() }}
+{% endmacro %}
+
+{% macro dialogos() %}
 <dialog id="dlg-ext-pesagem" class="dlg" style="max-width:600px;">
   <form id="form-ext-pesagem" method="dialog" style="display:grid; gap:var(--space-3);">
     <h2 class="card-titulo" id="ep-titulo">Registrar pesagem</h2>
@@ -121,8 +126,8 @@
 </dialog>
 {% endmacro %}
 
-{% macro script(escrita) %}
-/* ---------------- extrusão (módulo Extrusão) ---------------- */
+{% macro script_pesagem(escrita) %}
+/* ---------------- pesagem da extrusora (módulo Extrusão) ---------------- */
 const EXT_ESCRITA = {{ 'true' if escrita else 'false' }};
 const EXT_APONTA = EXT_ESCRITA && !!PODE.apontar, EXT_CALIBRA = EXT_ESCRITA && !!PODE.extrusao;
 let EXT = {painel: null, maq: null, par: null, graf: null, aplicar: null};
@@ -134,6 +139,105 @@ const extLocal = ms => { const d = new Date(ms); d.setMinutes(d.getMinutes() - d
 const extIntervalo = (a, b) => `${hora(a)} → ${new Date(a).toDateString() === new Date(b).toDateString() ? extHm(b) : hora(b)}`;
 const EXT_SIT = {aguardando: ['chip-alerta', 'aguardando a coleta'], aplicada: ['chip-ok', 'aplicada'],
                  sem_rotacao: ['chip-critico', 'sem rotação'], medida: ['', 'medida']};
+async function abrirPesagem(pre = {}) {
+  const lista = EXT.painel ? EXT.painel.maquinas : (await jget('/api/mes/maquinas')).filter(m => m.tipo === 'extrusora');
+  const f = $('form-ext-pesagem'), o = pre.ordem, a = pre.amostra;
+  f.reset();
+  f.querySelectorAll('input, select').forEach(x => x.disabled = false);
+  f.maquina_id.innerHTML = lista.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
+  f.maquina_id.value = pre.maquina_id || (o && o.extrusora_id) || (lista[0] && lista[0].id) || '';
+  f.maquina_id.disabled = !!(a || o);
+  f.ordem_id.value = o ? o.id : '';
+  f.amostra.value = a ? '1' : '';
+  $('ep-intervalo').hidden = !!a;
+  f.ini.required = f.fim.required = !a;
+  const agora = Math.floor(Date.now() / 60000) * 60000;
+  f.fim.value = extLocal(agora); f.ini.value = extLocal(agora - 20 * 60000);
+  $('ep-titulo').textContent = o ? `Pesagem da OP ${o.numero}` : 'Registrar pesagem';
+  $('ep-contexto').textContent = a
+    ? `Amostra de ${extHm(a.ini_ms)} a ${extHm(a.fim_ms)} (${dur((a.fim_ms - a.ini_ms) / 1000)}): informe o peso do que saiu nesse intervalo.`
+    : 'O horário do corte que começou o rolo, o do corte que o terminou e o peso na balança (sem o tubete). De 3 min a 24 h; o sistema mede as rotações do motor no intervalo.';
+  $('ep-erro').textContent = ''; $('ep-resultado').innerHTML = ''; $('ep-lista').innerHTML = '';
+  $('ep-aplicar').hidden = true; $('ep-salvar').hidden = false;
+  $('dlg-ext-pesagem').showModal();
+  f.kg.focus();
+  if (o) extPesagensDaOp(o.id);
+}
+async function extPesagensDaOp(ordemId) {
+  const lista = await jget('/api/mes/extrusao/pesagens?ordem_id=' + ordemId).catch(() => []);
+  $('ep-lista').innerHTML = lista.length ? `<h3 class="sub">Pesagens desta OP</h3><table class="moldes-table"><thead><tr><th>Intervalo</th><th class="num">Pesado</th>
+    <th class="num">Estimado</th><th class="num">Diferença</th><th>Situação</th></tr></thead><tbody>${lista.map(p => `<tr><td>${extIntervalo(p.ini_ms, p.fim_ms)}</td>
+    <td class="num">${fmtQtd(p.kg_pesado, 'KG')}</td><td class="num">${p.kg_estimado == null ? '—' : fmtQtd(p.kg_estimado, 'KG')}</td>
+    <td class="num">${extDif(p.diferenca_pct)}</td><td>${(EXT_SIT[p.situacao] || ['', p.situacao])[1]}</td></tr>`).join('')}</tbody></table>` : '';
+}
+function extResultado(p) {
+  if (p.pendente) return `<div class="card" style="margin:0;"><strong>Pesagem registrada.</strong> Aguardando a coleta trazer as leituras até ${extHm(p.fim_ms)}:
+    o k medido sai sozinho em alguns minutos (ou com o dado que houver, 30 min depois do fim). Acompanhe em Fábrica → Extrusão.</div>`;
+  const dif = p.diferenca_pct;
+  const conclusao = p.k_antes == null ? 'Sem k cadastrado: aplicar este k faz o kg começar a contar.'
+    : Math.abs(dif) >= 5 ? 'Diferença de 5% ou mais: vale conferir a balança e aplicar o k medido.' : 'Diferença pequena: o k vigente está bom.';
+  return `<div class="card" style="margin:0;"><div class="stats-grid">${stat('k medido', extK(p.k_medido))}${stat('k usado', extK(p.k_antes))}
+      ${stat('Pesado', fmtQtd(p.kg_pesado, 'KG'))}${stat('Estimado', p.kg_estimado == null ? '—' : fmtQtd(p.kg_estimado, 'KG'))}${stat('Diferença', extDif(dif))}</div>
+    ${!p.confiavel ? `<p class="warnings">Só ${extN((p.cobertura || 0) * 100, 1)}% do intervalo com leitura de rpm: k pouco confiável.</p>` : ''}
+    ${p.parado_s ? `<p class="hint">A extrusora ficou parada ${dur(p.parado_s)} no intervalo: esse tempo não entra na conta.</p>` : ''}
+    <p class="hint">${conclusao}</p></div>`;
+}
+$('form-ext-pesagem').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  const corpo = {maquina_id: +f.maquina_id.value, kg: f.kg.value, observacao: f.observacao.value,
+                 ordem_id: f.ordem_id.value ? +f.ordem_id.value : null};
+  if (f.amostra.value) corpo.amostra = true; else { corpo.ini = f.ini.value; corpo.fim = f.fim.value; }
+  $('ep-erro').textContent = '';
+  try {
+    const p = await post('/api/mes/extrusao/pesagens', corpo);
+    EXT.aplicar = p;
+    $('ep-resultado').innerHTML = extResultado(p);
+    $('ep-salvar').hidden = true;
+    $('ep-aplicar').hidden = !(EXT_CALIBRA && p.situacao === 'medida');
+    f.querySelectorAll('input, select').forEach(x => x.disabled = true);
+    if (f.ordem_id.value) extPesagensDaOp(+f.ordem_id.value);
+    if (aba === 'extrusao') extrusaoAba(); else if (aba === 'ordens') ordensAba();
+  } catch (e) { $('ep-erro').textContent = e.message; }
+};
+$('ep-aplicar').onclick = () => abrirAplicar(EXT.aplicar);
+
+/* ---- aplicar o k medido ---- */
+function abrirAplicar(p) {
+  EXT.aplicar = p;
+  const f = $('form-ext-aplicar');
+  f.reset(); $('ea-erro').textContent = '';
+  $('ea-resumo').innerHTML = `<p><strong>${esc(p.maquina_nome)}</strong> · pesagem de ${extIntervalo(p.ini_ms, p.fim_ms)} (${fmtQtd(p.kg_pesado, 'KG')}):
+      ${p.k_antes == null ? `primeiro k: <strong>${extK(p.k_medido)}</strong>`
+        : `k ${extK(p.k_antes)} → <strong>${extK(p.k_medido)}</strong> (${extDif(p.diferenca_pct)})`}</p>`
+    + (p.confiavel ? '' : '<p class="warnings">Pesagem com pouca leitura de rpm no intervalo: confira antes de aplicar.</p>');
+  const temProd = !!p.produto_id;
+  f.querySelector('[name=destino][value=produto]').disabled = !temProd;
+  $('ea-produto').innerHTML = temProd ? `Só o produto <strong>${esc(p.produto_codigo)}</strong> nesta extrusora`
+    : 'Só o produto da OP <span class="hint">(a pesagem não tem produto)</span>';
+  f.destino.value = temProd ? 'produto' : 'padrao';
+  const andamento = !!p.ordem_id && ['em_producao', 'pausada'].includes(p.ordem_status);
+  $('ea-lbl-desde').hidden = !andamento;
+  $('ea-desde').innerHTML = andamento ? `Refazer o kg da OP <strong>${esc(p.ordem_numero)}</strong> desde o início dela com o k novo` : '';
+  $('dlg-ext-aplicar').showModal();
+}
+$('form-ext-aplicar').onsubmit = async ev => {
+  ev.preventDefault();
+  const f = ev.target, p = EXT.aplicar;
+  try {
+    await post(`/api/mes/extrusao/pesagens/${p.id}/aplicar`,
+               {destino: f.destino.value, desde_inicio_op: !$('ea-lbl-desde').hidden && f.desde_inicio_op.checked});
+    $('dlg-ext-aplicar').close();
+    if ($('dlg-ext-pesagem').open) $('dlg-ext-pesagem').close();
+    if (aba === 'extrusao') extrusaoAba(); else if (aba === 'ordens') ordensAba();
+  } catch (e) { $('ea-erro').textContent = e.message; }
+};
+{% endmacro %}
+
+{% macro script(escrita) %}
+{{ script_pesagem(escrita) }}
+
+/* ---------------- extrusão (módulo Extrusão) ---------------- */
 const EXT_STATUS = {produzindo: 'chip-ok', parada: 'chip-critico', ociosa: '', sem_dados: 'chip-alerta'};
 async function extApagar(url) {
   const r = await fetch(url, {method: 'DELETE'});
@@ -279,100 +383,6 @@ $('ext-pesagens').onclick = async ev => {
   if (bt.dataset.extAplicar) return abrirAplicar(p);
   if (!confirm(`Excluir a pesagem de ${fmtQtd(p.kg_pesado, 'KG')} (${extIntervalo(p.ini_ms, p.fim_ms)})?`)) return;
   try { await extApagar('/api/mes/extrusao/pesagens/' + p.id); extrusaoAba(); } catch (e) { alert(e.message); }
-};
-
-async function abrirPesagem(pre = {}) {
-  const lista = EXT.painel ? EXT.painel.maquinas : (await jget('/api/mes/maquinas')).filter(m => m.tipo === 'extrusora');
-  const f = $('form-ext-pesagem'), o = pre.ordem, a = pre.amostra;
-  f.reset();
-  f.querySelectorAll('input, select').forEach(x => x.disabled = false);
-  f.maquina_id.innerHTML = lista.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('');
-  f.maquina_id.value = pre.maquina_id || (o && o.extrusora_id) || (lista[0] && lista[0].id) || '';
-  f.maquina_id.disabled = !!(a || o);
-  f.ordem_id.value = o ? o.id : '';
-  f.amostra.value = a ? '1' : '';
-  $('ep-intervalo').hidden = !!a;
-  f.ini.required = f.fim.required = !a;
-  const agora = Math.floor(Date.now() / 60000) * 60000;
-  f.fim.value = extLocal(agora); f.ini.value = extLocal(agora - 20 * 60000);
-  $('ep-titulo').textContent = o ? `Pesagem da OP ${o.numero}` : 'Registrar pesagem';
-  $('ep-contexto').textContent = a
-    ? `Amostra de ${extHm(a.ini_ms)} a ${extHm(a.fim_ms)} (${dur((a.fim_ms - a.ini_ms) / 1000)}): informe o peso do que saiu nesse intervalo.`
-    : 'O horário do corte que começou o rolo, o do corte que o terminou e o peso na balança (sem o tubete). De 3 min a 24 h; o sistema mede as rotações do motor no intervalo.';
-  $('ep-erro').textContent = ''; $('ep-resultado').innerHTML = ''; $('ep-lista').innerHTML = '';
-  $('ep-aplicar').hidden = true; $('ep-salvar').hidden = false;
-  $('dlg-ext-pesagem').showModal();
-  f.kg.focus();
-  if (o) extPesagensDaOp(o.id);
-}
-async function extPesagensDaOp(ordemId) {
-  const lista = await jget('/api/mes/extrusao/pesagens?ordem_id=' + ordemId).catch(() => []);
-  $('ep-lista').innerHTML = lista.length ? `<h3 class="sub">Pesagens desta OP</h3><table class="moldes-table"><thead><tr><th>Intervalo</th><th class="num">Pesado</th>
-    <th class="num">Estimado</th><th class="num">Diferença</th><th>Situação</th></tr></thead><tbody>${lista.map(p => `<tr><td>${extIntervalo(p.ini_ms, p.fim_ms)}</td>
-    <td class="num">${fmtQtd(p.kg_pesado, 'KG')}</td><td class="num">${p.kg_estimado == null ? '—' : fmtQtd(p.kg_estimado, 'KG')}</td>
-    <td class="num">${extDif(p.diferenca_pct)}</td><td>${(EXT_SIT[p.situacao] || ['', p.situacao])[1]}</td></tr>`).join('')}</tbody></table>` : '';
-}
-function extResultado(p) {
-  if (p.pendente) return `<div class="card" style="margin:0;"><strong>Pesagem registrada.</strong> Aguardando a coleta trazer as leituras até ${extHm(p.fim_ms)}:
-    o k medido sai sozinho em alguns minutos (ou com o dado que houver, 30 min depois do fim). Acompanhe na aba Extrusão.</div>`;
-  const dif = p.diferenca_pct;
-  const conclusao = p.k_antes == null ? 'Sem k cadastrado: aplicar este k faz o kg começar a contar.'
-    : Math.abs(dif) >= 5 ? 'Diferença de 5% ou mais: vale conferir a balança e aplicar o k medido.' : 'Diferença pequena: o k vigente está bom.';
-  return `<div class="card" style="margin:0;"><div class="stats-grid">${stat('k medido', extK(p.k_medido))}${stat('k usado', extK(p.k_antes))}
-      ${stat('Pesado', fmtQtd(p.kg_pesado, 'KG'))}${stat('Estimado', p.kg_estimado == null ? '—' : fmtQtd(p.kg_estimado, 'KG'))}${stat('Diferença', extDif(dif))}</div>
-    ${!p.confiavel ? `<p class="warnings">Só ${extN((p.cobertura || 0) * 100, 1)}% do intervalo com leitura de rpm: k pouco confiável.</p>` : ''}
-    ${p.parado_s ? `<p class="hint">A extrusora ficou parada ${dur(p.parado_s)} no intervalo: esse tempo não entra na conta.</p>` : ''}
-    <p class="hint">${conclusao}</p></div>`;
-}
-$('form-ext-pesagem').onsubmit = async ev => {
-  ev.preventDefault();
-  const f = ev.target;
-  const corpo = {maquina_id: +f.maquina_id.value, kg: f.kg.value, observacao: f.observacao.value,
-                 ordem_id: f.ordem_id.value ? +f.ordem_id.value : null};
-  if (f.amostra.value) corpo.amostra = true; else { corpo.ini = f.ini.value; corpo.fim = f.fim.value; }
-  $('ep-erro').textContent = '';
-  try {
-    const p = await post('/api/mes/extrusao/pesagens', corpo);
-    EXT.aplicar = p;
-    $('ep-resultado').innerHTML = extResultado(p);
-    $('ep-salvar').hidden = true;
-    $('ep-aplicar').hidden = !(EXT_CALIBRA && p.situacao === 'medida');
-    f.querySelectorAll('input, select').forEach(x => x.disabled = true);
-    if (f.ordem_id.value) extPesagensDaOp(+f.ordem_id.value);
-    if (aba === 'extrusao') extrusaoAba(); else if (aba === 'ordens') ordensAba();
-  } catch (e) { $('ep-erro').textContent = e.message; }
-};
-$('ep-aplicar').onclick = () => abrirAplicar(EXT.aplicar);
-
-/* ---- aplicar o k medido ---- */
-function abrirAplicar(p) {
-  EXT.aplicar = p;
-  const f = $('form-ext-aplicar');
-  f.reset(); $('ea-erro').textContent = '';
-  $('ea-resumo').innerHTML = `<p><strong>${esc(p.maquina_nome)}</strong> · pesagem de ${extIntervalo(p.ini_ms, p.fim_ms)} (${fmtQtd(p.kg_pesado, 'KG')}):
-      ${p.k_antes == null ? `primeiro k: <strong>${extK(p.k_medido)}</strong>`
-        : `k ${extK(p.k_antes)} → <strong>${extK(p.k_medido)}</strong> (${extDif(p.diferenca_pct)})`}</p>`
-    + (p.confiavel ? '' : '<p class="warnings">Pesagem com pouca leitura de rpm no intervalo: confira antes de aplicar.</p>');
-  const temProd = !!p.produto_id;
-  f.querySelector('[name=destino][value=produto]').disabled = !temProd;
-  $('ea-produto').innerHTML = temProd ? `Só o produto <strong>${esc(p.produto_codigo)}</strong> nesta extrusora`
-    : 'Só o produto da OP <span class="hint">(a pesagem não tem produto)</span>';
-  f.destino.value = temProd ? 'produto' : 'padrao';
-  const andamento = !!p.ordem_id && ['em_producao', 'pausada'].includes(p.ordem_status);
-  $('ea-lbl-desde').hidden = !andamento;
-  $('ea-desde').innerHTML = andamento ? `Refazer o kg da OP <strong>${esc(p.ordem_numero)}</strong> desde o início dela com o k novo` : '';
-  $('dlg-ext-aplicar').showModal();
-}
-$('form-ext-aplicar').onsubmit = async ev => {
-  ev.preventDefault();
-  const f = ev.target, p = EXT.aplicar;
-  try {
-    await post(`/api/mes/extrusao/pesagens/${p.id}/aplicar`,
-               {destino: f.destino.value, desde_inicio_op: !$('ea-lbl-desde').hidden && f.desde_inicio_op.checked});
-    $('dlg-ext-aplicar').close();
-    if ($('dlg-ext-pesagem').open) $('dlg-ext-pesagem').close();
-    if (aba === 'extrusao') extrusaoAba(); else if (aba === 'ordens') ordensAba();
-  } catch (e) { $('ea-erro').textContent = e.message; }
 };
 
 /* ---- saúde da coleta ---- */

@@ -2,6 +2,9 @@
 {% block title %}PCP{% endblock %}
 
 {% block content %}
+{% import '_mes_ordens.html' as ordens_ui %}
+{% import '_mes_extrusao.html' as extrusao_ui %}
+{% set ver_ext = (modulos.modulos|selectattr('id', 'equalto', 'extrusao')|first).estado != 'desligado' %}
 <div class="mes-wide"></div>
 <style>
   .gantt { display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
@@ -45,20 +48,31 @@
   .op-card .acoes select { font-size: 11px; padding: 1px 4px; height: auto; max-width: 140px; margin-left: auto; }
 </style>
 
-<div class="page-header" style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap;">
-  <div style="flex:1; min-width:260px;">
-    <h1>PCP — programação da produção</h1>
-    <p>A fila de cada máquina vira um calendário: a OP que está rodando segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades (na extrusora, pela vazão nominal em kg/h), só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes (na extrusora, de produto ou matriz, mais a purga quando volta para uma cor mais clara). Arraste as OPs para mudar a ordem ou a máquina.</p>
-  </div>
+<div class="page-header">
+  <h1>PCP</h1>
+  <p>Planejamento e controle da produção: a programação das máquinas{% if ordens_no_pcp %} e as ordens de produção{% endif %}.</p>
+</div>
+
+<div id="pcp-aviso"></div>
+{% if pcp_estado == 'leitura' %}
+<div class="card warnings">Licença do PCP vencida: a programação abre para consulta, mas a sequência não pode ser alterada. As ordens de produção continuam em <a href="/mes#ordens">Fábrica → Ordens</a>. <a href="/admin/licenca">Ver licença</a></div>
+{% endif %}
+
+{% if ordens_no_pcp %}
+<div class="tabs" role="tablist">
+  <button class="tab active" data-aba="programacao">Programação</button>
+  <button class="tab" data-aba="ordens">Ordens</button>
+</div>
+{% endif %}
+
+<section class="aba" id="aba-programacao">
+<div style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap; margin-bottom:var(--space-4);">
+  <p class="config-desc" style="flex:1; min-width:260px; margin:0;">A fila de cada máquina vira um calendário: a OP que está rodando segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades (na extrusora, pela vazão nominal em kg/h), só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes (na extrusora, de produto ou matriz, mais a purga quando volta para uma cor mais clara). Arraste as OPs para mudar a ordem ou a máquina.</p>
   <label style="flex:0 0 150px;">Horizonte
     <select id="dias"><option value="7">7 dias</option><option value="14" selected>14 dias</option><option value="30">30 dias</option></select>
   </label>
   <button class="btn-secondary" id="btn-atualizar" style="flex:0 0 auto;">Atualizar</button>
 </div>
-
-{% if pcp_estado == 'leitura' %}
-<div class="card warnings">Licença do PCP vencida: a programação abre para consulta, mas a sequência não pode ser alterada. <a href="/admin/licenca">Ver licença</a></div>
-{% endif %}
 
 <div class="stats-grid" id="kpis"></div>
 
@@ -79,17 +93,45 @@
   <p class="status" id="filas-msg"></p>
   <div class="filas" id="filas"></div>
 </div>
+</section>
+
+{% if ordens_no_pcp %}
+{{ ordens_ui.secao(True) }}
+{{ ordens_ui.dialogos(True) }}
+{% if ver_ext %}{{ extrusao_ui.dialogos() }}{% endif %}
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
+{# as variáveis do topo do template não chegam a este bloco: recalcula aqui #}
+{% import '_mes_ordens.html' as ordens_ui %}
+{% import '_mes_extrusao.html' as extrusao_ui %}
+{% import '_mes_estatistica.html' as estatistica_ui %}
+{% set m_ext = (modulos.modulos|selectattr('id', 'equalto', 'extrusao')|first).estado %}
+{% set m_est = (modulos.modulos|selectattr('id', 'equalto', 'estatistica')|first).estado %}
 <script>
+const PODE = {{ pode | tojson }};
+const QUALIDADE = '{{ (modulos.modulos|selectattr('id', 'equalto', 'qualidade')|first).estado }}';   // ativo | leitura | desligado
 const PODE_MUDAR = {{ 'true' if pode.op_planejar and pcp_estado == 'ativo' else 'false' }};
 const PODE_CONCLUIR = {{ 'true' if pode.op_executar and pcp_estado == 'ativo' else 'false' }};
 const { jget, fmtQtd, concluirOp } = window.app;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = (n, casas = 0) => n == null ? '—' : Number(n).toLocaleString('pt-BR', {maximumFractionDigits: casas});
-const quando = ms => ms ? new Date(ms).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '—';
+const hora = ms => ms ? new Date(ms).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '—';
+function dur(s) {
+  if (s == null) return '—';
+  if (s < 60) return Math.round(s) + ' s';
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`;
+}
+const stat = (lbl, val) => `<div class="stat"><span class="lbl">${lbl}</span><span class="val">${val}</span></div>`;
+async function post(url, corpo) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo || {})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || r.statusText);
+  return d;
+}
 const dataBR = s => s ? String(s).slice(0, 10).split('-').reverse().join('/') : '';
 const HORA = 3600000;
 let dados = null, arrastando = null;
@@ -112,13 +154,13 @@ function dica(b) {
     b.purga ? `Antes dela: troca com purga (volta para cor mais clara, +${dados.purga_min} min)` : '',
     b.unidade === 'KG' ? `Faltam ${num(b.restante, 3)} de ${num(b.quantidade, 3)} kg` : `Faltam ${num(b.restante)} de ${num(b.quantidade)} peças`,
     b.ritmo_h ? `${num(b.ritmo_h, b.unidade === 'KG' ? 1 : 0)} ${b.unidade === 'KG' ? 'kg' : 'peças'}/h (${b.base === 'teorico' ? (b.unidade === 'KG' ? 'vazão nominal' : 'ciclo padrão') : 'ritmo real'}) · ${num(b.horas, 1)} h` : '',
-    b.inicio_ms ? `De ${quando(b.inicio_ms)} até ${quando(b.fim_ms)}` : '', b.prazo ? `Prazo: ${dataBR(b.prazo)}${b.folga_h != null ? ` (folga ${num(b.folga_h, 1)} h)` : ''}` : '',
+    b.inicio_ms ? `De ${hora(b.inicio_ms)} até ${hora(b.fim_ms)}` : '', b.prazo ? `Prazo: ${dataBR(b.prazo)}${b.folga_h != null ? ` (folga ${num(b.folga_h, 1)} h)` : ''}` : '',
     b.peca ? `Peça do conjunto: molde ${b.peca} (quantidades em peças)` : b.molde_codigo ? `${b.unidade === 'KG' ? 'Matriz' : 'Molde'}: ${b.molde_codigo}` : ''].filter(Boolean).join('\n');
 }
 
-async function carregar() {
-  try { dados = await jget('/api/mes/pcp?dias=' + $('dias').value); }
-  catch (e) { $('filas-msg').textContent = 'Erro ao carregar: ' + e.message; return; }
+/* ---------------- programação ---------------- */
+async function programacao() {
+  dados = await jget('/api/mes/pcp?dias=' + $('dias').value);
   kpis(); gantt(); filas();
 }
 
@@ -188,7 +230,7 @@ function cartao(b) {
     (b.aviso && b.aviso !== 'sem máquina' ? `<span class="chip ${b.restante === 0 ? 'chip-ok' : 'chip-alerta'}">${esc(b.aviso)}</span>` : '') +
     (b.purga ? '<span class="chip chip-alerta" title="Volta para uma cor mais clara: a troca antes dela leva a purga">purga</span>' : '');
   const quanto = [b.restante && 'faltam ' + fmtQtd(b.restante, b.unidade, true), b.horas != null && num(b.horas, 1) + ' h',
-    b.fim_ms && 'fim ' + quando(b.fim_ms), b.prazo && 'prazo ' + dataBR(b.prazo)].filter(Boolean).join(' · ');
+    b.fim_ms && 'fim ' + hora(b.fim_ms), b.prazo && 'prazo ' + dataBR(b.prazo)].filter(Boolean).join(' · ');
   const opcoes = '<option value="">mover para…</option>' + dados.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('') + '<option value="sem">sem máquina</option>';
   return `<li class="op-card ${cls}" data-id="${b.ordem_id}" data-rodando="${b.rodando ? 1 : 0}" draggable="${mover}" title="${esc(dica(b))}">
     <div class="l1"><strong>${esc(b.numero)}</strong>${b.peca ? ` <span class="chip" title="Peça do conjunto">${esc(b.peca)}</span>` : ''}${chips}</div>
@@ -200,7 +242,7 @@ function cartao(b) {
 
 function filas() {
   const cols = dados.maquinas.map(m => ({id: m.id, nome: m.nome, ops: m.ops, extr: m.tipo === 'extrusora',
-    info: (m.fim_ms ? `livre ${quando(m.fim_ms)}` : 'livre') + (m.purgas ? ` · ${m.purgas} purga${m.purgas > 1 ? 's' : ''}` : '')}));
+    info: (m.fim_ms ? `livre ${hora(m.fim_ms)}` : 'livre') + (m.purgas ? ` · ${m.purgas} purga${m.purgas > 1 ? 's' : ''}` : '')}));
   cols.push({id: '', nome: 'Sem máquina', ops: dados.sem_maquina, info: dados.sem_maquina.length ? 'escolha uma máquina' : ''});
   $('filas').innerHTML = cols.map(c => `<div class="fila" data-maq="${c.id}"><h3>${esc(c.nome)} <small>${esc(c.info)}</small></h3>
     ${PODE_MUDAR && c.extr && c.ops.filter(b => !b.rodando).length > 1 ? `<button type="button" class="btn-link" data-ordenar-cor="${c.id}" style="align-self:flex-start; margin:0 4px 6px;" title="Do claro ao escuro pelo tom do produto, a partir da cor que está rodando">ordenar por cor (claro → escuro)</button>` : ''}
@@ -239,7 +281,7 @@ async function concluir(ordemId) {
   const falta = b.restante && !b.peca ? fmtQtd(b.restante, b.unidade, true) : '';      // no conjunto, `restante` é só o desta peça
   try {
     if (!await concluirOp({id: ordemId, numero: b.numero, maquinas: b.maquinas, falta, conjunto: !!b.peca})) return;
-    $('filas-msg').textContent = `OP ${b.numero} concluída: está em Fábrica → Ordens, na aba Encerradas.`;
+    $('filas-msg').textContent = `OP ${b.numero} concluída: está {{ 'na aba Ordens' if ordens_no_pcp else 'em Fábrica → Ordens' }}, em Encerradas.`;
   } catch (e) { $('filas-msg').textContent = 'Não concluiu: ' + e.message; }
   carregar();
 }
@@ -249,10 +291,7 @@ async function ordenarCor(maquinaId) {
   if (!confirm(`Reordenar a fila da ${m ? m.nome : 'extrusora'} do claro ao escuro?\n\nA OP que está rodando fica no topo e dá a cor de partida. O mesmo produto fica junto e, no mesmo tom, vai antes o prazo mais cedo. OPs de produto sem tom de cor vão para o fim.`)) return;
   $('filas-msg').textContent = 'Ordenando…';
   try {
-    const r = await fetch('/api/mes/pcp/ordenar-cor', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({maquina_id: maquinaId})});
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.detail || r.statusText);
+    const d = await post('/api/mes/pcp/ordenar-cor', {maquina_id: maquinaId});
     $('filas-msg').textContent = 'Fila ordenada por cor.' + (d.sem_tom ? ` ${d.sem_tom} OP(s) de produto sem tom de cor ficaram no fim: cadastre o tom em Configurações → Produtos.` : '');
   } catch (e) { $('filas-msg').textContent = 'Não ordenou: ' + e.message; }
   carregar();
@@ -262,10 +301,7 @@ async function gravar(fila) {
   const ids = [...fila.querySelectorAll('.op-card')].filter(li => li.dataset.rodando === '0').map(li => Number(li.dataset.id));
   $('filas-msg').textContent = 'Gravando…';
   try {
-    const r = await fetch('/api/mes/pcp/sequencia', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({maquina_id: fila.dataset.maq ? Number(fila.dataset.maq) : null, ordem_ids: ids})});
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.detail || r.statusText);
+    await post('/api/mes/pcp/sequencia', {maquina_id: fila.dataset.maq ? Number(fila.dataset.maq) : null, ordem_ids: ids});
     $('filas-msg').textContent = 'Sequência gravada.';
   } catch (e) { $('filas-msg').textContent = 'Não gravou: ' + e.message; }
   carregar();
@@ -273,7 +309,29 @@ async function gravar(fila) {
 
 $('dias').onchange = carregar;
 $('btn-atualizar').onclick = carregar;
-setInterval(() => { if (!arrastando && document.visibilityState === 'visible' && !document.querySelector('.op-card select:focus')) carregar(); }, 60000);
-carregar();
+{% if ordens_no_pcp %}
+
+{{ ordens_ui.script(True, True) }}
+{% if m_ext != 'desligado' %}{{ extrusao_ui.script_pesagem(m_ext == 'ativo') }}{% endif %}
+{% if m_est != 'desligado' %}{{ estatistica_ui.script_medidas(m_est == 'ativo') }}{% endif %}
+{% endif %}
+
+/* ---------------- abas ---------------- */
+const ABAS = {programacao{% if ordens_no_pcp %}, ordens: ordensAba{% endif %}};
+let aba;
+function mostrar(nome) {
+  aba = ABAS[nome] ? nome : 'programacao'; history.replaceState(null, '', '#' + aba);
+  document.querySelectorAll('.tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.aba === aba));
+  document.querySelectorAll('.aba').forEach(s => s.classList.toggle('hidden', s.id !== 'aba-' + aba));
+  carregar();
+}
+document.querySelectorAll('.tabs .tab').forEach(b => b.onclick = () => mostrar(b.dataset.aba));
+async function carregar() {
+  try { await ABAS[aba](); $('pcp-aviso').innerHTML = ''; }
+  catch (e) { $('pcp-aviso').innerHTML = `<div class="card warnings">Não carregou: ${esc(e.message)}</div>`; }
+}
+mostrar(location.hash.slice(1));
+setInterval(() => { if (aba === 'programacao' && !arrastando && document.visibilityState === 'visible' && !document.querySelector('.op-card select:focus')) carregar(); }, 60000);
+setInterval(() => { if (aba === 'ordens' && document.visibilityState === 'visible') carregar(); }, 30000);
 </script>
 {% endblock %}
