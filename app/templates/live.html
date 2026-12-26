@@ -131,7 +131,7 @@
     const leitura = semPlataforma ? '' : c.calada_s == null ? 'Sem leitura na plataforma'
       : 'Última leitura ' + (c.calada_s < 86400 ? 'há ' + dur(c.calada_s) : 'em ' + quando(c.ultima_ms));
     return `<div class="live-card live-card-${classe} vivo-card">
-      <div class="live-card-head"><div><div class="live-card-name">${esc(c.nome)}</div><div class="live-card-label">${esc(c.label)}</div></div>
+      <div class="live-card-head"><div><div class="live-card-name">${esc(c.nome).replace(/_/g, '_<wbr>')}</div><div class="live-card-label">${esc(c.label)}</div></div>
         ${c.status ? `<span class="live-status-badge live-${classe}">${ROTULO[c.status]}</span>` : ''}</div>
       ${p ? `<div class="vivo-parada" style="border-color:${esc(p.cor)}"><strong>Há ${dur(p.duracao_s)}</strong> ${esc(p.nome)}</div>` : ''}
       ${c.maquina ? blocoOp(c) : ''}

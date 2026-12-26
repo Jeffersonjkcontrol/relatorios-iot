@@ -8,10 +8,15 @@
 <div class="mes-wide"></div>
 <style>
   .gantt { display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
-  .gantt-nomes { flex: 0 0 170px; border-right: 1px solid var(--border); background: var(--surface-2); }
+  .gantt-nomes { flex: 0 0 190px; border-right: 1px solid var(--border); background: var(--surface-2); }
   .gantt-nomes div { height: 40px; padding: 4px 10px; display: flex; flex-direction: column; justify-content: center; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); overflow: hidden; }
   .gantt-nomes div:first-child { height: 30px; }
-  .gantt-nomes small { color: var(--text-subtle); font-size: 11px; white-space: nowrap; }
+  .gantt-nomes strong, .gantt-nomes small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gantt-nomes small { color: var(--text-subtle); font-size: 11px; }
+  .sit { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--text-subtle); }
+  .sit-produzindo { background: var(--success); }
+  .sit-parada { background: var(--danger); }
+  .sit-ociosa { background: var(--warning); }
   .gantt-scroll { flex: 1; overflow-x: auto; }
   .gantt-tl { position: relative; }
   .gantt-tl .g-dia { position: absolute; top: 0; height: 30px; border-left: 1px solid var(--border-strong); padding: 6px 6px 0; font-size: 11px; color: var(--text-subtle); white-space: nowrap; }
@@ -21,6 +26,8 @@
   .g-barra { position: absolute; height: 26px; top: 7px; border-radius: 5px; color: #fff; font-size: 11px; font-weight: 600; line-height: 26px; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: default; box-shadow: var(--shadow-sm); }
   .g-normal { background: var(--primary-fill); }
   .g-rodando { background: var(--success-fill); }
+  .g-na-maquina { background: var(--surface); border: 2px dashed var(--text-subtle); color: var(--text); line-height: 22px; box-shadow: none; }
+  .g-texto { position: absolute; left: 8px; line-height: 40px; font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; }
   .g-justa { background: var(--warning); color: var(--warning-on); }
   .g-atrasada { background: var(--danger-fill); }
   .g-setup { background: repeating-linear-gradient(135deg, var(--border-strong) 0 4px, var(--surface-2) 4px 8px); border: 1px solid var(--border-strong); color: var(--text-subtle); box-shadow: none; }
@@ -30,14 +37,16 @@
   .legenda i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
   .filas { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--space-3); }
   .fila { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-2); display: flex; flex-direction: column; min-height: 120px; }
-  .fila h3 { font-size: var(--fs-sm); margin: 2px 4px var(--space-2); display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
-  .fila h3 small { font-weight: 400; color: var(--text-subtle); white-space: nowrap; }
+  .fila h3 { font-size: var(--fs-sm); margin: 2px 4px 0; display: flex; justify-content: space-between; gap: 6px; align-items: start; overflow-wrap: anywhere; }
+  .fila h3 .live-erro { background: var(--surface); }
+  .fila > small { margin: 0 4px var(--space-2); font-size: 11px; min-height: 1.5em; color: var(--text-subtle); }
   .fila ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 40px; }
   .fila.alvo { outline: 2px dashed var(--primary); outline-offset: -2px; }
   .op-card { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 6px; padding: 6px 8px; font-size: var(--fs-sm); }
   .op-card[draggable="true"] { cursor: grab; }
   .op-card.arrastando { opacity: .4; }
   .op-card.rodando { border-left-color: var(--success); }
+  .op-card.na-maquina { border-left-color: var(--text-subtle); }
   .op-card.atrasada { border-left-color: var(--danger); }
   .op-card.justa { border-left-color: var(--warning); }
   .op-card .l1 { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -46,6 +55,7 @@
   .op-card .acoes button { padding: 0 6px; min-height: 0; line-height: 20px; }
   .op-card .acoes .btn-secondary { height: 28px; padding: 0 10px; font-size: var(--fs-sm); }
   .op-card .acoes select { font-size: 11px; padding: 1px 4px; height: auto; max-width: 140px; margin-left: auto; }
+  @media (max-width: 600px) { .gantt-nomes { flex-basis: 160px; } }
 </style>
 
 <div class="page-header">
@@ -67,7 +77,7 @@
 
 <section class="aba" id="aba-programacao">
 <div style="display:flex; align-items:end; gap:var(--space-4); flex-wrap:wrap; margin-bottom:var(--space-4);">
-  <p class="config-desc" style="flex:1; min-width:260px; margin:0;">A fila de cada máquina vira um calendário: a OP que está rodando segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades (na extrusora, pela vazão nominal em kg/h), só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes (na extrusora, de produto ou matriz, mais a purga quando volta para uma cor mais clara). Arraste as OPs para mudar a ordem ou a máquina.</p>
+  <p class="config-desc" style="flex:1; min-width:260px; margin:0;">A fila de cada máquina vira um calendário: a OP que está na máquina segue pelo ritmo real; as próximas pelo ciclo padrão × cavidades (na extrusora, pela vazão nominal em kg/h), só dentro dos turnos, com a troca de molde entre OPs de moldes diferentes (na extrusora, de produto ou matriz, mais a purga quando volta para uma cor mais clara). Arraste as OPs para mudar a ordem ou a máquina.</p>
   <label style="flex:0 0 150px;">Horizonte
     <select id="dias"><option value="7">7 dias</option><option value="14" selected>14 dias</option><option value="30">30 dias</option></select>
   </label>
@@ -80,7 +90,7 @@
   <h2 class="card-titulo">Gráfico de Gantt</h2>
   <div class="gantt" id="gantt"><div class="gantt-nomes" id="gantt-nomes"></div><div class="gantt-scroll"><div class="gantt-tl" id="gantt-tl"></div></div></div>
   <div class="legenda">
-    <span><i class="g-rodando"></i>rodando agora</span><span><i class="g-normal"></i>na fila</span>
+    <span><i class="g-rodando"></i>rodando agora</span><span id="leg-na-maquina" hidden><i class="g-na-maquina"></i>na máquina, sem produzir</span><span><i class="g-normal"></i>na fila</span>
     <span><i class="g-justa"></i>termina a menos de 24 h do prazo</span><span><i class="g-atrasada"></i>termina depois do prazo</span>
     <span><i class="g-setup"></i><span id="leg-setup">troca de molde</span></span><span id="leg-purga" hidden><i class="g-purga"></i>troca com purga (volta para cor mais clara)</span><span id="leg-turno"><i class="g-fora" style="position:static; display:inline-block;"></i>fora de turno</span>
   </div>
@@ -89,7 +99,7 @@
 
 <div class="card">
   <h2 class="card-titulo">Filas por máquina</h2>
-  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está rodando fica no topo e não muda de lugar{% if pode.op_executar and pcp_estado == 'ativo' %}; <em>concluir</em> encerra essa OP{% endif %}. Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde. Na extrusora, <em>ordenar por cor</em> põe a fila do claro ao escuro pelo tom do produto (Configurações → Produtos); voltar para uma cor mais clara soma a purga (<em>PCP: purga</em>).</p>
+  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está na máquina fica no topo e não muda de lugar{% if pode.op_executar and pcp_estado == 'ativo' %}; <em>concluir</em> encerra essa OP{% endif %}. Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde. Na extrusora, <em>ordenar por cor</em> põe a fila do claro ao escuro pelo tom do produto (Configurações → Produtos); voltar para uma cor mais clara soma a purga (<em>PCP: purga</em>).</p>
   <p class="status" id="filas-msg"></p>
   <div class="filas" id="filas"></div>
 </div>
@@ -136,8 +146,13 @@ const dataBR = s => s ? String(s).slice(0, 10).split('-').reverse().join('/') : 
 const HORA = 3600000;
 let dados = null, arrastando = null;
 
+// a máquina agora, com o nome e a cor da Fábrica: a OP pode estar nela sem que ela produza
+const SITUACAO = {produzindo: ['Produzindo', 'ativo'], parada: ['Parada', 'parado'], ociosa: ['Ociosa', 'ocioso'], sem_dados: ['Sem dados', 'erro']};
+const situacao = m => SITUACAO[m.situacao][0] + (m.parada ? ' há ' + dur(m.parada.duracao_s) : '');
+const semProduzir = b => b.rodando && !b.produzindo_em.length;
+
 function classe(b) {
-  if (b.rodando) return 'rodando';
+  if (b.rodando) return semProduzir(b) ? 'na-maquina' : 'rodando';
   if (b.atrasada) return 'atrasada';
   if (b.folga_h != null && b.folga_h < 24) return 'justa';
   return 'normal';
@@ -154,7 +169,7 @@ function dica(b) {
     b.purga ? `Antes dela: troca com purga (volta para cor mais clara, +${dados.purga_min} min)` : '',
     b.unidade === 'KG' ? `Faltam ${num(b.restante, 3)} de ${num(b.quantidade, 3)} kg` : `Faltam ${num(b.restante)} de ${num(b.quantidade)} peças`,
     b.ritmo_h ? `${num(b.ritmo_h, b.unidade === 'KG' ? 1 : 0)} ${b.unidade === 'KG' ? 'kg' : 'peças'}/h (${b.base === 'teorico' ? (b.unidade === 'KG' ? 'vazão nominal' : 'ciclo padrão') : 'ritmo real'}) · ${num(b.horas, 1)} h` : '',
-    b.inicio_ms ? `De ${hora(b.inicio_ms)} até ${hora(b.fim_ms)}` : '', b.prazo ? `Prazo: ${dataBR(b.prazo)}${b.folga_h != null ? ` (folga ${num(b.folga_h, 1)} h)` : ''}` : '',
+    b.inicio_ms ? `De ${hora(b.inicio_ms)} até ${hora(b.fim_ms)}` + (semProduzir(b) ? ', se a máquina voltar agora' : '') : '', b.prazo ? `Prazo: ${dataBR(b.prazo)}${b.folga_h != null ? ` (folga ${num(b.folga_h, 1)} h)` : ''}` : '',
     b.peca ? `Peça do conjunto: molde ${b.peca} (quantidades em peças)` : b.molde_codigo ? `${b.unidade === 'KG' ? 'Matriz' : 'Molde'}: ${b.molde_codigo}` : ''].filter(Boolean).join('\n');
 }
 
@@ -172,10 +187,15 @@ function kpis() {
   $('kpis').innerHTML = st('OPs abertas', r.ops) + st('Terminam atrasadas', r.atrasadas, r.atrasadas ? 'danger' : 'success') +
     st('Sem máquina', r.sem_maquina, r.sem_maquina ? 'warning' : '') + st('Sem ciclo padrão', r.sem_ciclo, r.sem_ciclo ? 'warning' : '') +
     (r.sem_vazao ? st('Sem vazão nominal (kg)', r.sem_vazao, 'warning') : '') +
-    st('Máquina mais carregada (7 dias)', maior ? `${esc(maior.nome)} · ${maior.carga_pct}%` : '—', maior && maior.carga_pct > 100 ? 'danger' : '') +
+    st('Máquina mais carregada (7 dias)', maior && maior.carga_pct ? `${esc(maior.nome)} · ${maior.carga_pct}%` : '—', maior && maior.carga_pct > 100 ? 'danger' : '') +
     st('Calendário', `${dados.com_turnos ? 'turnos' : '24 h'} · troca ${dados.setup_min} min` +
        (ms.some(m => m.tipo === 'extrusora') ? ` · purga ${dados.purga_min} min` : ''));
 }
+
+// a OP que não vira barra: já fez a quantidade ou não dá para calcular quando termina
+const semBarra = m => m.ops.filter(b => !b.inicio_ms).map(b => `<strong>${esc(b.numero)}</strong> ${esc(b.aviso)}`)
+  .concat(m.op_de_outra_fila ? [deOutraFila(m.op_de_outra_fila)] : []);
+const deOutraFila = o => `<strong>${esc(o.numero)}</strong> está nesta máquina${o.fila ? `, na fila da ${esc(o.fila)}` : ''}`;
 
 function gantt() {
   const ini = dados.agora, fim = dados.vista_fim_ms, span = fim - ini, dias = span / (24 * HORA);
@@ -183,7 +203,7 @@ function gantt() {
   const W = Math.round(span / HORA * pxh);
   const x = t => (Math.max(ini, Math.min(fim, t)) - ini) / span * W;
   const ms = dados.maquinas;
-  $('gantt-nomes').innerHTML = '<div></div>' + ms.map(m => `<div title="${esc(m.nome)}"><strong>${esc(m.nome)}</strong><small>${m.ops.length} OP · carga 7 d ${m.carga_pct ?? '—'}%${m.purgas ? ` · ${m.purgas} purga${m.purgas > 1 ? 's' : ''}` : ''}</small></div>`).join('');
+  $('gantt-nomes').innerHTML = '<div></div>' + ms.map(m => `<div title="${esc(m.nome)}: ${situacao(m).toLowerCase()}&#10;Carga: horas programadas nos próximos 7 dias ÷ horas de turno"><strong>${esc(m.nome)}</strong><small><i class="sit sit-${m.situacao}"></i>${m.situacao === 'produzindo' ? '' : SITUACAO[m.situacao][0].toLowerCase() + ' · '}${m.ops.length} OP · carga ${m.carga_pct ?? '—'}%${m.purgas ? ` · ${m.purgas} purga${m.purgas > 1 ? 's' : ''}` : ''}</small></div>`).join('');
   let h = '';
   // eixo de dias
   const d0 = new Date(ini); d0.setHours(0, 0, 0, 0);
@@ -201,10 +221,12 @@ function gantt() {
     if (c < fim) { h += `<div class="g-fora" style="left:${x(c)}px; width:${x(fim) - x(c)}px"></div>`; foras++; }
   }
   $('leg-turno').hidden = !foras;
+  $('leg-na-maquina').hidden = !ms.some(m => m.ops.some(b => semProduzir(b) && b.inicio_ms));
   $('leg-setup').textContent = ms.some(m => m.tipo === 'extrusora') ? 'troca de molde / de produto (extrusora)' : 'troca de molde';
   $('leg-purga').hidden = !ms.some(m => m.purgas);
   ms.forEach((m, i) => {
     h += `<div class="g-linha" style="top:${30 + i * 40}px">`;
+    if (!m.ops.some(b => b.inicio_ms)) h += `<div class="g-texto">${semBarra(m).join(' · ')}</div>`;
     for (const b of m.ops) {
       if (b.setup_ini_ms && b.setup_ini_ms < fim) h += `<div class="g-barra ${b.purga ? 'g-purga' : 'g-setup'}" style="left:${x(b.setup_ini_ms)}px; width:${Math.max(2, x(b.setup_fim_ms) - x(b.setup_ini_ms))}px" title="${b.purga ? 'Troca de produto com purga (volta para cor mais clara)' : m.tipo === 'extrusora' ? 'Troca de produto' : 'Troca de molde'} antes da ${esc(b.numero)}"></div>`;
       if (!b.inicio_ms || b.inicio_ms >= fim) continue;
@@ -220,17 +242,23 @@ function gantt() {
   if (!ms.length) avisos.push('Nenhuma máquina cadastrada.');
   if (dados.resumo.sem_ciclo) avisos.push(`${dados.resumo.sem_ciclo} OP(s) sem ciclo padrão ficam fora do gráfico: cadastre o ciclo no produto ou no molde.`);
   if (dados.resumo.sem_vazao) avisos.push(`${dados.resumo.sem_vazao} OP(s) em kg sem vazão nominal (kg/h) ficam fora do gráfico: cadastre a vazão em Configurações → Extrusoras (OP em kg só tem vazão numa extrusora).`);
+  const ops = {};                                       // a OP de conjunto está em mais de uma fila: conta uma vez, e só com todas as peças
+  ms.forEach(m => m.ops.forEach(b => (ops[b.ordem_id] ??= []).push(b.restante)));
+  const feitas = Object.values(ops).filter(r => r.every(x => x === 0)).length, semQtd = Object.values(ops).filter(r => r.every(x => x == null)).length;
+  if (feitas) avisos.push(feitas > 1 ? `${feitas} OPs já fizeram a quantidade planejada e não ocupam mais tempo.` : '1 OP já fez a quantidade planejada e não ocupa mais tempo.');
+  if (semQtd) avisos.push(semQtd > 1 ? `${semQtd} OPs sem quantidade planejada ficam fora do gráfico: informe a quantidade em Ordens.` : '1 OP sem quantidade planejada fica fora do gráfico: informe a quantidade em Ordens.');
   if (dados.resumo.sem_maquina) avisos.push(`${dados.resumo.sem_maquina} OP(s) sem máquina: arraste para a fila de uma máquina.`);
   $('gantt-aviso').textContent = avisos.join(' ');
 }
 
-function cartao(b) {
+function cartao(b, m) {
   const cls = classe(b), mover = PODE_MUDAR && !b.rodando;
-  const chips = (b.rodando ? '<span class="chip chip-ok">rodando</span>' : '') + (b.atrasada ? '<span class="chip chip-critico">atrasa</span>' : '') +
+  const chips = (semProduzir(b) ? '<span class="chip" title="A OP está aberta nesta máquina, que não está produzindo agora">na máquina</span>'
+      : b.rodando ? `<span class="chip chip-ok">rodando${m && b.produzindo_em.includes(m.nome) ? '' : ' em ' + esc(b.produzindo_em.join(', '))}</span>` : '') + (b.atrasada ? '<span class="chip chip-critico">atrasa</span>' : '') +
     (b.aviso && b.aviso !== 'sem máquina' ? `<span class="chip ${b.restante === 0 ? 'chip-ok' : 'chip-alerta'}">${esc(b.aviso)}</span>` : '') +
     (b.purga ? '<span class="chip chip-alerta" title="Volta para uma cor mais clara: a troca antes dela leva a purga">purga</span>' : '');
   const quanto = [b.restante && 'faltam ' + fmtQtd(b.restante, b.unidade, true), b.horas != null && num(b.horas, 1) + ' h',
-    b.fim_ms && 'fim ' + hora(b.fim_ms), b.prazo && 'prazo ' + dataBR(b.prazo)].filter(Boolean).join(' · ');
+    b.fim_ms && 'fim ' + hora(b.fim_ms) + (semProduzir(b) ? ' se voltar agora' : ''), b.prazo && 'prazo ' + dataBR(b.prazo)].filter(Boolean).join(' · ');
   const opcoes = '<option value="">mover para…</option>' + dados.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('') + '<option value="sem">sem máquina</option>';
   return `<li class="op-card ${cls}" data-id="${b.ordem_id}" data-rodando="${b.rodando ? 1 : 0}" draggable="${mover}" title="${esc(dica(b))}">
     <div class="l1"><strong>${esc(b.numero)}</strong>${b.peca ? ` <span class="chip" title="Peça do conjunto">${esc(b.peca)}</span>` : ''}${chips}</div>
@@ -240,13 +268,19 @@ function cartao(b) {
     ${b.rodando && PODE_CONCLUIR ? `<div class="acoes"><button type="button" class="btn-secondary" data-concluir="${b.ordem_id}">concluir</button></div>` : ''}</li>`;
 }
 
+// quando a fila da máquina acaba; sem nenhuma barra não há hora para dizer
+function livre(m) {
+  if (m.ops.some(b => b.fim_ms)) return 'livre ' + hora(m.fim_ms) + (m.ops.some(b => b.fim_ms && semProduzir(b)) ? ' se voltar agora' : '');
+  return m.op_de_outra_fila || m.ops.some(b => b.restante !== 0) ? 'sem previsão' : 'livre';
+}
+
 function filas() {
-  const cols = dados.maquinas.map(m => ({id: m.id, nome: m.nome, ops: m.ops, extr: m.tipo === 'extrusora',
-    info: (m.fim_ms ? `livre ${hora(m.fim_ms)}` : 'livre') + (m.purgas ? ` · ${m.purgas} purga${m.purgas > 1 ? 's' : ''}` : '')}));
+  const cols = dados.maquinas.map(m => ({id: m.id, nome: m.nome, ops: m.ops, extr: m.tipo === 'extrusora', maq: m,
+    info: livre(m) + (m.purgas ? ` · ${m.purgas} purga${m.purgas > 1 ? 's' : ''}` : '')}));
   cols.push({id: '', nome: 'Sem máquina', ops: dados.sem_maquina, info: dados.sem_maquina.length ? 'escolha uma máquina' : ''});
-  $('filas').innerHTML = cols.map(c => `<div class="fila" data-maq="${c.id}"><h3>${esc(c.nome)} <small>${esc(c.info)}</small></h3>
-    ${PODE_MUDAR && c.extr && c.ops.filter(b => !b.rodando).length > 1 ? `<button type="button" class="btn-link" data-ordenar-cor="${c.id}" style="align-self:flex-start; margin:0 4px 6px;" title="Do claro ao escuro pelo tom do produto, a partir da cor que está rodando">ordenar por cor (claro → escuro)</button>` : ''}
-    <ol>${c.ops.map(cartao).join('') || '<li class="hint" style="padding:6px;">vazia</li>'}</ol></div>`).join('');
+  $('filas').innerHTML = cols.map(c => `<div class="fila" data-maq="${c.id}"><h3><span>${esc(c.nome).replace(/_/g, '_<wbr>')}</span>${c.maq ? `<span class="live-status-badge live-${SITUACAO[c.maq.situacao][1]}" title="${esc(c.maq.parada ? c.maq.parada.motivo : '')}">${situacao(c.maq)}</span>` : ''}</h3><small>${esc(c.info)}</small>
+    ${PODE_MUDAR && c.extr && c.ops.filter(b => !b.rodando).length > 1 ? `<button type="button" class="btn-link" data-ordenar-cor="${c.id}" style="align-self:flex-start; margin:0 4px 6px;" title="Do claro ao escuro pelo tom do produto, a partir da cor que está na máquina">ordenar por cor (claro → escuro)</button>` : ''}
+    <ol>${c.maq && c.maq.op_de_outra_fila ? `<li class="hint" style="padding:6px;">${deOutraFila(c.maq.op_de_outra_fila)}</li>` : ''}${c.ops.map(b => cartao(b, c.maq)).join('') || (c.maq && c.maq.op_de_outra_fila ? '' : '<li class="hint" style="padding:6px;">vazia</li>')}</ol></div>`).join('');
   document.querySelectorAll('[data-ordenar-cor]').forEach(bt => bt.onclick = () => ordenarCor(+bt.dataset.ordenarCor));
   document.querySelectorAll('[data-concluir]').forEach(bt => bt.onclick = () => concluir(+bt.dataset.concluir));
   if (!PODE_MUDAR) return;
@@ -288,7 +322,7 @@ async function concluir(ordemId) {
 
 async function ordenarCor(maquinaId) {
   const m = dados.maquinas.find(x => x.id === maquinaId);
-  if (!confirm(`Reordenar a fila da ${m ? m.nome : 'extrusora'} do claro ao escuro?\n\nA OP que está rodando fica no topo e dá a cor de partida. O mesmo produto fica junto e, no mesmo tom, vai antes o prazo mais cedo. OPs de produto sem tom de cor vão para o fim.`)) return;
+  if (!confirm(`Reordenar a fila da ${m ? m.nome : 'extrusora'} do claro ao escuro?\n\nA OP que está na máquina fica no topo e dá a cor de partida. O mesmo produto fica junto e, no mesmo tom, vai antes o prazo mais cedo. OPs de produto sem tom de cor vão para o fim.`)) return;
   $('filas-msg').textContent = 'Ordenando…';
   try {
     const d = await post('/api/mes/pcp/ordenar-cor', {maquina_id: maquinaId});

@@ -685,14 +685,22 @@ setor fabril: faturamento, financeiro, fiscal e RH ficam fora.
 Em Ordens se criam e se editam as OPs (*Onde se planeja e onde se executa*, seção 3). A
 Programação transforma a fila de cada máquina num calendário:
 
-- Ordem da fila: a OP que está rodando primeiro (não muda de lugar nem de
+- Ordem da fila: a OP que está na máquina primeiro (não muda de lugar nem de
   máquina); depois as demais pela prioridade, que o PCP define arrastando os
   cartões (ou ▲ ▼ / "mover para…"). Mudar de fila troca a máquina da OP e fica
   no histórico dela como *replanejada*.
-- O cartão da OP que está rodando tem o botão **concluir** (permissão *Executar OP*), o mesmo
+- **Situação da máquina**: o alto de cada fila mostra se a máquina está produzindo, parada (e há
+  quanto tempo), ociosa ou sem dados, pela mesma regra da Fábrica e da TV. A OP que está na
+  máquina só aparece como **rodando** enquanto a máquina produz. Com ela parada, ociosa ou sem
+  dados, a OP aparece como **na máquina**, e o fim previsto vale *se a máquina voltar agora*.
+  A OP que está em duas máquinas fica na fila da primeira; a outra mostra *está nesta máquina,
+  na fila da …*.
+- O cartão da OP que está na máquina tem o botão **concluir** (permissão *Executar OP*), o mesmo
   da lista de ordens. A OP que já fez o planejado aparece com **quantidade atingida** e não
   ocupa mais tempo na fila (ver *Quando a OP termina*, seção 3).
-- Duração: OP rodando pelo ritmo real (o mesmo da previsão de término); as
+- **Máquina sem nenhuma barra no Gantt**: a linha dela mostra o número da OP e o motivo, como
+  *quantidade atingida*, *sem quantidade* (informe a quantidade em Ordens) ou *sem ciclo padrão*.
+- Duração: a OP que está na máquina, pelo ritmo real (o mesmo da previsão de término); as
   próximas por `3600 ÷ ciclo padrão × cavidades` (do molde, se tiver) — na
   **extrusora**, kg que faltam ÷ vazão nominal do produto nela (sem vazão própria,
   a padrão da extrusora). Sem ciclo padrão (ou sem vazão nominal, em kg) a OP fica
@@ -708,16 +716,19 @@ Programação transforma a fila de cada máquina num calendário:
   Configurações → Coleta MES, padrão 60 min): barra listrada laranja no Gantt, chip
   "purga" no cartão e "N purgas" no cabeçalho da fila. O botão **ordenar por cor
   (claro → escuro)** da fila da extrusora grava a ordem a partir da cor que está
-  rodando: o mesmo produto dela primeiro, os tons iguais ou mais escuros, e uma
+  na máquina: o mesmo produto dela primeiro, os tons iguais ou mais escuros, e uma
   volta só para os mais claros; no mesmo tom, mesmo produto e matriz ficam juntos e
   o prazo mais cedo vai antes; OP de produto sem tom vai para o fim. Depois dá para
   arrastar à vontade. Na injetora a cor não muda nada.
 - A **extrusora só recebe OP em kg**: pela tela (nova OP, editar, mover no PCP), OP
   de produto em peças não vai para ela; a que vier do ERP aparece marcada
   "produto em peças numa extrusora", fora do Gantt.
-- Cores do Gantt: verde rodando, azul na fila, laranja termina a menos de 24 h do
-  prazo, vermelho termina depois do prazo (`data_fim_prev` da OP).
+- Cores do Gantt: verde rodando, só o contorno tracejado na máquina sem produzir, azul na
+  fila, laranja termina a menos de 24 h do prazo, vermelho termina depois do prazo
+  (`data_fim_prev` da OP).
 - **Carga**: horas programadas nos próximos 7 dias ÷ horas de turno no período.
+- A OP de conjunto aparece na fila de cada máquina das peças dela, e conta uma vez só em
+  *OPs abertas* e em *Terminam atrasadas*.
 
 **Pedidos** (aba **Pedidos** da Gestão, permissão *Pedidos*):
 

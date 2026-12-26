@@ -277,7 +277,7 @@ function grade() {
     const daOp = op ? fmtQtd(op.boas, op.unidade) + (op.quantidade ? ' / ' + fmtQtd(op.quantidade, op.unidade) : '') : '';
     const dividida = op && op.aqui.boas !== op.boas;      // a OP também rodou em outra máquina
     return `<div class="live-card live-card-${LIVE[m.status]}">
-      <div class="live-card-head"><div><div class="live-card-name">${esc(m.nome)}</div>
+      <div class="live-card-head"><div><div class="live-card-name">${esc(m.nome).replace(/_/g, '_<wbr>')}</div>
         <div class="live-card-label">${op ? 'OP ' + esc(op.numero) : 'sem OP'}</div></div>
         <span class="live-status-badge live-${LIVE[m.status]}">${ROTULO[m.status]}</span></div>
       <div class="live-card-val">${ex ? `${ex.rpm == null ? '—' : num(Math.round(ex.rpm))}<span class="live-card-unit">rpm</span>`

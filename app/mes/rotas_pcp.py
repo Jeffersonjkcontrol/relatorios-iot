@@ -24,7 +24,7 @@ def registrar_paginas(app, templates, tctx) -> None:
 
 @router.get("/api/mes/pcp", dependencies=[Depends(modulos.exigir("pcp"))])
 def api_programacao(dias: int = 14, user: User = Depends(require_perm("op_planejar"))):
-    return pcp.programar(dias_vista=dias)
+    return pcp.com_situacao(pcp.programar(dias_vista=dias))
 
 
 @router.post("/api/mes/pcp/ordenar-cor", dependencies=[Depends(modulos.exigir("pcp", escrita=True))])

@@ -732,21 +732,24 @@ def t_operadores(user, periodo: str = "", inicio: str = "", fim: str = "", maqui
     "pcp_programacao", "Programação (PCP)",
     "Programação do PCP por máquina para os próximos 14 dias: fila de OPs na ordem, início e fim previstos "
     "(respeitando turnos e troca de molde; na extrusora, a purga quando volta para uma cor mais clara), horas, "
-    "ritmo, cor e tom do produto (0 claro a 9 escuro) e se termina depois da entrega (folga em horas).",
+    "ritmo, cor e tom do produto (0 claro a 9 escuro) e se termina depois da entrega (folga em horas). Traz a "
+    "situacao de cada máquina agora: a OP em produção pode estar numa máquina parada, e aí a previsão conta como "
+    "se ela voltasse agora (produzindo_em vazio = nada sai dessa OP neste momento).",
     {**P_MAQUINA}, modulo="pcp", perms=("op_planejar",))
 def t_pcp(user, maquina: str = "") -> dict:
     from app.mes import pcp
     m = _maquina(maquina)
-    prog = pcp.programar()
-    campos = ("numero", "status", "produto", "molde_codigo", "cliente", "pedido", "quantidade", "boas", "restante",
-              "prazo", "setup_ini_ms", "setup_fim_ms", "inicio_ms", "fim_ms", "horas", "ritmo_h", "atrasada",
-              "folga_h", "aviso", "cor", "cor_tom", "purga")
+    prog = pcp.com_situacao(pcp.programar())
+    campos = ("numero", "status", "produzindo_em", "produto", "molde_codigo", "cliente", "pedido", "quantidade",
+              "boas", "restante", "prazo", "setup_ini_ms", "setup_fim_ms", "inicio_ms", "fim_ms", "horas", "ritmo_h",
+              "atrasada", "folga_h", "aviso", "cor", "cor_tom", "purga")
     maqs = []
     for q in prog.get("maquinas", []):
         if m and q.get("id") != m["id"]:
             continue
         maqs.append({"maquina": f'{q.get("codigo")} – {q.get("nome")}', "tipo": q.get("tipo"),
-                     "purgas": q.get("purgas"), "ops": [{k: o.get(k) for k in campos} for o in q.get("ops", [])]})
+                     "situacao": q["situacao"], "parada": q["parada"], "purgas": q.get("purgas"),
+                     "ops": [{k: o.get(k) for k in campos} for o in q.get("ops", [])]})
     return {"troca_de_molde_min": prog.get("setup_min"), "purga_min": prog.get("purga_min"),
             "respeita_turnos": prog.get("com_turnos"), "maquinas": maqs}
 

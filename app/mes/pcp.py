@@ -17,13 +17,15 @@ Como a programação é calculada (sempre na hora, nada fica gravado além da fi
 - O tempo só corre dentro dos turnos cadastrados (sem turnos: 24 h por dia).
   Paradas não planejadas não entram: a previsão é o "se tudo correr bem".
 - Atrasada = termina depois do fim do dia do prazo (data_fim_prev da OP).
+- `rodando` = a OP está aberta na máquina. Se a máquina produz agora é outra coisa, e quem
+  diz é `com_situacao`, com o mesmo estado da Fábrica e da TV.
 """
 from __future__ import annotations
 
 from bisect import bisect_right
 from datetime import timedelta
 
-from app.mes import cadastros, config, ordens, previsao, tempo, unidades
+from app.mes import cadastros, config, ordens, previsao, producao, tempo, unidades
 from app.mes import ritmo as nominal
 from app.mes.db import agora_ms, get_conn
 from app.modulos import registro as modulos
@@ -143,7 +145,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
 
     semana = (agora, agora + 7 * DIA_MS)
     disp_semana = cal.disponivel(*semana)
-    resultado, sem_maquina, atrasadas, sem_ciclo, sem_vazao = [], [], 0, 0, 0
+    resultado, sem_maquina, atrasadas, sem_ciclo, sem_vazao = [], [], set(), 0, 0
     for m in maquinas + [None]:
         mid = m["id"] if m else None
         fila = sorted(filas.get(mid, []), key=chave)
@@ -210,7 +212,8 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             if prazo:
                 b["atrasada"] = b["fim_ms"] > prazo
                 b["folga_h"] = round((prazo - b["fim_ms"]) / HORA_MS, 1)
-                atrasadas += b["atrasada"]
+                if b["atrasada"]:
+                    atrasadas.add(o["id"])
         if m is None:
             sem_maquina = barras
             continue
@@ -225,8 +228,35 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             "purga_min": purga_ms // 60_000, "com_turnos": bool(turnos),
             "janelas": [list(j) for j in janelas_de_trabalho(agora, vista_fim, turnos)] if turnos else [],
             "maquinas": resultado, "sem_maquina": sem_maquina,
-            "resumo": {"ops": sum(len(m["ops"]) for m in resultado) + len(sem_maquina), "atrasadas": atrasadas,
+            # a OP de conjunto está em mais de uma fila, e é uma só
+            "resumo": {"ops": len({o["id"] for o in ops}), "atrasadas": len(atrasadas),
                        "sem_maquina": len(sem_maquina), "sem_ciclo": sem_ciclo, "sem_vazao": sem_vazao}}
+
+
+def com_situacao(prog: dict) -> dict:
+    """A programação com a situação de cada máquina agora, a mesma da Fábrica e da TV. A OP pode estar na
+    máquina com ela parada: nada sai dela, e a previsão conta como se voltasse agora."""
+    estados = {e["id"]: e for e in producao.estado_maquinas()}
+    nomes = {m["id"]: m["nome"] for m in prog["maquinas"]}
+    fila = {b["ordem_id"]: m["nome"] for m in prog["maquinas"] for b in m["ops"] if not b["peca"]}
+    produzindo: dict[int, list[int]] = {}                       # OP -> máquinas em que ela sai agora
+    for e in estados.values():
+        if e["op"] and e["status"] == "produzindo" and e["id"] in nomes:
+            produzindo.setdefault(e["op"]["id"], []).append(e["id"])
+    for m in prog["maquinas"]:
+        e = estados.get(m["id"]) or {"status": "sem_dados", "parada": None, "op": None}
+        op, parada = e["op"], e["parada"]
+        m["situacao"] = e["status"]
+        m["parada"] = {"motivo": parada["nome"], "duracao_s": parada["duracao_s"]} if parada else None
+        # a OP aberta em duas máquinas fica só na fila da primeira
+        m["op_de_outra_fila"] = {"numero": op["numero"], "fila": fila.get(op["id"])} \
+            if op and all(b["ordem_id"] != op["id"] for b in m["ops"]) else None
+    # em "sem máquina" também: a OP pode estar aberta numa máquina que saiu do MES
+    for mid, itens in [*((m["id"], m["ops"]) for m in prog["maquinas"]), (None, prog["sem_maquina"])]:
+        for b in itens:
+            onde = produzindo.get(b["ordem_id"], []) if b["rodando"] else []
+            b["produzindo_em"] = [nomes[i] for i in onde if not b["peca"] or i == mid]
+    return prog
 
 
 def _parte(o: dict, l: dict, rodando_ms: int | None) -> dict:
