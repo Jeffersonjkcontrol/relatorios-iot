@@ -386,7 +386,7 @@
       <label>Chave de API ADMIN, para o nome no painel
         <input id="maq-chave" autocomplete="off" spellcheck="false" placeholder="ag_…" style="-webkit-text-security: disc; max-width: 520px;"></label>
       <p class="hint" style="margin-top:var(--space-2);"><span id="maq-sem"></span> O Nexus cria esse acesso sozinho, mas a plataforma só deixa com uma chave ADMIN:
-        lá, em <strong>Segurança &amp; API</strong>, gere uma com o nível <strong>ADMIN (Total)</strong> e cole aqui. Ela é usada na hora e não fica guardada; depois pode ser excluída na plataforma. Sem ela a máquina entra do mesmo jeito, só não recebe o nome.</p>
+        lá, em <strong>Segurança &amp; API</strong>, gere uma com o nível <strong>ADMIN (Total)</strong> e cole aqui. Ela é usada na hora e não fica guardada; depois pode ser excluída na plataforma. Sem ela a máquina entra do mesmo jeito, só não recebe o nome nem o aviso de OP completa.</p>
     </div>
     <div class="actions">
       <button type="button" class="btn-primary" id="btn-maquinas" disabled>Salvar</button>
@@ -408,10 +408,10 @@
   </div>
   <div class="card">
     <h2 class="card-titulo">Nome no painel (crachá)</h2>
-    <p class="config-desc">Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome cadastrado em <strong>Funcionários</strong>. O acesso a cada painel é criado na lista de máquinas, acima: marque a máquina e cole a chave ADMIN no campo que aparece embaixo da lista.</p>
+    <p class="config-desc">Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome cadastrado em <strong>Funcionários</strong>. Pelo mesmo acesso ele avisa o painel quando a OP da máquina chega à quantidade planejada, e o painel mostra se o firmware dele já tiver esse aviso. O acesso a cada painel é criado na lista de máquinas, acima: marque a máquina e cole a chave ADMIN no campo que aparece embaixo da lista.</p>
     <p class="error" id="cracha-travado" hidden>A coleta está travada neste computador (MES_COLETOR=0): nenhum painel é atendido.</p>
     <div class="table-wrap"><table class="moldes-table"><thead><tr>
-      <th>Painel</th><th>Situação</th><th>Último crachá</th><th class="num">Respondidos</th><th class="num">Sem cadastro</th><th></th>
+      <th>Painel</th><th>Situação</th><th>Último crachá</th><th class="num">Respondidos</th><th class="num">Sem cadastro</th><th>Último aviso de OP</th><th></th>
     </tr></thead><tbody id="tab-cracha"></tbody></table></div>
     <p class="status" id="cracha-msg" style="margin-top:var(--space-2);"></p>
     <details class="oee-formula"><summary>Cadastrar um painel à mão, ou trocar o servidor MQTT</summary>
@@ -766,7 +766,7 @@
   $('maq-chave').oninput = selecao;
   $('btn-maquinas').onclick = async () => {
     const entra = entram(), sai = saem(), chave = $('maq-acesso').hidden ? '' : $('maq-chave').value.trim();
-    if (sai.length && !confirm(`Tirar do MES: ${sai.map(d => d.name).join(', ')}?\n\nSai dos painéis, a OP que estiver rodando fica pausada e o painel deixa de receber o nome. O histórico fica guardado.`)) return;
+    if (sai.length && !confirm(`Tirar do MES: ${sai.map(d => d.name).join(', ')}?\n\nSai dos painéis, a OP que estiver rodando fica pausada e o painel deixa de receber o nome e o aviso de OP completa. O histórico fica guardado.`)) return;
     $('btn-maquinas').disabled = true; erroMaquinas([]);
     $('maq-msg').textContent = chave ? 'Criando o acesso ao crachá na plataforma…' : 'Salvando…';
     try {
@@ -798,15 +798,16 @@
     paineis = Object.fromEntries(d.paineis.map(p => [p.label, p]));
     selecao();
     $('tab-cracha').innerHTML = d.paineis.map(p => {
-      const u = p.ultimo;
+      const u = p.ultimo, a = p.aviso;
       return `<tr><td><code>${esc(p.label)}</code>${p.usuario ? `<br><span class="hint">usuário ${esc(p.usuario)}</span>` : ''}</td>
         <td>${chipCracha(p)}${p.detalhe ? `<br><span class="hint">${esc(p.detalhe)}${p.desde_ms ? ` Desde ${quando(p.desde_ms)}.` : ''}</span>` : ''}</td>
         <td>${u ? `${quando(u.ts_ms)}<br><span class="hint">${esc(u.matricula)} · ${u.encontrado ? 'nome enviado' : 'sem cadastro'}</span>` : '—'}</td>
         <td class="num">${num(p.respondidos)}</td><td class="num">${num(p.sem_cadastro)}</td>
+        <td>${a ? `${quando(a.ts_ms)}<br><span class="hint">OP ${esc(a.op)} · ${a.completa ? 'completa, ' : ''}${num(a.boas)} de ${num(a.planejado)}</span>` : '—'}</td>
         <td style="text-align:right;"><button class="btn-link" data-cracha="${p.id}" data-nome="${esc(p.label)}">remover</button></td></tr>`;
-    }).join('') || '<tr><td colspan="6" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum painel cadastrado.</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="hint" style="padding:var(--space-4); text-align:center;">Nenhum painel cadastrado.</td></tr>';
     document.querySelectorAll('[data-cracha]').forEach(b => b.onclick = async () => {
-      if (!confirm(`Remover o painel "${b.dataset.nome}"? Ele deixa de receber o nome, e o token sai do Nexus.`)) return;
+      if (!confirm(`Remover o painel "${b.dataset.nome}"? Ele deixa de receber o nome e o aviso de OP completa, e o token sai do Nexus.`)) return;
       await envia('/api/mes/cracha/paineis/' + b.dataset.cracha, null, 'DELETE'); cracha();
     });
   }

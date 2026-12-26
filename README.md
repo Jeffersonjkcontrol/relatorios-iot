@@ -23,7 +23,7 @@ app/
 ├── paradas.py              # tela Paradas e PDF, com as mesmas duas origens
 ├── clients/
 │   ├── nexus.py            # cliente NEXUS CORE (Bearer ag_...), nuvem ou local
-│   ├── mqtt.py             # MQTT minimo, so para o nome no painel
+│   ├── mqtt.py             # MQTT minimo, so para os paineis (nome e OP completa)
 │   └── __init__.py         # factory make_client(platform)
 ├── mes/                    # MES: coleta, ordens, paradas, OEE, lotes (docs/MES.md)
 ├── reports/

@@ -51,7 +51,7 @@ Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat
 | **jkcontrol.online** (NEXUS CORE) | `https://jkcontrol.online` | header `Authorization: Bearer ag_...` |
 | **Plataforma local**: a mesma, instalada na rede da fábrica | o endereço que se abre no navegador, ex.: `http://192.168.0.10:8080` | token `ag_...` criado nela |
 
-É uma origem por instalação. O endereço em uso aparece no topo das telas. O app só lê pela API (`/api/devices`, `/api/devices/data`, `/api/devices/<d>/variables/<v>/data`); a única coisa que publica é o nome no painel, por MQTT ([docs/MES.md](docs/MES.md), seção 4a).
+É uma origem por instalação. O endereço em uso aparece no topo das telas. O app só lê pela API (`/api/devices`, `/api/devices/data`, `/api/devices/<d>/variables/<v>/data`); só publica, por MQTT, o nome do crachá e o aviso de OP completa nos painéis ([docs/MES.md](docs/MES.md), seções 4a e 4b).
 
 ---
 
@@ -79,7 +79,7 @@ relatorios_ubidots/
 │   │
 │   ├── clients/                   # acesso à plataforma
 │   │   ├── nexus.py               # API do NEXUS CORE (jkcontrol.online ou local) + retry
-│   │   ├── mqtt.py                # MQTT mínimo, só para o nome no painel
+│   │   ├── mqtt.py                # MQTT mínimo, só para os painéis (nome e OP completa)
 │   │   └── base.py                # formato de uma leitura
 │   │
 │   ├── reports/                   # geração PDF/CSV (reportlab)
@@ -1238,9 +1238,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.22.6 — Dezembro/2026
+**Versão da documentação:** 1.23.0 — Dezembro/2026
 
 ### Changelog
+
+- **1.23.0** — **OP completa no painel**: quando a OP da máquina chega à quantidade planejada, o Nexus avisa o painel dela por MQTT (`op_completa`), pelo mesmo acesso do nome do crachá. O aviso leva o número da OP, a quantidade planejada e as peças boas. Se um refugo lançado depois ou uma quantidade maior deixar a OP incompleta de novo, o painel também fica sabendo. O aviso se repete quando o painel volta de uma queda e quando o cartão da OP passa de novo. Cada máquina de um conjunto é avisada pela peça dela. Ele segue a contagem, que o painel publica a cada 15 minutos. A tabela dos painéis, em Configurações → Coleta MES, mostra o último aviso de cada um. O painel só mostra o aviso com um firmware que trate `op_completa`; o 2.6.0 ainda ignora. Detalhes em [docs/MES.md](docs/MES.md) (seção 4b)
 
 - **1.22.6** — **Quantidade atingida**: a OP que fez a quantidade planejada agora avisa na lista de ordens e no cartão da máquina (Fábrica, Ao vivo e TV), com a barra em verde. Antes a barra só parava em 100%, e 99,96% já aparecia como 100%. A OP continua contando até o cartão da próxima passar na máquina ou alguém concluir. **Encerradas com o dia**: a aba diz se a OP foi concluída ou cancelada e quando, da última para a primeira. **Concluir no PCP**: o botão fica no cartão da OP que está rodando. A pergunta, lá e em Ordens, passa a dizer o que falta, em que máquinas a OP roda e que o próximo ciclo reabre a OP se a máquina continuar com o cartão dela. A lista de ordens se atualiza sozinha a cada 30 s. Detalhes em [docs/MES.md](docs/MES.md) (Quando a OP termina)
 

@@ -16,7 +16,7 @@ relatorios_ubidots/
 │   │   ├── __init__.py     # make_client(platform_id) -> PlatformClient (Protocol)
 │   │   ├── base.py         # ValuePoint (uma leitura) e datas
 │   │   ├── nexus.py        # NexusCoreClient: Bearer ag_..., /api/devices array, variaveis embutidas
-│   │   └── mqtt.py         # MQTT minimo, so para o nome no painel (app/mes/cracha.py)
+│   │   └── mqtt.py         # MQTT minimo, so para os paineis: nome e OP completa (app/mes/cracha.py)
 │   ├── reports/
 │   │   ├── csv_report.py   # UTF-8 BOM, ; separator, colunas ctx.<chave> separadas + valor_convertido
 │   │   └── pdf_report.py   # reportlab, landscape se tem context, formato BR para numeros

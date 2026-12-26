@@ -27,7 +27,7 @@ import httpx
 
 from app.clients import make_client
 from app.config import settings
-from app.mes import cadastros, config, ingestao, ordens
+from app.mes import cadastros, config, cracha, ingestao, ordens
 from app.mes.db import agora_ms, get_conn
 from app.mes.ingestao import Opcoes, Ponto, Resumo
 
@@ -86,7 +86,8 @@ class Coletor:
             intervalo = max(15, config.get_int("intervalo_s", 60))
             self._acordar.clear()        # quem acordar durante a passada ganha outra em seguida
             try:
-                await self.passada()
+                if await self.passada():
+                    await cracha.respondedor.conferir_ops()
                 await self._estoque()
                 await self._faxina()
             except asyncio.CancelledError:

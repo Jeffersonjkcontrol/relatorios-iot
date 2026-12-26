@@ -187,7 +187,7 @@ Estados: planejada → liberada → em produção ⇄ pausada → concluída (ou
 
 Chegar à quantidade planejada **não encerra** a OP. Ela segue em produção e contando, com o
 aviso **quantidade atingida** na lista de ordens, no cartão da máquina (Fábrica, Ao vivo e TV)
-e no PCP. Só peça boa conta: um refugo lançado depois pode tirar o aviso. A OP sem quantidade,
+e no PCP. O painel da máquina também recebe o aviso (seção 4b). Só peça boa conta: um refugo lançado depois pode tirar o aviso. A OP sem quantidade,
 como a que nasceu do cartão, só avisa depois que completarem o cadastro. O percentual chega a
 100% só com a quantidade feita; antes disso, o máximo é 99,9%.
 
@@ -328,7 +328,8 @@ Para testar há uma lista pronta, com 30 nomes fictícios, em
 
 Quando alguém passa o crachá num painel 43B, o Nexus responde na hora com o nome
 cadastrado em **Configurações → Funcionários**, e o painel mostra o nome no lugar da
-matrícula. A coleta só lê; esta é a única parte do Nexus que publica em MQTT.
+matrícula. A coleta só lê: em MQTT, o Nexus só publica este nome e o aviso de OP completa
+(seção 4b).
 
 | | Tópico | Corpo |
 |---|---|---|
@@ -388,8 +389,56 @@ O que saber antes de ligar:
   no `mes.db` e vai junto no backup.
 - **Só uma instalação do Nexus atende cada painel.** Duas ligadas à mesma conta respondem as
   duas, cada uma com o seu cadastro de funcionários.
-- `MES_COLETOR=0` também desliga o nome no painel. Usar sempre que o banco for copiado
+- `MES_COLETOR=0` também desliga o nome no painel e o aviso de OP. Usar sempre que o banco for copiado
   para outro computador: com o mesmo cadastro, um derrubaria a conexão do outro.
+
+---
+
+## 4b. OP completa no painel
+
+Quando a OP da máquina chega à quantidade planejada, o Nexus avisa o painel dela, pelo mesmo
+acesso do nome (seção 4a). No Nexus não há o que ligar: o painel que está **Conectado** já
+recebe. Para mostrar o aviso, o firmware do painel precisa tratar `op_completa`. O 2.6.0 ainda
+não trata, e ignora.
+
+| | Tópico | Corpo |
+|---|---|---|
+| A OP está completa | `v1.6/devices/<painel>/op_completa` | `{"value": 1, "context": {"op_rfid": "1234", "planejado": 500, "boas": 500}}` |
+| Ainda não está, ou deixou de estar | `v1.6/devices/<painel>/op_completa` | `{"value": 0, "context": {"op_rfid": "1234", "planejado": 500, "boas": 120}}` |
+
+O `value` é a situação da OP, não um evento, e o mesmo aviso pode chegar mais de uma vez. O
+Nexus manda:
+
+- **na hora**, quando um cartão de OP passa no painel, mesmo que seja o da OP que já está lá,
+  e outra vez na coleta seguinte, já com as peças que o painel publicou ao ler o cartão;
+- **na coleta seguinte** (de minuto em minuto), quando a OP completa, quando deixa de estar
+  completa (refugo lançado depois, quantidade aumentada), quando a quantidade planejada muda e
+  quando a máquina troca de OP;
+- **na coleta seguinte também**, quando o painel ou o Nexus volta de uma queda. Se o painel
+  estava fora quando a OP completou, é assim que ele fica sabendo.
+
+As regras:
+
+- `boas` é o que foi produzido, menos o refugo: a mesma conta das telas.
+- OP em mais de uma máquina: soma todas, e todas são avisadas.
+- OP de conjunto: cada máquina é avisada quando a **peça dela** chega à quantidade, mesmo que
+  faltem as outras. `planejado` e `boas` são os dessa peça.
+- OP sem quantidade planejada não tem aviso. É o caso da que nasceu do cartão, até alguém
+  completar o cadastro.
+- O número da OP vai como o cartão o trouxe. O painel compara com o último cartão de OP que
+  leu e descarta o aviso de outra: é o que acontece se a OP foi iniciada pela tela numa
+  máquina que está com outro cartão.
+- O aviso não encerra a OP (seção 3) e nunca é retido.
+
+**Quanto tempo leva.** O aviso segue a contagem oficial, e o painel publica o contador a cada
+15 minutos: ele pode sair até 16 minutos depois da última peça. O Nexus não adianta a conta
+pelos ciclos, porque com o contador travado por um cartão de máquina o painel publica o ciclo e
+não conta a peça. Quem pode adiantar é o firmware: com o `planejado` e o `boas` que recebe
+quando o cartão passa, ele sabe quantas peças faltam e publica o contador assim que elas saem.
+O Nexus confirma em até 1 minuto.
+
+A coluna **Último aviso de OP**, em Configurações → Coleta MES, mostra o que cada painel
+recebeu por último, e quando.
 
 ---
 
@@ -1215,14 +1264,15 @@ app/mes/
   ficha.py             ficha técnica e roteiro
   estoque.py           livro de movimentos, baixa pela produção, empenho
   integracao.py        chaves, CSV, webhooks
-  cracha.py            nome no painel: responde o crachá por MQTT, uma conexão por painel (seção 4a)
+  cracha.py            painéis por MQTT, uma conexão por painel: o nome do crachá (seção 4a) e a entrega do aviso de OP
+  op_completa.py       a situação da OP de cada máquina e o aviso para o painel dela (seção 4b)
   rotas_cracha.py      /api/mes/cracha (Configurações → Coleta MES)
   api.py               /api/v1 (ERP)      rotas.py   /api/mes/* (telas)
   rotas_gestao.py      /gestao e /api/mes/{clientes,fornecedores,fichas,estoque}
 app/cadastros.py       legenda dos cartões RFID (fica em ai_history.db)
 app/mes/lista_legenda.py  lê, confere e grava a lista de funcionários ou de paradas vinda de um CSV
 app/clients/nexus.py   cliente da API do jkcontrol.online ou da plataforma local (só leitura, menos criar o acesso ao crachá)
-app/clients/mqtt.py    cliente MQTT 3.1.1 mínimo, em asyncio (só o que o nome no painel usa)
+app/clients/mqtt.py    cliente MQTT 3.1.1 mínimo, em asyncio (só o que os painéis usam)
 ```
 
 - **Migrações**: nunca editar uma já publicada; acrescentar ao fim de `MIGRATIONS`.
@@ -1245,8 +1295,8 @@ app/clients/mqtt.py    cliente MQTT 3.1.1 mínimo, em asyncio (só o que o nome 
 
 ### Limites conhecidos
 
-- Contagem com resolução do totalizador (15 min no firmware JKControl V12.x): o painel de peças
-  atualiza nessa cadência; ciclo e status são de minuto em minuto.
+- Contagem com resolução do totalizador (15 min nos firmwares JKControl V12.x e 43B): as peças e o
+  aviso de OP completa seguem essa cadência; ciclo e status são de minuto em minuto.
 - Eventos de cartão enfileirados pelo firmware sem rede chegam com o horário da
   reconexão, não o da batida. As peças vão para a OP certa, menos quando houve várias
   trocas na mesma queda e um cartão de molde no meio: as de uma podem ir para a vizinha.

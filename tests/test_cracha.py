@@ -133,7 +133,7 @@ def test_matricula_de_outra_empresa_nunca_devolve_nome(nexus, banco, tmp_path):
                              {"value": 0, "context": {"fun_rfid": "5555"}}]
         # crachá do painel da outra empresa, mesmo que o broker o entregasse: nem consulta
         (sessao,) = b.sessoes.values()
-        assert sessao["assina"] == {fun_rfid(A)}
+        assert sessao["assina"] == {f"v1.6/devices/{A}/{v}" for v in ("fun_rfid", "op_rfid", "status")}
         b.entregar(sessao, fun_rfid(B), lido("1234"))
         await asyncio.sleep(0.4)
         assert len(b.publicadas) == 2 and consultadas == ["1234", "5555"]

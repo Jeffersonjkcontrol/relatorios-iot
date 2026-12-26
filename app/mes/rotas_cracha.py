@@ -15,7 +15,7 @@ from app.mes import config, cracha
 router = APIRouter()
 
 _DESLIGADO = {"situacao": "desligado", "detalhe": "", "desde_ms": None, "respondidos": 0, "sem_cadastro": 0,
-              "ultimo": None}
+              "ultimo": None, "aviso": None}
 
 
 async def _salvar(funcao, *args):

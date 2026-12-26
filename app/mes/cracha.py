@@ -18,6 +18,9 @@ Uma instalação do Nexus é uma empresa. Só recebe nome o painel cadastrado aq
 só sai da legenda daqui. Matrícula é número curto e se repete entre clientes: por isso
 painel fora da lista não é nem consultado. O acesso a cada painel nasce na escolha das
 máquinas (app/mes/conta.py) ou é cadastrado à mão.
+
+A mesma conexão leva ao painel o aviso de OP completa (op_completa.py), porque cada painel
+tem uma só: o broker derruba a primeira quando a segunda entra.
 """
 from __future__ import annotations
 
@@ -38,8 +41,9 @@ from dataclasses import dataclass, field
 
 from app import cadastros as legenda
 from app.clients.mqtt import ConexaoMqtt, ErroMqtt, LoginRecusado, contexto_tls
-from app.mes import config
+from app.mes import config, op_completa
 from app.mes.db import agora_ms, get_conn
+from app.mes.op_completa import Situacao
 
 log = logging.getLogger("mes.cracha")
 
@@ -47,9 +51,10 @@ PREFIXO = "v1.6/devices"
 VAR_CRACHA, VAR_NOME = "fun_rfid", "fun_nome"      # combinados com o firmware do painel
 ESPACO_S = 0.3
 ESPERA_MIN_S, ESPERA_MAX_S = 2, 30                 # reconexão: dobra a cada falha
-TENTATIVAS = 3                                     # por crachá, se o broker derruba na resposta
+ESPERA_ASSINAR_S = 5                               # do "liguei" do painel até ele ter assinado tudo
+TENTATIVAS = 3                                     # por mensagem, se o broker derruba ao recebê-la
 PENDENTES_MAX = 1000
-MATRICULA_MAX = 64
+CARTAO_MAX = 64
 CHAVE_DE_API = re.compile(r"ag_[0-9a-f]{32}")      # a da conta inteira; o token de um painel é um JWT
 
 
@@ -58,17 +63,21 @@ def topico(label: str, variavel: str) -> str:
     return f"{PREFIXO}/{label}/{variavel}"
 
 
-def ler_cracha(corpo: bytes) -> str | None:
-    """Matrícula do contexto, exatamente como veio (zeros à esquerda inclusive)."""
+def ler_cartao(corpo: bytes, variavel: str) -> str | None:
+    """O conteúdo do cartão, exatamente como veio (zeros à esquerda inclusive). O painel o põe
+    no contexto, com o nome da própria variável."""
     try:
-        contexto = json.loads(corpo).get("context")
-        matricula = contexto.get(VAR_CRACHA)
+        lido = json.loads(corpo).get("context").get(variavel)
     except (ValueError, AttributeError, RecursionError):
         return None
-    if isinstance(matricula, bool) or not isinstance(matricula, (str, int)):
+    if isinstance(lido, bool) or not isinstance(lido, (str, int)):
         return None
-    matricula = str(matricula)
-    return matricula if matricula.strip() and len(matricula) <= MATRICULA_MAX else None
+    lido = str(lido)
+    return lido if lido.strip() and len(lido) <= CARTAO_MAX else None
+
+
+def ler_cracha(corpo: bytes) -> str | None:
+    return ler_cartao(corpo, VAR_CRACHA)
 
 
 def nome_para_tela(nome: str) -> str:
@@ -228,20 +237,37 @@ class _Painel:
     pendentes: deque[str] = field(default_factory=deque)
     tentativas: int = 0
     livre_em: float = 0.0
+    conexao: ConexaoMqtt | None = None  # só enquanto está no ar
     tarefa: asyncio.Task | None = None
+    # A OP não entra na fila: vale a situação de agora, e só se o painel ainda não a ouviu
+    cartao_op: str | None = None       # cartão de OP que acabou de passar
+    op: Situacao | None = None         # a OP da máquina
+    op_dita: Situacao | None = None    # a última que o broker confirmou
+    op_tentativas: int = 0
+    op_falha: str = ""
+    aviso: dict | None = None          # o último aviso de OP, para a tela
 
     def marcar(self, situacao: str, detalhe: str = "") -> None:
         if (self.situacao, self.detalhe) != (situacao, detalhe):
             self.situacao, self.detalhe, self.desde_ms = situacao, detalhe, agora_ms()
             log.log(logging.WARNING if detalhe else logging.INFO, "Painel %s: %s %s", self.label, situacao, detalhe)
 
+    def falta_dizer(self) -> bool:
+        return bool(self.pendentes) or self.cartao_op is not None or (self.op is not None and self.op != self.op_dita)
+
+    def esquecer_op(self) -> None:
+        """O que foi dito pode ter se perdido no caminho: a próxima coleta diz de novo."""
+        self.op = self.op_dita = None
+
 
 class Respondedor:
     """Mantém as conexões no ar. Um por processo (`respondedor`), no laço do app."""
 
     def __init__(self, fonte: Callable[[], list[Acesso]] = acessos,
-                 consultar: Callable[[str], str | None] = nome_de) -> None:
-        self._fonte, self._consultar = fonte, consultar
+                 consultar: Callable[[str], str | None] = nome_de,
+                 ops: Callable[[], dict[str, Situacao]] = op_completa.das_maquinas,
+                 op_do_cartao: Callable[[str, str], Situacao | None] = op_completa.do_cartao) -> None:
+        self._fonte, self._consultar, self._ops, self._op_do_cartao = fonte, consultar, ops, op_do_cartao
         self._conexoes: dict[Acesso, asyncio.Task] = {}
         self._paineis: dict[str, _Painel] = {}
         self._tls: ssl.SSLContext | None = None
@@ -272,11 +298,24 @@ class Respondedor:
             tarefa.cancel()
         await asyncio.gather(*tarefas, return_exceptions=True)
 
+    async def conferir_ops(self) -> None:
+        """Depois de cada coleta: diz a cada painel como está a OP da máquina dele, se mudou."""
+        try:
+            ops = await asyncio.to_thread(self._ops)
+        except Exception:                                # a coleta deu certo: não é ela que falhou
+            log.exception("A situação das OPs não foi lida para os painéis")
+            return
+        for painel in self._paineis.values():
+            painel.op = ops.get(painel.label)
+            self._acionar(painel)
+
     def status(self) -> dict[str, dict]:
         """{label: situação} dos painéis no ar. Ler o crachá e não conseguir responder não é estar conectado."""
-        return {p.label: {"situacao": "sem_resposta" if p.falha and p.situacao == "conectado" else p.situacao,
-                          "detalhe": p.detalhe or p.falha, "desde_ms": p.desde_ms,
-                          "respondidos": p.respondidos, "sem_cadastro": p.sem_cadastro, "ultimo": p.ultimo}
+        return {p.label: {"situacao": "sem_resposta" if (p.falha or p.op_falha) and p.situacao == "conectado"
+                          else p.situacao,
+                          "detalhe": p.detalhe or p.falha or p.op_falha, "desde_ms": p.desde_ms,
+                          "respondidos": p.respondidos, "sem_cadastro": p.sem_cadastro, "ultimo": p.ultimo,
+                          "aviso": p.aviso}
                 for p in self._paineis.values()}
 
     # --------------------------------------------------------- um painel
@@ -303,53 +342,79 @@ class Respondedor:
         conexao = await ConexaoMqtt.abrir(acesso.host, acesso.porta, client_id=acesso.client_id,
                                           usuario=acesso.usuario, senha=acesso.senha,
                                           tls=self._tls if acesso.tls else None)
+        ouvir = {topico(painel.label, VAR_CRACHA): self._cracha_lido,
+                 topico(painel.label, op_completa.VAR_OP): self._op_lida,
+                 topico(painel.label, op_completa.VAR_STATUS): self._status_lido}
         try:
-            do_painel = topico(painel.label, VAR_CRACHA)
             try:
-                await conexao.assinar(do_painel)
+                for assunto in ouvir:
+                    await conexao.assinar(assunto)
             except ErroMqtt as e:                        # o EMQX da plataforma nega derrubando a conexão
                 raise _SemPermissao from e
             painel.marcar("conectado")
-            self._acionar(conexao, painel)               # o que a queda anterior deixou sem resposta
+            painel.conexao = conexao
+            painel.esquecer_op()
+            self._acionar(painel)                        # o que a queda anterior deixou sem resposta
             while True:
                 msg = await conexao.receber()
-                if msg.topico == do_painel and not msg.retida:       # retida é releitura do passado
-                    self._chegou(conexao, painel, msg.corpo)
+                if msg.topico in ouvir and not msg.retida:           # retida é releitura do passado
+                    ouvir[msg.topico](painel, msg.corpo)
         finally:
+            painel.conexao = None
             if painel.tarefa:
                 painel.tarefa.cancel()
                 painel.tarefa = None
             await conexao.fechar()
 
-    def _chegou(self, conexao: ConexaoMqtt, painel: _Painel, corpo: bytes) -> None:
+    def _cracha_lido(self, painel: _Painel, corpo: bytes) -> None:
         matricula = ler_cracha(corpo)
         if matricula is None or len(painel.pendentes) >= PENDENTES_MAX:
             log.warning("Crachá ignorado no painel %s: %s", painel.label,
                         "mensagem sem matrícula" if matricula is None else "fila cheia")
             return
         painel.pendentes.append(matricula)
-        self._acionar(conexao, painel)
+        self._acionar(painel)
 
-    def _acionar(self, conexao: ConexaoMqtt, painel: _Painel) -> None:
-        if painel.pendentes and (painel.tarefa is None or painel.tarefa.done()):
-            painel.tarefa = asyncio.create_task(self._responder(conexao, painel))
+    def _op_lida(self, painel: _Painel, corpo: bytes) -> None:
+        painel.cartao_op = ler_cartao(corpo, op_completa.VAR_OP)
+        self._acionar(painel)
+
+    def _status_lido(self, painel: _Painel, corpo: bytes) -> None:
+        """O painel voltou, e o aviso que saiu com ele fora se perdeu. Ele publica isto um pouco
+        antes de assinar: esquecer já deixaria a repetição se perder também."""
+        if op_completa.ligou(corpo):
+            asyncio.get_running_loop().call_later(ESPERA_ASSINAR_S, painel.esquecer_op)
+
+    def _acionar(self, painel: _Painel) -> None:
+        if painel.conexao and painel.falta_dizer() and (painel.tarefa is None or painel.tarefa.done()):
+            painel.tarefa = asyncio.create_task(self._responder(painel.conexao, painel))
 
     async def _responder(self, conexao: ConexaoMqtt, painel: _Painel) -> None:
-        """Responde a fila do painel, na ordem e com o respiro entre uma resposta e outra. O
-        crachá só sai da fila depois que o broker confirmou."""
+        """Diz ao painel o que falta, com o respiro entre uma mensagem e outra: primeiro os
+        nomes, na ordem dos crachás, e depois a OP."""
         try:
-            while painel.pendentes:
+            while painel.falta_dizer():
                 await asyncio.sleep(max(0.0, painel.livre_em - time.monotonic()))
-                matricula = painel.pendentes[0]
-                painel.tentativas += 1
-                nome = await asyncio.to_thread(self._consultar, matricula)
-                await conexao.publicar(topico(painel.label, VAR_NOME), montar_resposta(matricula, nome))
-                painel.livre_em = time.monotonic() + ESPACO_S
-                painel.pendentes.popleft()
-                painel.tentativas, painel.falha = 0, ""
-                painel.respondidos += 1
-                painel.sem_cadastro += not nome
-                painel.ultimo = {"ts_ms": agora_ms(), "matricula": matricula, "encontrado": bool(nome)}
+                if painel.pendentes:
+                    await self._dizer_nome(conexao, painel)
+                elif painel.cartao_op is not None:
+                    numero, painel.cartao_op = painel.cartao_op, None
+                    op = await asyncio.to_thread(self._op_do_cartao, painel.label, numero)
+                    if op:
+                        await self._dizer_op(conexao, painel, op)
+                    painel.esquecer_op()                 # as peças que o painel fechou com o cartão vêm na coleta
+                elif painel.op is not None:
+                    await self._dizer_op(conexao, painel, painel.op)
+        except Exception as e:
+            conexao.derrubar(e)
+
+    async def _dizer_nome(self, conexao: ConexaoMqtt, painel: _Painel) -> None:
+        """O crachá só sai da fila depois que o broker confirmou a resposta."""
+        matricula = painel.pendentes[0]
+        painel.tentativas += 1
+        try:
+            nome = await asyncio.to_thread(self._consultar, matricula)
+            await conexao.publicar(topico(painel.label, VAR_NOME), montar_resposta(matricula, nome))
         except Exception as e:
             if painel.tentativas >= TENTATIVAS:
                 painel.pendentes.popleft()
@@ -359,7 +424,30 @@ class Respondedor:
                     if isinstance(e, (ErroMqtt, OSError)) else "o cadastro de funcionários não respondeu.")
                 log.warning("Painel %s: crachá sem resposta depois de %d tentativas (%s)",
                             painel.label, TENTATIVAS, type(e).__name__)
-            conexao.derrubar(e)
+            raise
+        painel.livre_em = time.monotonic() + ESPACO_S
+        painel.pendentes.popleft()
+        painel.tentativas, painel.falha = 0, ""
+        painel.respondidos += 1
+        painel.sem_cadastro += not nome
+        painel.ultimo = {"ts_ms": agora_ms(), "matricula": matricula, "encontrado": bool(nome)}
+
+    async def _dizer_op(self, conexao: ConexaoMqtt, painel: _Painel, op: Situacao) -> None:
+        """Se não sair, não insiste aqui, para não atrasar os nomes: a próxima coleta tenta de novo."""
+        painel.op_tentativas += 1
+        try:
+            await conexao.publicar(topico(painel.label, op_completa.VAR_COMPLETA), op_completa.montar_aviso(op))
+        except Exception as e:
+            if painel.op_tentativas >= TENTATIVAS:
+                painel.op_falha = ("O aviso de OP completa não está saindo: o servidor derruba a conexão ao recebê-lo. "
+                                   "Confira se o token é deste painel.")
+                log.warning("Painel %s: aviso de OP não saiu em %d tentativas (%s)",
+                            painel.label, painel.op_tentativas, type(e).__name__)
+            raise
+        painel.livre_em = time.monotonic() + ESPACO_S
+        painel.op_dita, painel.op_tentativas, painel.op_falha = op, 0, ""
+        painel.aviso = {"ts_ms": agora_ms(), "op": op.numero, "planejado": op.planejado, "boas": op.boas,
+                        "completa": op.completa}
 
 
 respondedor = Respondedor()

@@ -28,7 +28,7 @@ class Broker:
         self.sessoes = {}             # client_id -> {"assina": set, "fila": list, "escritor": ... | None, "usuario": ...}
         self.logins_feitos = []       # (client_id, usuario, sessao_limpa)
         self.publicadas = []          # (instante, usuario, tópico, corpo, qos, retida)
-        self.negar_publicacao = False
+        self.negar_publicacao = False  # True nega tudo; o nome de uma variável, só ela
         self.negadas = 0
         self._n = 0
 
@@ -125,7 +125,8 @@ class Broker:
                     escritor.write(_pacote(0x90, b[:2] + codigos))
                 elif tipo == 3:
                     qos, (topico, pos) = cabecalho >> 1 & 3, _str(b, 0)
-                    if self.negar_publicacao or not topico.startswith(f"v1.6/devices/{usuario}/"):
+                    if self.negar_publicacao in (True, topico.rsplit("/", 1)[-1]) \
+                            or not topico.startswith(f"v1.6/devices/{usuario}/"):
                         self.negadas += 1
                         return
                     if qos:
