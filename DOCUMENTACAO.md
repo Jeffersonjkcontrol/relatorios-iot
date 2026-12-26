@@ -190,7 +190,7 @@ Detalhes e troca de nome numa fábrica que já usa o sistema: seção 6.
 |---|---|
 | **LAN da fábrica** (qualquer device) | `http://nexus-industrial.local` ⭐ |
 | LAN pelo IP (fallback) | `http://192.168.0.251` |
-| **Via NetBird** (você, de qualquer lugar) ⭐ | `http://nexus-nitron.netbird.cloud` |
+| **Via NetBird** (você, de qualquer lugar) ⭐ | `http://nexus-<cliente>.netbird.cloud` |
 | Local no próprio mini PC | `http://localhost` |
 
 > A porta 80 é publicada pelo Docker (`80->8000/tcp`), por isso as URLs não levam `:8000`. Dentro do container o app continua escutando na 8000.
@@ -515,7 +515,7 @@ NetBird é uma VPN mesh baseada em WireGuard. Cria uma rede privada entre seus d
 - **Independência de IP local** — cliente troca de roteador, muda sub-rede, leva o mini PC pra outra unidade → seu acesso continua igual
 - **Sem port forward** — não precisa configurar nada no firewall do cliente
 - **Funciona atrás de CGNAT** — operadoras 4G/5G que não dão IP público funcionam normalmente
-- **DNS privado** — `http://nexus-nitron.netbird.cloud` em vez de decorar IP
+- **DNS privado** — `http://nexus-<cliente>.netbird.cloud` em vez de decorar IP
 - **Criptografia WireGuard** ponta a ponta
 - **Open source** — dá pra self-hostar (plano B contra mudança de preço)
 
@@ -591,9 +591,9 @@ Nos seus dispositivos pessoais use **login por navegador** (mesma conta) — Set
 | De onde | URL |
 |---|---|
 | **Na fábrica** (LAN) | `http://nexus-industrial.local` |
-| **De fora** (com NetBird ligado) ⭐ | `http://nexus-nitron.netbird.cloud` |
+| **De fora** (com NetBird ligado) ⭐ | `http://nexus-<cliente>.netbird.cloud` |
 | De fora, pelo IP | `http://100.67.8.127` |
-| SSH remoto | `ssh jkcontrol@nexus-nitron.netbird.cloud` |
+| SSH remoto | `ssh jkcontrol@nexus-<cliente>.netbird.cloud` |
 
 Simetria fácil de lembrar: **`.local` dentro, `.netbird.cloud` fora**.
 
@@ -1098,10 +1098,10 @@ sudo docker compose logs --tail 200                 # logs
 |---|---|
 | **App via mDNS (cliente, na LAN)** ⭐ | `http://nexus-industrial.local` |
 | App pela LAN (IP) | `http://192.168.0.251` |
-| **App via NetBird (você, de fora)** ⭐ | `http://nexus-nitron.netbird.cloud` |
+| **App via NetBird (você, de fora)** ⭐ | `http://nexus-<cliente>.netbird.cloud` |
 | App via NetBird (IP) | `http://100.67.8.127` |
 | SSH local | `ssh jkcontrol@nexus-industrial.local` |
-| SSH via NetBird | `ssh jkcontrol@nexus-nitron.netbird.cloud` |
+| SSH via NetBird | `ssh jkcontrol@nexus-<cliente>.netbird.cloud` |
 | GitHub repo | https://github.com/Jeffersonjkcontrol/relatorios-iot |
 | Dashboard NetBird | https://app.netbird.io |
 | GitHub Actions | https://github.com/Jeffersonjkcontrol/relatorios-iot/actions |
@@ -1195,9 +1195,9 @@ Acesso remoto: http://nexus-<cliente>.netbird.cloud
 SSH:           ssh jkcontrol@nexus-<cliente>.netbird.cloud
 ```
 
-> O nome na rede da fábrica pode ser `nexus-industrial` em todos os clientes (cada fábrica é uma rede separada). Já o nome no NetBird é um só para todas as suas máquinas: sem `--hostname`, ele vem do nome do mini PC e os clientes colidem. Por isso o `netbird up` do passo [9] leva `--hostname nexus-<cliente>`. A Nitron é `nexus-nitron`.
+> O nome na rede da fábrica pode ser `nexus-industrial` em todos os clientes (cada fábrica é uma rede separada). Já o nome no NetBird é um só para todas as suas máquinas: sem `--hostname`, ele vem do nome do mini PC e os clientes colidem. Por isso o `netbird up` do passo [9] leva `--hostname nexus-<cliente>`. O nome em uso em cada cliente está em https://app.netbird.io → **Peers**.
 >
-> Para renomear um peer que já existe: https://app.netbird.io → **Peers** → clique no peer → clique no nome, troque e salve. O endereço `<nome>.netbird.cloud` muda em segundos e o IP NetBird continua o mesmo. Não use `netbird down`/`up` pelo SSH remoto: derruba a conexão. No primeiro `ssh` pelo nome novo, responda `yes` à pergunta de confiança (o nome mudou).
+> Para renomear um peer que já existe: https://app.netbird.io → **Peers** → clique no peer → clique no nome, troque e salve. O endereço `<nome>.netbird.cloud` muda em segundos e o IP NetBird continua o mesmo. O endereço antigo deixa de existir: troque os favoritos e as TVs que abrem por ele e faça login no endereço novo. Os QR codes impressos com a tela aberta pelo antigo não abrem mais. Não use `netbird down`/`up` pelo SSH remoto: derruba a conexão. No primeiro `ssh` pelo nome novo, responda `yes` à pergunta de confiança (o nome mudou).
 
 ### Checklist de validação (antes de sair)
 
