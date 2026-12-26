@@ -3,112 +3,198 @@
 
 {% block content %}
 <div class="page-header">
-  <h1>Análise de moldes</h1>
-  <p>Histórico de produção agrupado por molde (extraído do contexto das leituras de ciclo).</p>
+  <h1>Moldes</h1>
+  <p>Ciclo projetado contra o ciclo real de cada molde, em cada injetora. O projetado é o ciclo padrão de {% if pode.cadastros %}<a href="/config#moldes">Configurações → Moldes</a>{% else %}Configurações → Moldes{% endif %}.</p>
 </div>
 
+{% if not mes_ativo %}
 <div class="card">
-  <form id="moldes-form" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: end;">
-    <label style="flex: 0 0 120px;">
-      Período (dias)
-      <select id="moldes-days">
-        <option value="1">Hoje (24h)</option>
-        <option value="7" selected>Últimos 7 dias</option>
-        <option value="30">Últimos 30 dias</option>
-        <option value="90">Últimos 90 dias</option>
-      </select>
-    </label>
-    <label style="flex: 0 0 140px;">
-      Variável
-      <input type="text" id="moldes-var" value="ciclo">
-    </label>
-    <button type="button" class="btn-primary" id="moldes-btn">Atualizar</button>
-    <span class="status" id="moldes-status" style="margin-left: auto;"></span>
-  </form>
+  <p style="margin:0;">Esta tela usa as produções do MES, que está desligado nesta instalação.{% if current_user.role == 'gestor' %} Ligue em <a href="/config#coleta">Configurações → Coleta MES</a>.{% endif %}</p>
+</div>
+{% else %}
+<form class="card" method="post" action="/relatorio_moldes" target="_blank"
+      style="display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:flex-end;">
+  <label style="flex: 0 0 180px;">Período
+    <select name="periodo" id="m-periodo">
+      <option value="7d">Últimos 7 dias</option>
+      <option value="30d">Últimos 30 dias</option>
+      <option value="90d" selected>Últimos 90 dias</option>
+      <option value="365d">Últimos 12 meses</option>
+    </select>
+  </label>
+  <label style="flex: 0 1 260px;">Molde
+    <select name="molde" id="m-molde"><option value="">Todos</option></select>
+  </label>
+  <label style="flex: 0 1 200px;">Injetora
+    <select name="maquina" id="m-maquina"><option value="">Todas</option></select>
+  </label>
+  <span class="status" id="m-status" style="margin-left:auto;"></span>
+  {% if pode.relatorios %}
+  <button type="submit" class="btn-primary" name="formato" value="pdf">Baixar PDF</button>
+  <button type="submit" class="btn-secondary" name="formato" value="csv">CSV</button>
+  {% endif %}
+</form>
+
+<div class="card hidden" id="m-vazio">
+  <p style="margin:0;"><strong id="m-vazio-titulo"></strong></p>
+  <p id="m-vazio-dica" style="margin:var(--space-2) 0 0;">Cadastre o molde e o ciclo padrão em Configurações → Moldes. Depois escolha o molde na OP, em {{ onde_planejar }}: o que ela já produziu entra junto.</p>
 </div>
 
-<div id="moldes-summary"></div>
-<div id="moldes-list"></div>
+<div class="card hidden" id="m-tabela">
+  <div class="table-wrap"><table class="moldes-table"><thead><tr>
+    <th>Molde</th><th>Injetora</th><th class="num">Ciclo projetado</th><th class="num">Ciclo real</th><th class="num">Diferença</th>
+    <th class="num">Produções</th><th class="num">Paradas</th><th class="num">Refugo</th><th class="num">Boas por hora</th>
+  </tr></thead><tbody id="m-linhas"></tbody></table></div>
+  <p class="hint" style="margin:var(--space-2) 0 0;">Clique numa injetora para ver o molde nela, aqui embaixo.</p>
+</div>
+<p class="hint hidden" id="m-fora" style="margin:0 0 var(--space-4);"></p>
+
+<div class="moldes-dois hidden" id="m-detalhe">
+  <div class="card">
+    <h2 class="card-titulo" id="m-comp-titulo"></h2>
+    <div id="m-barras"></div>
+    <p style="margin:var(--space-3) 0 var(--space-2);"><strong id="m-veredito"></strong> <span id="m-texto"></span></p>
+    <p class="hint" id="m-confianca" style="margin:0;"></p>
+  </div>
+  <div class="card">
+    <h2 class="card-titulo" id="m-graf-titulo"></h2>
+    <div id="m-grafico"></div>
+  </div>
+</div>
+
+<details class="oee-formula"><summary>Como a conta é feita</summary>
+  {% for nome, texto in como_ler %}<p><strong>{{ nome }}:</strong> {{ texto }}</p>{% endfor %}
+</details>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
+{% if mes_ativo %}
 <script>
-  const { jget, currentPlatform } = window.app;
-  const $btn = document.getElementById('moldes-btn');
-  const $status = document.getElementById('moldes-status');
-  const $summary = document.getElementById('moldes-summary');
-  const $list = document.getElementById('moldes-list');
-  const $days = document.getElementById('moldes-days');
-  const $var = document.getElementById('moldes-var');
+  const { jget } = window.app;
+  const LINK_OP = {{ (link_planejar if pode.op_planejar else '')|tojson }}, CADASTRA = {{ 'true' if pode.cadastros else 'false' }};
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const br = (v, min = 0, max = min) => v == null ? '—' : v.toLocaleString('pt-BR', {minimumFractionDigits: min, maximumFractionDigits: max});
+  const seg = v => v == null ? '—' : br(v, 1, 2) + ' s';
+  const pct = v => v == null ? '—' : br(v, 1) + '%';
+  const porHora = v => v == null ? '—' : br(v, v >= 10 ? 0 : 1);
+  const dia = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+  const lista = itens => itens.length > 1 ? itens.slice(0, -1).join(', ') + ' e ' + itens.at(-1) : itens.join('');
 
-  function fmtN(v, dec = 2) {
-    if (v === null || v === undefined) return '—';
-    return Number(v).toFixed(dec).replace('.', ',');
-  }
-  function pct(v) {
-    if (v === null || v === undefined) return '—';
-    const sign = v >= 0 ? '+' : '';
-    return sign + v.toFixed(1).replace('.', ',') + '%';
-  }
-  function fmtDate(ms) {
-    return ms ? new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
-  }
-  function desvio(p) {
-    if (p === null || p === undefined) return '—';
-    const cor = Math.abs(p) < 5 ? 'chip-ok' : Math.abs(p) < 15 ? 'chip-alerta' : 'chip-critico';
-    return `<span class="chip ${cor}">${pct(p)}</span>`;
+  function diferenca(x) {
+    if (x.dif_s == null) return '—';
+    const p = Math.round(x.dif_pct), sinal = x.dif_s > 0 ? '+' : x.dif_s < 0 ? '−' : '';
+    const cor = p > 15 ? 'critico' : p > 5 || p < -15 ? 'alerta' : 'ok';
+    const nota = p < -15 ? ' title="Bem abaixo do projetado: confira o ciclo padrão do molde"' : '';
+    return `<span class="chip chip-${cor}"${nota}>${sinal}${seg(Math.abs(x.dif_s))} · ${sinal}${Math.abs(p)}%</span>`;
   }
 
-  async function refresh() {
-    $btn.disabled = true;
-    $status.textContent = 'Carregando (pode demorar 10-30s)…';
-    $list.innerHTML = '';
+  let dados = null, escolha = {}, pedido = 0;
+  async function atualizar() {
+    const este = ++pedido;
+    $('m-status').textContent = 'Carregando…';
     try {
-      const d = await jget(`/api/moldes?platform=${encodeURIComponent(currentPlatform())}&days=${$days.value}&variable=${encodeURIComponent($var.value)}`);
-      render(d);
-      $status.textContent = `${d.n_moldes_distintos} moldes em ${d.total_devices_consultados} máquinas`;
+      const d = await jget('/api/moldes?' + new URLSearchParams({periodo: $('m-periodo').value, molde: $('m-molde').value, maquina: $('m-maquina').value}));
+      if (este === pedido) mostrar(d);        // trocou o filtro no meio: vale o último
     } catch (e) {
-      $status.textContent = `Erro: ${e.message}`;
-    } finally {
-      $btn.disabled = false;
+      if (este === pedido) $('m-status').textContent = 'Erro: ' + e.message;
     }
   }
 
-  function render(d) {
-    $summary.innerHTML = `
-      <div class="stats-grid">
-        <div class="stat"><span class="lbl">Período</span><span class="val">${d.days} dias</span></div>
-        <div class="stat"><span class="lbl">Máquinas</span><span class="val">${d.total_devices_consultados}</span></div>
-        <div class="stat"><span class="lbl">Peças totais</span><span class="val">${d.total_pecas.toLocaleString('pt-BR')}</span></div>
-        <div class="stat"><span class="lbl">Moldes distintos</span><span class="val">${d.n_moldes_distintos}</span></div>
-        <div class="stat"><span class="lbl">Sem molde no contexto</span><span class="val">${d.pecas_sem_molde}</span></div>
-      </div>
-    `;
-
-    if (!d.moldes.length) {
-      $list.innerHTML = '<div class="card"><p>Nenhum molde encontrado no período.</p></div>';
-      return;
-    }
-
-    $list.innerHTML = '<div class="card"><table class="moldes-table"><thead><tr>' +
-      '<th>Molde</th><th>Código</th><th>Peças</th><th>Máquinas</th>' +
-      '<th>Ciclo ideal</th><th>Ciclo médio</th><th>Desvio</th><th>Último uso</th>' +
-      '</tr></thead><tbody>' +
-      d.moldes.map((m, i) => `
-        <tr>
-          <td><strong>${m.nome || '—'}</strong></td>
-          <td><code>${m.codigo || '—'}</code></td>
-          <td class="num">${m.pecas_total.toLocaleString('pt-BR')}</td>
-          <td class="num" title="${m.devices.map(d => d.label + ': ' + d.pecas).join(', ')}">${m.n_devices}</td>
-          <td class="num">${fmtN(m.ciclo_esperado_s, 1)} s</td>
-          <td class="num">${fmtN(m.ciclo_medio_s, 2)} s</td>
-          <td class="num">${desvio(m.desvio_pct)}</td>
-          <td class="num">${fmtDate(m.last_ts_ms)}</td>
-        </tr>
-      `).join('') + '</tbody></table></div>';
+  function filtro(id, itens) {
+    const valor = $(id).value;
+    $(id).length = 1;
+    itens.forEach(i => $(id).add(new Option(i.nome, i.id)));
+    $(id).value = valor;
   }
 
-  $btn.addEventListener('click', refresh);
-  refresh();
+  function mostrar(d) {
+    dados = d;
+    filtro('m-molde', d.filtros.moldes);
+    filtro('m-maquina', d.filtros.maquinas);
+    $('m-status').textContent = '';
+    const tem = d.moldes.length > 0;
+    const filtrado = d.molde || d.maquina;
+    $('m-vazio').classList.toggle('hidden', tem);
+    $('m-vazio-titulo').textContent = filtrado ? 'Nenhuma produção com esses filtros neste período.' : 'Nenhuma produção com molde neste período.';
+    $('m-vazio-dica').classList.toggle('hidden', !!filtrado);
+    $('m-tabela').classList.toggle('hidden', !tem);
+    $('m-detalhe').classList.toggle('hidden', !tem);
+    $('m-linhas').innerHTML = d.moldes.map(m => m.linhas.map((x, i) => `<tr data-molde="${m.id}" data-maquina="${x.maquina_id}">
+      <td>${i ? '' : `<strong>${esc(m.codigo)}</strong>${m.nome === m.codigo ? '' : ' — ' + esc(m.descricao)}`}</td>
+      <td><button type="button" class="btn-injetora">${esc(x.maquina)}</button></td>
+      <td class="num">${m.ciclo_projetado_s ? seg(m.ciclo_projetado_s) : CADASTRA ? '<a href="/config#moldes">cadastrar</a>' : 'sem ciclo padrão'}</td>
+      <td class="num"><strong>${seg(x.ciclo_real_s)}</strong></td>
+      <td class="num">${diferenca(x)}</td>
+      <td class="num" title="${x.ordens.length ? 'OP ' + esc(lista(x.ordens.slice(-20))) : 'Sem OP: cada dia conta como uma'}">${x.producoes}</td>
+      <td class="num" title="${br(x.horas_paradas, 1)} h parada em ${br(x.horas, 1)} h de produção">${pct(x.parado_pct)}</td>
+      <td class="num" title="${br(x.refugo)} de ${br(x.pecas)} peças">${pct(x.refugo_pct)}</td>
+      <td class="num" title="${br(x.boas)} peças boas em ${br(x.horas, 1)} h de produção">${porHora(x.boas_h)}</td></tr>`).join('')).join('');
+
+    const s = d.sem_molde, ops = s.ordens.slice(0, 5).map(n => LINK_OP ? `<a href="${LINK_OP}?op=${encodeURIComponent(n)}#ordens">${esc(n)}</a>` : esc(n));
+    if (s.ordens.length > 5) ops.push(`mais ${s.ordens.length - 5}`);
+    $('m-fora').innerHTML = [
+      ops.length ? `Fora da tabela, sem molde: OP ${lista(ops)}. Escolha o molde da OP em {{ onde_planejar }}: o que ela já produziu entra junto.${s.encerradas ? ' A OP encerrada precisa ser reaberta antes.' : ''}` : '',
+      s.sem_op ? `${br(s.sem_op)} peças saíram sem OP nem molde.` : ''].filter(Boolean).join(' ');
+    $('m-fora').classList.toggle('hidden', !$('m-fora').innerHTML);
+
+    const linhas = d.moldes.flatMap(m => m.linhas.map(x => [m, x]));
+    const mesma = linhas.find(([m, x]) => m.id === escolha.molde && x.maquina_id === escolha.maquina);
+    const comparada = linhas.find(([m]) => ['melhor', 'igual'].includes(m.comparacao.situacao));
+    if (tem) detalhar(...(mesma || comparada || linhas[0]));
+  }
+
+  function detalhar(m, x) {
+    escolha = {molde: m.id, maquina: x.maquina_id};
+    document.querySelectorAll('#m-linhas tr').forEach(tr => {
+      const ela = +tr.dataset.molde === m.id && +tr.dataset.maquina === x.maquina_id;
+      tr.classList.toggle('escolhida', ela);
+      tr.querySelector('button').setAttribute('aria-pressed', ela);
+    });
+    const c = m.comparacao, maior = Math.max(...c.barras.map(b => b.boas_h || 0)) || 1;
+    $('m-comp-titulo').textContent = `${m.codigo}: em qual injetora rende mais`;
+    $('m-barras').innerHTML = c.barras.map(b => `<div class="moldes-barra${b.maquina_id === c.melhor_id ? ' melhor' : ''}">
+      <span>${esc(b.maquina)}</span><span class="pareto-trilho"><i style="width:${b.pouco_historico ? 0 : (b.boas_h || 0) / maior * 100}%"></i></span>
+      <span>${b.pouco_historico ? `<span class="hint">pouco histórico: ${esc(b.pouco_historico)}</span>` : `<strong>${porHora(b.boas_h)}</strong> boas por hora`}</span></div>`).join('');
+    $('m-veredito').textContent = c.titulo + '.';
+    $('m-texto').textContent = c.texto;
+    $('m-confianca').textContent = c.confianca;
+    $('m-graf-titulo').textContent = `${m.codigo} ${/^(injetora|m[aá]quina)/i.test(x.maquina) ? 'na' : 'em'} ${x.maquina}: ciclo real por ${dados.por_semana ? 'semana' : 'dia'} (s)`;
+    $('m-grafico').innerHTML = grafico(x.evolucao, m.ciclo_projetado_s);
+  }
+
+  function grafico(pontos, projetado) {
+    if (!pontos.length) return '<p class="hint">Sem leitura de ciclo neste período.</p>';
+    const W = $('m-grafico').clientWidth || 590, H = 200, L = 40, R = 76, T = 12, B = 26;      // na largura do cartão: a letra não encolhe no celular
+    const valores = [...pontos.map(p => p[1]), ...(projetado ? [projetado] : [])];
+    let lo = Math.min(...valores), hi = Math.max(...valores);
+    const passo = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(p => (hi - lo) / p <= 4 && p >= hi / 60) || 2000;
+    lo = Math.floor(lo / passo - 0.2) * passo; hi = Math.ceil(hi / passo + 0.2) * passo;
+    const t = pontos.map(p => Date.parse(p[0])), t0 = t[0], t1 = t.at(-1);
+    const x = ts => t1 === t0 ? (L + W - R) / 2 : L + (ts - t0) / (t1 - t0) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+    let s = '';
+    for (let v = lo; v <= hi + passo / 2; v += passo)
+      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" fill="var(--text-subtle)">${br(+v.toFixed(1), 0, 1)}</text>`;
+    const ultimo = pontos.at(-1)[1], junto = projetado && t1 > t0 && Math.abs(y(ultimo) - y(projetado)) < 14;      // os dois rótulos não se cobrem
+    if (projetado) s += `<line x1="${L}" x2="${W - R}" y1="${y(projetado)}" y2="${y(projetado)}" stroke="var(--text-muted)" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="${W - R + 8}" y="${y(projetado) + 4 + (junto ? (ultimo > projetado ? 9 : -9) : 0)}" fill="var(--text-muted)">projetado</text>`;
+    s += `<polyline fill="none" stroke="var(--primary)" stroke-width="2" points="${pontos.map((p, i) => `${x(t[i])},${y(p[1])}`).join(' ')}"/>`;
+    s += pontos.map((p, i) => `<circle cx="${x(t[i])}" cy="${y(p[1])}" r="3.5" fill="var(--primary)" stroke="var(--surface)" stroke-width="1.5"><title>${dados.por_semana ? 'Semana de ' : ''}${dia(p[0])}: ${seg(p[1])}</title></circle>`).join('');
+    s += `<text x="${x(t1) + 8}" y="${y(ultimo) + 4 + (junto ? (ultimo > projetado ? -9 : 9) : 0)}" font-weight="700" fill="var(--text)">${seg(ultimo)}</text>`;
+    const marcas = pontos.length > 2 ? [0, pontos.length >> 1, pontos.length - 1] : pontos.map((_, i) => i);
+    s += marcas.map((i, k) => `<text x="${x(t[i])}" y="${H - 6}" text-anchor="${t1 === t0 ? 'middle' : k === 0 ? 'start' : k === marcas.length - 1 ? 'end' : 'middle'}" fill="var(--text-subtle)">${dia(pontos[i][0])}</text>`).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;" font-size="12" role="img" aria-label="Ciclo real por ${dados.por_semana ? 'semana' : 'dia'}, de ${seg(pontos[0][1])} a ${seg(ultimo)}">${s}</svg>`;
+  }
+
+  $('m-linhas').onclick = ev => {
+    const tr = ev.target.closest('tr');
+    if (!tr || ev.target.closest('a')) return;
+    const m = dados.moldes.find(m => m.id === +tr.dataset.molde);
+    detalhar(m, m.linhas.find(x => x.maquina_id === +tr.dataset.maquina));
+  };
+  $('m-periodo').onchange = $('m-molde').onchange = $('m-maquina').onchange = atualizar;
+  atualizar();
 </script>
+{% endif %}
 {% endblock %}

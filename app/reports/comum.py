@@ -1,4 +1,4 @@
-"""O que os PDFs das telas OEE e Paradas têm em comum: formatos, abertura, tabelas e a montagem da folha."""
+"""O que os PDFs das telas OEE, Paradas e Moldes têm em comum: formatos, abertura, tabelas e a montagem da folha."""
 from __future__ import annotations
 
 import io

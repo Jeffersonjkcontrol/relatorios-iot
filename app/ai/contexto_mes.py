@@ -11,7 +11,7 @@ E que o usuário pode ver — liberou um módulo, a IA passa a conhecê-lo.
 from __future__ import annotations
 
 from app.ai import mes_tools
-from app.mes import pcp
+from app.mes import moldes, pcp
 from app.modulos import registro as modulos
 from app.modulos.catalogo import CATALOGO
 
@@ -20,6 +20,7 @@ NUCLEO = None   # chave do núcleo do MES nos dicionários abaixo
 ESCOPO = {
     NUCLEO: "Máquinas agora, produção, OEE, paradas e motivos, ordens de produção (OP) e previsão de término, "
             "lotes e rastreabilidade, produtos e moldes, saúde da contagem e alertas da fábrica",
+    "moldes": "Moldes: ciclo projetado x real em cada injetora e em qual injetora cada molde rende mais",
     "qualidade": "Plano de inspeção e inspeções de qualidade nas OPs",
     "manutencao": "Ordens de serviço de manutenção, preventivas, MTBF e MTTR",
     "processo": "Parâmetros de processo e receitas (faixas por produto e molde)",
@@ -43,6 +44,7 @@ CONCEITOS = {
 - Lote de produção: um por OP + máquina + turno + dia, código OP.AAMMDD.TURNO.MÁQUINA (ex.: OP-1001.261128.T2.INJ01), com etiqueta e QR code. A genealogia liga o lote à OP, à matéria-prima e (com Expedição) ao cliente.
 - Dia fabril: começa no primeiro turno cadastrado (ex.: 06:00), não à meia-noite.
 - Saúde da contagem: compara as peças contadas com os ciclos × cavidades; "subcontando" indica contador perdendo peças.""",
+    "moldes": "- Moldes por injetora. " + " ".join(f"{nome}: {texto}" for nome, texto in moldes.COMO_LER),
     "qualidade": "- Qualidade: cada produto pode ter um plano de inspeção (a cada N minutos, amostra de X peças). A inspeção fica atrasada quando passa do intervalo desde a última (ou desde o início da OP). O refugo apontado na tela exige motivo.",
     "manutencao": "- Manutenção: OS (ordem de serviço) corretiva, preventiva ou melhoria, com prioridade; a corretiva aberta com a máquina parada fica ligada à parada. Falha = parada cujo motivo é um motivo de falha. MTBF = tempo operando ÷ nº de falhas (quanto maior, melhor); MTTR = tempo parado por falha ÷ nº de falhas (quanto menor, melhor). Preventiva de máquina por dias (com checklist; na extrusora também por horas de rosca ou kg extrudados, o que vencer primeiro) e de molde por batidas.",
     "processo": "- Processo e receitas: a receita (por produto e/ou molde, com revisões) define a faixa mín./máx. de cada parâmetro (temperaturas, pressões, tempo de ciclo...). Cada leitura é comparada com a faixa vigente; fora da faixa gera alerta.",
@@ -69,6 +71,9 @@ COMO_FAZER = {
 - O que está em cada máquina agora (OP, operador, produção, ciclo e parada), também nas que estão fora do MES: menu Ao vivo, onde fica o endereço da TV da fábrica.
 - PDF do OEE e das paradas, com o período e a máquina: menus OEE e Paradas, botão Baixar PDF (permissão Relatórios).
 - Relatórios em PDF/CSV das variáveis: menu Relatórios.""",
+    "moldes": "- Moldes: menu Moldes (ciclo projetado x real por injetora, em qual rende mais, ciclo ao longo do tempo, PDF e "
+              "CSV). O ciclo padrão do molde: Configurações → Moldes (permissão Cadastros). O molde de uma OP: {onde_planejar}, "
+              "em completar ou editar; o que ela já produziu entra junto.",
     "qualidade": "- Inspeção: Fábrica → Ordens, abra a OP em produção → Registrar inspeção (permissão Inspecionar). Plano de inspeção do produto: Configurações → Produtos.",
     "manutencao": "- Manutenção: Fábrica → Manutenção. Abrir OS (permissão Apontar ou Manutenção); atender, concluir, planos de preventiva e motivos de falha (permissão Manutenção). Preventiva de molde: menu Moldes.",
     "processo": "- Processo: Fábrica → Processo (situação agora, relatório, CSV). Parâmetros e receitas: na mesma aba (permissão Processo e receitas).",
@@ -88,6 +93,7 @@ EXEMPLOS = {
     NUCLEO: ["Como está a fábrica agora?", "Qual o OEE de hoje por máquina e onde está o gargalo?",
              "Quais os principais motivos de parada nos últimos 7 dias?", "Quais OPs vão atrasar?",
              "O que precisa da minha atenção agora?"],
+    "moldes": ["Em qual injetora cada molde rende mais?"],
     "qualidade": ["Tem inspeção atrasada?"],
     "manutencao": ["Qual o MTBF e o MTTR das máquinas no mês?", "Quais OS de manutenção estão abertas?"],
     "processo": ["Algum parâmetro de processo está fora da faixa?"],

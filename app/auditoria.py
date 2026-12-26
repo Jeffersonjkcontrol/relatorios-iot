@@ -70,6 +70,7 @@ ACOES: list[tuple[str, str, str]] = [
     ("POST", r"/relatorio", "Gerou relatório de variável"),
     ("POST", r"/relatorio_oee", "Gerou relatório de OEE"),
     ("POST", r"/relatorio_paradas", "Gerou relatório de paradas"),
+    ("POST", r"/relatorio_moldes", "Gerou relatório de moldes"),
     ("POST", r"/api/ai/chat", "Perguntou à IA"),
     ("DELETE", r"/api/ai/conversations/(?P<id>\w+)", "Excluiu conversa da IA"),
     ("POST", r"/api/mes/paradas/(?P<id>\d+)/motivo", "Apontou motivo de parada"),

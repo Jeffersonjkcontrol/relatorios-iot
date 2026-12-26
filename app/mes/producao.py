@@ -38,7 +38,7 @@ _COM_PRODUTO = "LEFT JOIN ordens o ON o.id = k.ordem_id LEFT JOIN produtos pr ON
 
 # -------------------------------------------------------------------- período
 def resolver_periodo(nome: str = "hoje", inicio: str = "", fim: str = "") -> dict:
-    """Converte 'hoje' | 'ontem' | 'turno' | '7d' | '30d' | '90d' | datas em janela [ini, fim)."""
+    """Converte 'hoje' | 'ontem' | 'turno' | '7d' | '30d' | '90d' | '365d' | datas em janela [ini, fim)."""
     turnos = cadastros.turnos_ativos()
     agora = agora_ms()
     hoje = tempo.dia_fabril(agora, turnos)
@@ -57,11 +57,11 @@ def resolver_periodo(nome: str = "hoje", inicio: str = "", fim: str = "") -> dic
         else:
             ini, fim_ms = tempo.janela_dia(hoje, turnos)
             rotulo = "Hoje (fora de turno)"
-    elif nome in ("7d", "30d", "90d"):
+    elif nome in ("7d", "30d", "90d", "365d"):
         dias = int(nome[:-1])
         ini = tempo.janela_dia(tempo.somar_dias(hoje, -(dias - 1)), turnos)[0]
         fim_ms = tempo.janela_dia(hoje, turnos)[1]
-        rotulo = f"Últimos {dias} dias"
+        rotulo = "Últimos 12 meses" if dias == 365 else f"Últimos {dias} dias"
     else:
         ini, fim_ms = tempo.janela_dia(hoje, turnos)
         rotulo = "Hoje"

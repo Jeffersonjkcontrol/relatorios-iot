@@ -34,8 +34,8 @@ GRUPOS = {"mes": "MES avançado", "fabril": "Gestão fabril (para fábricas sem 
 
 CATALOGO: tuple[Modulo, ...] = (
     # ---- MES avançado
-    Modulo("moldes", "Moldes", "Análise por molde: ciclo real x esperado, produção e paradas por molde.",
-           "mes", disponivel=True, menu=(("Moldes", "/moldes"),)),
+    Modulo("moldes", "Moldes", "O ciclo projetado contra o ciclo real de cada molde em cada injetora, com paradas, refugo e "
+           "peças boas por hora, e em qual injetora ele rende mais.", "mes", disponivel=True, menu=(("Moldes", "/moldes"),)),
     Modulo("qualidade", "Qualidade", "Plano de inspeção por produto, inspeção por amostragem na OP e alerta de "
            "inspeção atrasada. Em breve: não-conformidades e bloqueio de lote.", "mes", disponivel=True),
     Modulo("manutencao", "Manutenção", "Ordens de serviço de máquinas e moldes (corretiva, preventiva, "

@@ -5,7 +5,7 @@ real recente (status, OEE estimado, saúde da contagem); depois de muito tempo
 só ocupam disco. Peças, paradas, OPs, lotes e refugo NÃO são apagados.
 
 Antes de apagar, o resumo dos ciclos fica gravado no próprio lote (quantos,
-médio, mínimo, máximo, desvio) — a genealogia do lote continua completa.
+médio, típico, mínimo, máximo, desvio) — a genealogia do lote continua completa.
 Só saem ciclos de lotes já encerrados antes do corte (ou sem lote).
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from app.mes.db import agora_ms, get_conn
 
 log = logging.getLogger("mes.retencao")
 DIA_MS = 86_400_000
-BLOCO = 20_000
+BLOCO = 20                      # lotes por vez: cerca de 20 mil ciclos
 
 
 def expurgar_processo(agora: int | None = None) -> int:
@@ -53,18 +53,16 @@ def expurgar(agora: int | None = None) -> int:
     total = 0
     while True:
         with get_conn() as c:
+            # o lote sai inteiro: cortado no meio, o resumo dele seria refeito só com os ciclos que sobraram
             ids = [r[0] for r in c.execute(
-                "SELECT x.id FROM ciclos x LEFT JOIN lotes l ON l.id = x.lote_id "
-                "WHERE x.ts_ms < ? AND (x.lote_id IS NULL OR l.id IS NULL OR l.fim_ms < ?) LIMIT ?",
-                (corte, corte, BLOCO))]
+                "SELECT id FROM lotes WHERE fim_ms < ? AND EXISTS (SELECT 1 FROM ciclos WHERE lote_id = lotes.id) "
+                "LIMIT ?", (corte, BLOCO))]
             if not ids:
                 break
-            marcas = ",".join("?" * len(ids))
-            afetados = [r[0] for r in c.execute(
-                f"SELECT DISTINCT lote_id FROM ciclos WHERE id IN ({marcas}) AND lote_id IS NOT NULL", ids)]
-            lotes.recalcular_lotes(c, afetados)          # grava o resumo enquanto os ciclos existem
-            c.execute(f"DELETE FROM ciclos WHERE id IN ({marcas})", ids)
-            total += len(ids)
+            lotes.recalcular_lotes(c, ids)               # grava o resumo enquanto os ciclos existem
+            total += c.execute(f"DELETE FROM ciclos WHERE lote_id IN ({','.join('?' * len(ids))})", ids).rowcount
+    with get_conn() as c:
+        total += c.execute("DELETE FROM ciclos WHERE lote_id IS NULL AND ts_ms < ?", (corte,)).rowcount
     if total:
         log.info("Retenção: %d ciclo(s) bruto(s) apagado(s) (anteriores a %d dias)",
                  total, config.get_int("retencao_ciclos_dias", 400))

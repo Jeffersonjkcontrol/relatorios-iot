@@ -30,7 +30,8 @@ app/
 │   ├── csv_report.py       # UTF-8 BOM, colunas ctx.* separadas
 │   ├── pdf_report.py       # reportlab, landscape se tem context
 │   ├── pdf_oee.py          # PDF de OEE com KPI cards coloridos
-│   └── pdf_paradas.py      # PDF de paradas
+│   ├── pdf_paradas.py      # PDF de paradas
+│   └── pdf_moldes.py       # PDF de moldes
 ├── ai/
 │   ├── agent.py            # loop agentico (LLM -> tool -> LLM)
 │   ├── tools.py            # 8 tools (list_devices, compute_oee, generate_report_link...)
@@ -91,6 +92,8 @@ OLLAMA_BASE_URL=              # http://localhost:11434 se rodar local
 | POST | `/relatorio` | PDF/CSV de uma variavel |
 | POST | `/relatorio_oee` | PDF de OEE |
 | GET | `/api/oee?periodo=7d&maquina=` | OEE (JSON); `periodo=datas` usa `inicio` e `fim` |
+| GET | `/api/moldes?periodo=90d&molde=&maquina=` | Ciclo projetado x real por molde e injetora (JSON) |
+| POST | `/relatorio_moldes` | O mesmo em PDF ou CSV (`formato`) |
 | GET | `/api/ai/providers` | LLM providers configurados |
 | POST | `/api/ai/chat` | Chat com IA (SSE streaming) |
 

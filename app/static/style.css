@@ -511,6 +511,20 @@ a { color: var(--primary); }
 .moldes-table tbody tr:hover { background: var(--surface-hover); }
 .moldes-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .moldes-table code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+#m-linhas tr { cursor: pointer; }
+#m-linhas tr.escolhida { background: var(--primary-soft); }
+#m-linhas .chip { font-size: var(--fs-xs); white-space: nowrap; }
+#m-linhas td:first-child { min-width: 130px; }
+.btn-injetora { height: auto; padding: 0; background: none; color: var(--primary); font: inherit; white-space: nowrap; }
+.btn-injetora:hover { text-decoration: underline; }
+.moldes-dois { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 var(--space-4); }
+.moldes-barra { display: grid; grid-template-columns: minmax(72px, 110px) 1fr 172px; gap: var(--space-1) var(--space-3); align-items: center; margin-bottom: var(--space-3); }
+.moldes-barra .pareto-trilho { height: 12px; }
+.moldes-barra:not(.melhor) i { background: var(--border-strong); }
+@media (max-width: 600px) {         /* no celular a barra desce e ganha a largura toda */
+  .moldes-barra { grid-template-columns: 1fr auto; }
+  .moldes-barra .pareto-trilho { grid-area: 2 / 1 / 3 / 3; }
+}
 
 /* ===================================================================
    Main / Layout

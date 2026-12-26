@@ -38,7 +38,7 @@ Sistema web para consulta histórica, cálculo de OEE, análise de moldes e chat
 - ⚙️ **OEE** — Disponibilidade × Performance × Qualidade das máquinas do MES, onde foi o tempo planejado e o PDF; sem o MES, calculadora pelos ciclos da plataforma
 - 🤖 **IA** — chat em português que consulta as APIs (Anthropic / OpenAI / Google / Ollama)
 - 📡 **Dashboard ao vivo** — a OP, o operador, a produção, o ciclo e a parada de cada máquina, atualizando a cada 10s
-- 🔧 **Análise de moldes** — extração e agregação a partir do `context.molde` dos ciclos
+- 🔧 **Moldes** — ciclo projetado × ciclo real de cada molde em cada injetora, e em qual delas ele rende mais
 - 🔐 **Multi-usuário** — papéis "gestor" (total) e "operador" (leitura)
 - 🛠️ **Painel Admin** — modo manutenção, restart, backup, logs
 - 🐳 **Containerizado** — imagem Docker ~76MB
@@ -67,7 +67,6 @@ relatorios_ubidots/
 │   ├── paradas.py                 # a tela Paradas e o PDF, com as mesmas duas origens
 │   ├── fonte.py                   # as máquinas dessas duas telas
 │   ├── live.py                    # os cartões do Ao vivo
-│   ├── moldes.py                  # parser e agregação de moldes
 │   │
 │   ├── auth/                      # autenticação multi-usuário
 │   │   ├── db.py                  # SQLite + bcrypt
@@ -87,7 +86,8 @@ relatorios_ubidots/
 │   │   ├── pdf_report.py
 │   │   ├── pdf_oee.py
 │   │   ├── pdf_paradas.py
-│   │   └── comum.py               # abertura, tabelas e folha dos PDFs de OEE e Paradas
+│   │   ├── pdf_moldes.py
+│   │   └── comum.py               # abertura, tabelas e folha dos PDFs de OEE, Paradas e Moldes
 │   │
 │   ├── ai/                        # IA
 │   │   ├── agent.py               # loop agêntico
@@ -350,19 +350,22 @@ Traduz os códigos brutos dos cartões em nomes legíveis:
 
 Código que aparece nas análises sem cadastro é exibido como `"Código 12345 (sem nome)"` — basta cadastrar aqui que as análises passam a mostrar o nome.
 
-### 🔧 `/moldes` — Análise de moldes
+### 🔧 `/moldes` — Moldes
 
-Parser inteligente do `context.molde` (`"Tampa|#89-0001|#30seg"`).
+Módulo **Moldes** da licença, com o **MES ligado**. Compara o **ciclo projetado** (o ciclo padrão de **Configurações → Moldes**) com o **ciclo real** de cada molde em cada injetora, e diz em qual delas ele rende mais.
 
-**Tabela ordenada por peças totais:**
-- Código do molde
-- **Ciclo ideal** (extraído do `#45seg` no nome)
-- **Ciclo médio real** observado
-- **Desvio %** colorido (verde <5%, amarelo <15%, vermelho ≥15%)
-- Em quantas máquinas o molde rodou
-- Último uso
+**A página mostra:**
+- Por molde e injetora: os dois ciclos, a diferença, as produções, as paradas, o refugo e as peças boas por hora. Com o mouse em cima aparecem as OPs, as horas e as peças de cada número
+- A **diferença** em verde até 5% acima do projetado, em laranja até 15% e em vermelho daí para cima. Mais de 15% abaixo também fica laranja: confira o ciclo padrão do molde
+- **Em qual injetora rende mais**: as peças boas por hora de cada uma, o motivo da diferença e a confiança. Com pouco histórico, ou quando a diferença pode ser acaso, ela avisa em vez de apontar uma
+- O **ciclo real ao longo do tempo** contra o projetado, por semana (por dia em 7 e 30 dias). Um clique na linha da tabela escolhe o molde e a injetora
+- As OPs que ficaram de fora por não terem molde, com o link para completar
 
-**Filtro de período:** hoje (24h), 7/30/90 dias.
+**Filtros:** 7, 30 ou 90 dias ou 12 meses, o molde e a injetora. O **Baixar PDF** e o **CSV** saem com os mesmos filtros (permissão *Relatórios*).
+
+**De qual molde é a produção:** do molde da OP. Escolhido depois, ele vale para tudo o que a OP já produziu; a OP encerrada precisa ser reaberta para isso. Na OP de conjunto, cada injetora tem o seu. Quando a própria máquina informa outro molde no ciclo, vale o dela.
+
+A conta está na própria tela, em **Como a conta é feita**, e com mais detalhe na seção 6c do `docs/MES.md`.
 
 ### 🤖 `/ai` — Chat com IA
 
@@ -1240,10 +1243,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.25.2 — Dezembro/2026
+**Versão da documentação:** 1.26.0 — Dezembro/2026
 
 ### Changelog
 
+- **1.26.0** — **Ciclo projetado × real, e em qual injetora cada molde rende mais**: a tela **Moldes** foi refeita com os dados do MES. Para cada molde em cada injetora, ela mostra o ciclo projetado, o ciclo real, a diferença, as produções, as paradas, o refugo e as peças boas por hora. Abaixo, diz em qual injetora ele rende mais, por quê e com que confiança, e mostra o ciclo ao longo do tempo contra o projetado. A comparação é estatística: com pouco histórico, ou quando a diferença pode ser acaso, ela avisa em vez de apontar uma. Sai em PDF e CSV, e a IA responde com a mesma conta. O molde escolhido depois vale para tudo o que a OP já produziu. Antes a tela só conhecia o molde que vinha no contexto do ciclo, e a média do ciclo levava junto o tempo das paradas. Corrigido junto: a limpeza dos ciclos com mais de 400 dias podia cortar um lote no meio e refazer o resumo dele só com os ciclos que sobravam
 - **1.25.2** — **Completar a OP que nasceu do cartão**: o botão **completar** agora é azul e fica ao lado do aviso *sem cadastro*, em Ordens; antes era uma palavra cinza no meio das ações da linha. O mesmo botão aparece na fila da máquina, em PCP → Programação, e em Fábrica → Ordens leva ao PCP. **Gravar cartão**: gravar o cartão não cria a OP, que só nasce quando ele passa na máquina. A tela agora avisa quando o Nexus ainda não tem a OP e oferece o cadastro na hora, com o número já preenchido. **Nova OP**: ao salvar, a lista mostra a OP criada; antes a tela continuava em outra lista. Detalhes em [docs/MES.md](docs/MES.md) (Completar a OP que nasceu do cartão)
 - **1.25.1** — **PCP com a situação da máquina**: a fila de cada máquina mostra se ela está produzindo, parada (e há quanto tempo), ociosa ou sem dados, pela mesma regra da Fábrica e da TV. A OP só aparece como **rodando** enquanto a máquina produz; antes aparecia assim mesmo com a máquina parada. Com ela parada, a OP aparece como **na máquina**, com a barra só contornada no Gantt, e o fim previsto vale *se a máquina voltar agora*. **OP sem barra**: a que já fez a quantidade planejada, ou que não tem quantidade, agora aparece escrita na linha da máquina; antes a linha ficava vazia. A OP de conjunto conta uma vez só em **OPs abertas** e em **Terminam atrasadas**. O assistente de IA recebe as mesmas informações. **Fábrica e Ao vivo**: o nome comprido de máquina quebra de linha, e a situação não sai mais do cartão. Detalhes em [docs/MES.md](docs/MES.md) (PCP e pedidos de venda)
 - **1.25.0** — **Cores novas**: o aplicativo usa agora as cores da marca JKControl, no tema claro e no escuro: menu azul-marinho, botões e links em azul e o turquesa do logo nos detalhes. Verde, laranja e vermelho ficam só para situação (produzindo, atenção e parada). Os cartões do OEE trocaram o fundo cheio por um tom claro, com o número colorido. A tela da TV e os PDFs seguem as mesmas cores. **Leitura**: nas 79 telas e janelas medidas, nenhum texto fica abaixo do contraste mínimo recomendado (WCAG AA), no claro nem no escuro; antes, no tema claro, era um em cada quatro. O cartão da máquina parada deixa de aparecer apagado em Fábrica → Visão geral. Os dados e o jeito de usar não mudam

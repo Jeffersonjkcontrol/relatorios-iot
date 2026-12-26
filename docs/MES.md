@@ -621,7 +621,8 @@ que estão fora do MES. Ver a seção `/live` em [DOCUMENTACAO.md](../DOCUMENTAC
 ## 6c. Moldes, matéria-prima, previsão e qualidade
 
 - **Moldes** (Configurações → Moldes): ciclo padrão, cavidades e produto. Moldes
-  que o firmware envia no ciclo aparecem sozinhos (origem "auto").
+  que o firmware envia no ciclo aparecem sozinhos (origem "auto"). O ciclo real de
+  cada um, contra o padrão, fica no menu Moldes (abaixo).
 - **Matérias-primas** (Configurações → Matérias-primas): cadastro e lotes recebidos.
   Na OP, a ação **matéria-prima** registra o lote que entrou na máquina (dá para
   cadastrar o lote na hora). Abastecer um lote novo da mesma matéria-prima
@@ -654,6 +655,41 @@ que estão fora do MES. Ver a seção `/live` em [DOCUMENTACAO.md](../DOCUMENTAC
   na visão geral. Reprovar exige descrever o problema. Webhook `inspecao.registrada`.
   Com o módulo **Controle estatístico**, a inspeção também recebe as medidas das
   peças (ver 6h3).
+
+### Ciclo projetado × real, e em qual injetora o molde rende mais (módulo Moldes)
+
+O menu **Moldes** mostra cada molde em cada injetora, em 7, 30 ou 90 dias ou 12 meses:
+
+- **Ciclo projetado**: o ciclo padrão do cadastro do molde; sem ele, o da OP ou o do
+  produto.
+- **Ciclo real**: a mediana dos ciclos. A média não serve, porque o primeiro ciclo
+  depois de uma parada vem com a parada dentro.
+- **Produção**: uma OP na injetora; sem OP, cada dia. O tempo dela vai do primeiro ciclo
+  à última peça, enquanto a OP está na máquina, sem o setup, as paradas planejadas e
+  as de mais de 4 h sem motivo (noite, fim de semana).
+- **Paradas**: a parte desse tempo com a injetora parada.
+- **Boas por hora**: as peças boas por hora desse tempo. Junta o ciclo, as paradas, o
+  refugo e as cavidades abertas, e é por ela que as injetoras são comparadas. A OP de
+  produto em kg fica de fora, porque peça e kg não se somam.
+
+**Quem decide a melhor injetora é a estatística, não a IA.** Cada produção é uma amostra:
+os ciclos de uma mesma OP se parecem entre si, e contar um por um daria certeza com uma
+OP só. A tela aponta uma injetora quando cada uma tem pelo menos 3 produções e 8 horas com
+o molde, a diferença passa de 2% e a chance de ela ser acaso não passa de 5% (teste de
+Mann-Whitney, que olha a ordem das produções e não o tamanho da diferença: uma produção
+fora do comum não decide sozinha). Com a chance em até 1%, a confiança é alta; senão, média.
+Fora disso ela diz "sem diferença clara", "ainda não dá para comparar" ou "pouco histórico".
+
+O motivo que aparece ao lado (ciclo mais curto, menos paradas, menos refugo) é o que pesou
+nas peças boas por hora. "Menos ciclos demorados" é o que sobra: ciclos longos que não
+chegaram a contar como parada.
+
+**Para o molde aparecer**, cadastre o ciclo padrão dele e escolha o molde na OP. Pode ser
+depois: o que a OP já produziu entra junto (a encerrada precisa ser reaberta). As OPs sem
+molde ficam listadas embaixo da tabela, com o link para completar. O PDF e o CSV saem com
+os mesmos filtros da tela (permissão *Relatórios*).
+
+---
 
 ## 6d. Gestão fabril (módulos Cadastros mestres, Ficha técnica e Estoque)
 
@@ -1175,7 +1211,8 @@ das telas — o OEE, as paradas e a previsão das OPs que ela dá são os da tel
   (Pareto, por máquina, em andamento, mais longas), ordens de produção com previsão
   de término e atraso, detalhe de uma OP, lotes e genealogia, saúde da contagem,
   produtos e moldes, e **alertas** (tudo o que pede atenção agora, juntando os módulos).
-- **Módulos**: cada módulo liberado na licença acrescenta as suas consultas —
+- **Módulos**: cada módulo liberado na licença acrescenta as suas consultas — ciclo
+  projetado × real e em qual injetora cada molde rende mais (Moldes);
   inspeções (Qualidade); OS, MTBF/MTTR e preventivas (Manutenção); processo agora e
   no período (Processo e receitas); Cp/Cpk e sinais (Controle estatístico); produção
   por operador; programação do PCP; estoque; ficha técnica; pedidos de venda; MRP e
@@ -1310,6 +1347,7 @@ app/mes/
   rastreabilidade.py   genealogia e etiqueta
   apontamentos.py      refugo, matéria-prima, motivo manual
   previsao.py          previsão de término da OP, situação da preventiva
+  moldes.py            ciclo projetado × real por injetora, e em qual o molde rende mais (módulo Moldes)
   pcp.py               fila e calendário de cada máquina; em que tela se planeja a OP (ordens_no_pcp)
   qualidade.py         plano de inspeção e inspeções (módulo Qualidade)
   processo.py          parâmetros, receitas (revisões), leituras e faixa (módulo Processo e receitas)
@@ -1317,7 +1355,7 @@ app/mes/
   manutencao.py        ordens de serviço, planos de preventiva, motivos de falha, MTBF/MTTR (módulo Manutenção)
   extrusao.py          extrusora: rpm/rotações → kg por minuto, paradas e situação pela rotação, vazões (módulo Extrusão)
   rotas_extrusao.py    /api/mes/extrusao/* (Configurações → Extrusoras)
-  retencao.py          expurgo dos ciclos brutos antigos
+  retencao.py          expurgo dos ciclos brutos antigos, um lote inteiro de cada vez
   parceiros.py         clientes e fornecedores (Cadastros mestres)
   ficha.py             ficha técnica e roteiro
   estoque.py           livro de movimentos, baixa pela produção, empenho

@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+import asyncio
 import json
 
 from fastapi import Depends
@@ -17,6 +18,7 @@ from app.config import PLATFORMS, settings
 from app.clients import PlatformClient, date_to_ms, make_client
 from app.reports.csv_report import build_csv
 from app.reports.pdf_report import build_pdf
+from app.reports.pdf_moldes import build_pdf_moldes
 from app.reports.pdf_oee import build_pdf_oee
 from app.reports.pdf_paradas import MAX_EVENTOS_PDF, build_pdf_paradas
 from app.fonte import MaquinaDesconhecida
@@ -26,7 +28,6 @@ from app.ai import db as ai_db
 from app.ai.agent import run_turn, deserialize_messages
 from app.ai.providers import list_providers
 from app.live import ao_vivo, variaveis_no_cartao
-from app.moldes import aggregate_moldes
 from app.paradas import analisar as analisar_paradas
 from app.cadastros import list_codigos, create_codigo, delete_codigo
 from app.admin import (
@@ -73,6 +74,8 @@ from app.mes.rotas_cracha import router as cracha_router  # noqa: E402
 from app.mes.api import router as mes_api_router     # noqa: E402
 from app.mes import integracao as mes_integracao     # noqa: E402
 from app.mes import cracha as mes_cracha             # noqa: E402
+from app.mes import moldes as mes_moldes             # noqa: E402
+from app.mes import pcp as mes_pcp                   # noqa: E402
 
 app.include_router(mes_router)
 app.include_router(gestao_router)                    # gestão fabril: cadastros mestres, ficha técnica, estoque, pedidos
@@ -668,7 +671,9 @@ async def page_moldes(request: Request):
     from app.modulos import registro
     if not registro.liberado("moldes"):
         return RedirectResponse(url="/mes", status_code=303)
-    return templates.TemplateResponse("moldes.html", tctx(request, current_page="moldes"))
+    return templates.TemplateResponse("moldes.html", tctx(
+        request, current_page="moldes", mes_ativo=mes_config.mes_ativo(), como_ler=mes_moldes.COMO_LER,
+        onde_planejar=mes_pcp.onde_planejar(), link_planejar=mes_pcp.link_planejar()))
 
 
 @app.post("/config/modulos")
@@ -720,11 +725,25 @@ async def remover_licenca(user: User = Depends(require_gestor)):
 
 
 @app.get("/api/moldes", dependencies=[Depends(_exigir_modulo("moldes"))])
-async def api_moldes(platform: str, variable: str = "ciclo", days: int = 7):
-    try:
-        return await aggregate_moldes(platform, variable, days)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+async def api_moldes(periodo: str = "90d", molde: str = "", maquina: str = ""):
+    return await _analise(asyncio.to_thread(mes_moldes.analisar, periodo, molde, maquina))
+
+
+@app.post("/relatorio_moldes", dependencies=[Depends(_exigir_modulo("moldes"))])
+async def relatorio_moldes(
+    periodo: str = Form("90d"),
+    molde: str = Form(""),
+    maquina: str = Form(""),
+    formato: str = Form("pdf"),
+    _perm: User = Depends(require_perm("relatorios")),
+):
+    data = await api_moldes(periodo, molde, maquina)
+    fname = f"moldes_{datetime.now():%Y%m%d_%H%M%S}"
+    if formato == "csv":
+        return Response(content=mes_moldes.para_csv(data).encode("utf-8-sig"), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{fname}.csv"'})
+    return Response(content=build_pdf_moldes(data, PLATFORMS[0]["label"]), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{fname}.pdf"'})
 
 
 # ============================================================
@@ -737,7 +756,7 @@ async def page_paradas(request: Request):
 
 
 async def _analise(pedido) -> dict:
-    """O resultado de `analisar` (Paradas ou OEE), com cada erro no status dele."""
+    """O resultado de `analisar` (Paradas, OEE ou Moldes), com cada erro no status dele."""
     try:
         return await pedido
     except MaquinaDesconhecida as e:

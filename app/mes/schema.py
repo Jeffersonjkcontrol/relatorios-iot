@@ -1079,5 +1079,15 @@ INSERT INTO ordem_eventos (ordem_id, ts_ms, tipo, detalhe)
 DROP TABLE antes_do_cartao;
 """
 
+# Ciclo típico (mediana) do lote. O primeiro ciclo depois de uma parada vem com a parada dentro, e a
+# média leva isso junto. Fica no lote, como a média, para não se perder com os ciclos brutos.
+V22 = """
+ALTER TABLE lotes ADD COLUMN ciclo_tipico_ms REAL;
+UPDATE lotes SET ciclo_tipico_ms = (
+    SELECT AVG(d) FROM (SELECT duracao_ms AS d, ROW_NUMBER() OVER (ORDER BY duracao_ms) AS n, COUNT(*) OVER () AS t
+                        FROM ciclos WHERE lote_id = lotes.id)
+    WHERE n IN ((t + 1) / 2, (t + 2) / 2));
+"""
+
 MIGRATIONS: list[str] = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19,
-                         V20, V21]
+                         V20, V21, V22]

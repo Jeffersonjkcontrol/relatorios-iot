@@ -1,5 +1,5 @@
 """Rastreabilidade: genealogia do lote e etiqueta."""
-from apoio import C, ingerir, t
+from apoio import C, MOLDE, P, ingerir, t, todas, um
 from app.cadastros import create_codigo
 from app.mes import apontamentos, cadastros, ordens, rastreabilidade
 from app.mes.ingestao import Opcoes
@@ -93,7 +93,6 @@ def test_codigo_longo_sai_inteiro_na_etiqueta(banco, maq, monkeypatch):
 
 # ------------------------------------------------------------ retenção dos ciclos
 def test_retencao_apaga_ciclos_antigos_e_preserva_o_lote(banco, maq):
-    from apoio import um
     from app.mes import config, retencao
     codigo = producao(banco, maq)
     antes = rastreabilidade.genealogia(codigo)
@@ -120,8 +119,20 @@ def test_retencao_apaga_ciclos_antigos_e_preserva_o_lote(banco, maq):
     assert g["lote"]["ciclos"] == 30 and g["lote"]["refugo"] == 2 and g["ciclo"]["medio_s"] == antes["ciclo"]["medio_s"]
 
 
+def test_retencao_tira_o_lote_inteiro_de_cada_vez(banco, maq, monkeypatch):
+    """Cortado no meio, o resumo dele seria refeito só com os ciclos que sobraram."""
+    from app.mes import config, retencao
+    ingerir(banco, maq, ciclo=[P(t(9, 0, 30 * i), 30_000 + 100 * i, MOLDE) for i in range(30)],
+            contador=[P(t(9), 0, MOLDE), P(t(9, 15), 60, MOLDE)])
+    antes = todas(banco, "SELECT ciclos, ciclo_medio_ms, ciclo_tipico_ms, ciclo_min_ms, ciclo_max_ms FROM lotes")
+    assert antes[0]["ciclos"] == 30 and antes[0]["ciclo_tipico_ms"] == 31_450
+    config.set_("retencao_ciclos_dias", "400")
+    monkeypatch.setattr(retencao, "BLOCO", 10)
+    assert retencao.expurgar(agora=t(0, dia=401)) == 30 and um(banco, "SELECT COUNT(*) FROM ciclos") == 0
+    assert todas(banco, "SELECT ciclos, ciclo_medio_ms, ciclo_tipico_ms, ciclo_min_ms, ciclo_max_ms FROM lotes") == antes
+
+
 def test_retencao_nao_corta_lote_ainda_aberto(banco, maq):
-    from apoio import um
     from app.mes import config, retencao
     producao(banco, maq)
     with banco.get_conn() as c:                                   # lote "termina" depois do corte

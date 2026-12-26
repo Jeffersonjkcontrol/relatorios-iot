@@ -144,6 +144,12 @@ def recalcular_lotes(c: sqlite3.Connection, lote_ids) -> None:
                 -- sem ciclos brutos (já expurgados pela retenção) mantém o resumo gravado
                 ciclos = COALESCE((SELECT NULLIF(COUNT(*), 0) FROM ciclos x WHERE x.lote_id = lotes.id), ciclos),
                 ciclo_medio_ms = COALESCE((SELECT AVG(duracao_ms) FROM ciclos x WHERE x.lote_id = lotes.id), ciclo_medio_ms),
+                -- a mediana: o primeiro ciclo depois de uma parada vem com a parada dentro
+                ciclo_tipico_ms = COALESCE((
+                    SELECT AVG(d) FROM (
+                        SELECT duracao_ms AS d, ROW_NUMBER() OVER (ORDER BY duracao_ms) AS n, COUNT(*) OVER () AS t
+                        FROM ciclos WHERE lote_id = lotes.id)
+                    WHERE n IN ((t + 1) / 2, (t + 2) / 2)), ciclo_tipico_ms),
                 ciclo_min_ms = COALESCE((SELECT MIN(duracao_ms) FROM ciclos x WHERE x.lote_id = lotes.id), ciclo_min_ms),
                 ciclo_max_ms = COALESCE((SELECT MAX(duracao_ms) FROM ciclos x WHERE x.lote_id = lotes.id), ciclo_max_ms),
                 ciclo_quad_ms = COALESCE((SELECT AVG(1.0 * duracao_ms * duracao_ms) FROM ciclos x

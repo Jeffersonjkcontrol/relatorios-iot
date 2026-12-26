@@ -47,6 +47,11 @@ def onde_planejar() -> str:
     return "PCP → Ordens" if ordens_no_pcp() else "Fábrica → Ordens"
 
 
+def link_planejar() -> str:
+    """O endereço dela: com ?op=<número>#ordens, abre a OP."""
+    return "/pcp" if ordens_no_pcp() else "/mes"
+
+
 def janelas_de_trabalho(ini_ms: int, fim_ms: int, turnos: list) -> list[tuple[int, int]]:
     """Intervalos [a, b) de trabalho entre ini e fim, pelos turnos (unidos e ordenados)."""
     if not turnos:

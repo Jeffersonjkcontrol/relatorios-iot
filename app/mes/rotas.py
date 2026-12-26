@@ -612,7 +612,7 @@ def api_cartoes_opcoes(user: User = Depends(require_perm("cartoes"))):
         "url_agente": URL_AGENTE,
         # o cartão de uma OP que o Nexus não tem: onde ela vai aparecer e, para quem planeja, onde cadastrar já
         "onde_planejar": pcp.onde_planejar(),
-        "link_planejar": ("/pcp" if pcp.ordens_no_pcp() else "/mes") if pode(user, "op_planejar") else "",
+        "link_planejar": pcp.link_planejar() if pode(user, "op_planejar") else "",
     }
 
 

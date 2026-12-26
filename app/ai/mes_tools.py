@@ -606,6 +606,36 @@ def t_alertas(user) -> dict:
 # MÓDULOS LICENCIADOS
 # ======================================================================
 @_ferramenta(
+    "moldes_por_injetora", "Moldes por injetora",
+    "Cada molde em cada injetora, com os MESMOS números da tela Moldes: ciclo projetado (o padrão do cadastro) contra "
+    "o ciclo real, produções, paradas, refugo e peças boas por hora. 'rende_mais' diz em qual injetora o molde rende "
+    "mais, por quê e com que confiança, ou que ainda falta histórico: responda com ele, não eleja outra pelos números "
+    "soltos. Use para 'em qual injetora o molde X rende mais', ciclo real x projetado e moldes lentos.",
+    {"molde": {"type": "string", "description": "Código ou descrição do molde (ex.: M-030). Vazio = todos."},
+     **P_MAQUINA, **P_PERIODO,
+     "periodo": {"type": "string", "enum": ["7d", "30d", "90d", "365d"],
+                 "description": "Período pronto. Vazio = 90d: a comparação precisa de histórico."}}, modulo="moldes")
+def t_moldes(user, molde: str = "", maquina: str = "", periodo: str = "", inicio: str = "", fim: str = "") -> dict:
+    from app.mes import moldes
+    p = _periodo(periodo, inicio, fim, padrao="90d")
+    m = _maquina(maquina)
+    d = moldes.analisar(maquina=str(m["id"]) if m else "", janela=p)
+    t = molde.strip().lower()
+    achados = ([x for x in d["moldes"] if x["codigo"].lower() == t] or [x for x in d["moldes"] if t in x["nome"].lower()])
+    if t and not achados:
+        com = ", ".join(x["nome"] for x in d["moldes"][:40]) or "nenhum"
+        raise ValueError(f"Nenhuma produção do molde '{molde}' neste período. Moldes com produção: {com}.")
+    return {"periodo": p["texto"], "ops_sem_molde_fora_da_conta": d["sem_molde"]["ordens"], "moldes": [
+        {"molde": x["nome"], "ciclo_projetado_s": x["ciclo_projetado_s"],
+         "rende_mais": "{titulo}. {texto} {confianca}".format(**x["comparacao"]).strip(),
+         "injetoras": [{"injetora": li["maquina"], "ciclo_real_s": li["ciclo_real_s"],
+                        "diferenca_do_ciclo_s": li["dif_s"], "diferenca_pct": li["dif_pct"],
+                        "producoes": li["producoes"], "horas": li["horas"], "parado_pct": li["parado_pct"],
+                        "refugo_pct": li["refugo_pct"], "boas_por_hora": li["boas_h"],
+                        "pouco_historico": li["pouco_historico"]} for li in x["linhas"]]} for x in achados]}
+
+
+@_ferramenta(
     "qualidade_inspecoes", "Inspeções de qualidade",
     "Plano de inspeção nas OPs em produção (próxima inspeção, atrasadas) e as últimas inspeções registradas "
     "(resultado, amostra, reprovadas).",
