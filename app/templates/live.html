@@ -85,7 +85,8 @@
       if (op.pct != null) {
         const pct = `<span class="vivo-pct">${num(op.pct, 1)}%</span>`;
         if (total) total += pct; else qtd += pct;
-        barra = `<div class="prog"><i style="width:${op.pct}%"></i></div>`;
+        barra = `<div class="prog${op.atingida ? ' feita' : ''}"><i style="width:${op.pct}%"></i></div>`
+          + (op.atingida ? '<div><span class="chip chip-ok" title="A produção boa chegou ao planejado. A OP termina quando o cartão da próxima passa na máquina, ou em Fábrica → Ordens → concluir">quantidade atingida</span></div>' : '');
       }
     } else if (n) {
       qtd = `<b>${num(n.pecas)}</b> ${op ? 'pç desde o cartão da OP' : 'pç no contador'}<span class="vivo-pct">às ${quando(n.ts_ms)}</span>`;

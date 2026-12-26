@@ -145,6 +145,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             unidade = o.get("unidade") or unidades.PC
             b = {"ordem_id": o["id"], "numero": o["numero"], "status": o["status"],
                  "rodando": o["_rodando_ms"] is not None, "peca": o.get("_peca"),
+                 "maquinas": o.get("exec_maquinas"),         # onde a OP roda agora (pode ser em mais de uma)
                  "produto": o["produto_descricao"] or o["produto_codigo"] or "",
                  "produto_codigo": o["produto_codigo"], "molde_codigo": o["molde_codigo"], "cliente": o["cliente"],
                  "pedido": o["pedido"], "quantidade": o["quantidade"], "boas": o["qtd_boas"],
@@ -159,7 +160,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
                 b["aviso"] = "sem máquina"
                 continue
             if not o["restante"]:
-                b["aviso"] = "sem quantidade" if o["restante"] is None else "meta atingida"
+                b["aviso"] = "sem quantidade" if o["restante"] is None else "quantidade atingida"
                 continue
             if mid in extrusoras and unidades.tipo(unidade) != unidades.KG:
                 b["aviso"] = "produto em peças numa extrusora"

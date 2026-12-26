@@ -54,6 +54,9 @@ _SQL = """
            (SELECT GROUP_CONCAT(nome, ', ') FROM (
                 SELECT q2.nome FROM ordem_execucoes e JOIN maquinas q2 ON q2.id = e.maquina_id
                 WHERE e.ordem_id = o.id AND e.fim_ms IS NULL ORDER BY e.inicio_ms)) AS exec_maquinas,
+           CASE o.status WHEN 'concluida' THEN o.concluida_ms WHEN 'cancelada' THEN
+                (SELECT MAX(v.ts_ms) FROM ordem_eventos v
+                  WHERE v.ordem_id = o.id AND v.tipo = 'cancelada') END AS encerrada_ms,
            (SELECT COUNT(*) FROM ordem_moldes l WHERE l.ordem_id = o.id) AS n_moldes
     FROM ordens o
     LEFT JOIN produtos p ON p.id = o.produto_id
@@ -95,12 +98,10 @@ def _enriquecer(row: sqlite3.Row) -> dict:
     if un == unidades.KG:                  # soma de decimais no SQLite: tira o ruído
         o["qtd_produzida"] = round(o["qtd_produzida"], 3)
         o["qtd_refugo"] = round(o["qtd_refugo"], 3)
-    if o["quantidade"] > 0:
-        o["restante"] = unidades.arredondar(max(0, o["quantidade"] - boas), un)
-        o["pct"] = round(min(100.0, boas / o["quantidade"] * 100), 1)
-    else:                                   # quantidade ainda não informada
-        o["restante"] = None
-        o["pct"] = None
+    # atingida: a OP fez o que foi planejado, mas só termina ao sair da máquina ou pela tela.
+    # Sem quantidade informada não há percentual, nem resto, nem aviso
+    o["pct"], o["atingida"] = unidades.progresso(boas, o["quantidade"])
+    o["restante"] = unidades.arredondar(max(0, o["quantidade"] - boas), un) if o["quantidade"] > 0 else None
     o["status_rotulo"] = ROTULOS.get(o["status"], o["status"])
     o["origem_rotulo"] = ORIGENS.get(o["origem"], o["origem"])
     o["cavidades_efetivas"] = o["cavidades"] or o["molde_cavidades"] or o["produto_cavidades"] or 1
@@ -156,10 +157,11 @@ def listar(status: str | list[str] | None = None, maquina_id: int | None = None,
         args.append(desde_ms)
     if incompletas:
         sql += " AND (o.produto_id IS NULL OR o.quantidade = 0)"
-    # Fila: o que está rodando primeiro, depois a ordem de prioridade
+    # Fila: o que está rodando primeiro, depois a ordem de prioridade; as encerradas, da última para trás
     sql += """ ORDER BY CASE o.status WHEN 'em_producao' THEN 0 WHEN 'pausada' THEN 1
-                 WHEN 'liberada' THEN 2 WHEN 'planejada' THEN 3 WHEN 'concluida' THEN 4 ELSE 5 END,
-               CASE WHEN o.status IN ('concluida', 'cancelada') THEN -o.atualizado_ms ELSE o.prioridade END,
+                 WHEN 'liberada' THEN 2 WHEN 'planejada' THEN 3 ELSE 4 END,
+               CASE WHEN o.status IN ('concluida', 'cancelada') THEN -COALESCE(encerrada_ms, o.atualizado_ms)
+                    ELSE o.prioridade END,
                o.id
                LIMIT ?"""
     args.append(limite)
@@ -637,8 +639,7 @@ def definir_status_apos_saida(c: sqlite3.Connection, ordem_id: int, auto_conclui
     o = _obter(c, ordem_id)
     if o["exec_abertas"] > 0 or o["status"] != "em_producao":
         return None
-    bateu_meta = o["quantidade"] > 0 and o["qtd_boas"] >= o["quantidade"]
-    novo = "concluida" if (auto_concluir and bateu_meta) else "pausada"
+    novo = "concluida" if (auto_concluir and o["atingida"]) else "pausada"
     fim = c.execute("SELECT MAX(fim_ms) FROM ordem_execucoes WHERE ordem_id = ?", (ordem_id,)).fetchone()[0]
     c.execute("UPDATE ordens SET status = ?, concluida_ms = ?, atualizado_ms = ? WHERE id = ?",
               (novo, fim if novo == "concluida" else None, agora_ms(), ordem_id))

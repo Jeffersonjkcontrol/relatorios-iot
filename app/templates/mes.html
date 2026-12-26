@@ -126,7 +126,7 @@
   <div class="card">
     <div class="table-wrap" style="max-height:620px;"><table class="moldes-table"><thead><tr>
       <th>OP</th><th>Produto</th><th>Máquina</th><th class="num">Boas</th><th class="num">Planejado</th>
-      <th style="min-width:140px;">Progresso</th><th>Previsão de término</th><th>Origem</th><th></th>
+      <th style="min-width:140px;">Progresso</th><th id="th-fim">Previsão de término</th><th>Origem</th><th></th>
     </tr></thead><tbody id="tab-ordens"></tbody></table></div>
   </div>
 </section>
@@ -300,7 +300,7 @@ const GESTOR = {{ 'true' if current_user and current_user.role == 'gestor' else 
 const PODE = {{ pode | tojson }};
 const QUALIDADE = '{{ mod_qualidade }}';   // ativo | leitura | desligado
 const ESTOQUE_VISIVEL = {{ 'true' if (modulos.modulos|selectattr('id', 'equalto', 'estoque')|first).estado != 'desligado' and (pode.cadastros or pode.estoque or pode.op_planejar) else 'false' }};
-const { jget, fmtQtd, fmtTotais, temKg } = window.app;
+const { jget, fmtQtd, fmtTotais, temKg, concluirOp } = window.app;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => Number(n || 0).toLocaleString('pt-BR');
@@ -390,7 +390,7 @@ function grade() {
   const lista = maquinas.filter(m => !filtro || m.status === filtro);
   $('grade').innerHTML = lista.map(m => {
     const op = m.op, p = m.parada, ex = m.extrusora;      // extrusora: rpm e kg/h no lugar do ciclo
-    const barra = op && op.pct != null ? `<div class="prog"><i style="width:${op.pct}%"></i></div>` : '';
+    const barra = op && op.pct != null ? `<div class="prog${op.atingida ? ' feita' : ''}"><i style="width:${op.pct}%"></i></div>` : '';
     const daOp = op ? fmtQtd(op.boas, op.unidade) + (op.quantidade ? ' / ' + fmtQtd(op.quantidade, op.unidade) : '') : '';
     const dividida = op && op.aqui.boas !== op.boas;      // a OP também rodou em outra máquina
     return `<div class="live-card live-card-${LIVE[m.status]}">
@@ -403,6 +403,7 @@ function grade() {
       ${barra}
       <div class="live-card-foot">${p ? `Parada há ${dur(p.duracao_s)} — <strong>${esc(p.nome)}</strong><br>` : ''}
         ${ex ? rodapeExtrusora(ex) : ''}
+        ${op && op.atingida ? ATINGIDA + '<br>' : ''}
         ${dividida ? `OP inteira: ${daOp}<br>` : ''}
         ${op && op.produto ? esc(op.produto) + '<br>' : ''}
         ${m.operador ? 'Operador: ' + esc(m.operador.nome || m.operador.codigo) : ''}</div></div>`;
@@ -485,16 +486,18 @@ async function oee() {
 
 /* ---------------- ordens ---------------- */
 async function ordensAba() {
-  const d = await jget(`/api/mes/ordens?status=${statusOp}&busca=${encodeURIComponent($('busca-op').value)}`), c = d.contagem;
+  const st = statusOp, d = await jget(`/api/mes/ordens?status=${st}&busca=${encodeURIComponent($('busca-op').value)}`), c = d.contagem;
+  if (st !== statusOp) return;                 // trocaram de lista enquanto esta vinha
   $('n-em_producao').textContent = c.em_producao; $('n-pausada').textContent = c.pausada;
   $('n-fila').textContent = c.planejada + c.liberada; $('n-concluida').textContent = c.concluida + c.cancelada;
+  $('th-fim').textContent = st.startsWith('concluida') ? 'Encerramento' : 'Previsão de término';
   $('tab-ordens').innerHTML = d.ordens.map(o => `<tr>
     <td><strong>${esc(o.numero)}</strong>${o.inspecao && o.inspecao.atrasada ? ' <span class="chip chip-alerta" title="Plano: a cada ' + o.inspecao.intervalo_min + ' min">inspeção atrasada</span>' : ''}</td>
     <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : '<span class="chip chip-alerta">sem cadastro</span>'}${o.conjunto ? ` <span class="chip" title="Produto completo feito com ${o.linhas.length} moldes">conjunto · ${o.linhas.length} moldes</span>` : ''}</td>
     <td>${celMaquinaOp(o)}</td><td class="num"${o.conjunto ? ' title="conjuntos completos com peças boas"' : ''}>${fmtQtd(o.qtd_boas, o.unidade)}${chipPesagem(o)}</td>
     <td class="num">${o.quantidade ? fmtQtd(o.quantidade, o.unidade) : '—'}</td>
-    <td>${o.pct == null ? '' : `<div class="prog" title="${o.pct}%"><i style="width:${o.pct}%"></i></div>`}</td>
-    <td>${previsaoOp(o)}</td>
+    <td>${o.pct == null ? '' : `<div class="prog${o.atingida ? ' feita' : ''}" title="${o.pct}%"><i style="width:${o.pct}%"></i></div>${o.atingida && !o.encerrada_ms ? ATINGIDA : ''}`}</td>
+    <td>${fimDaOp(o)}</td>
     <td>${esc(o.origem_rotulo)}</td>
     <td style="white-space:nowrap; text-align:right;">${acoes(o)}</td></tr>`).join('')
     || '<tr><td colspan="9" class="hint" style="padding:var(--space-5); text-align:center;">Nenhuma ordem aqui.</td></tr>';
@@ -503,6 +506,16 @@ async function ordensAba() {
 }
 // OP de extrusora com pesagem: a balança × o kg que o k contou no mesmo intervalo
 const chipPesagem = o => !o.pesagens ? '' : `<div class="hint" style="white-space:nowrap;" title="${o.pesagens.n} pesagem(ns): ${fmtQtd(o.pesagens.kg_pesado, 'KG')} na balança × ${fmtQtd(o.pesagens.kg_estimado, 'KG')} contados pelo k no mesmo intervalo">pesado ${o.pesagens.diferenca_pct > 0 ? '+' : ''}${String(o.pesagens.diferenca_pct).replace('.', ',')}%</div>`;
+// fez o planejado e continua aberta: quem termina a OP é a troca de cartão ou alguém pela tela
+const ATINGIDA = '<span class="chip chip-ok" title="A produção boa chegou ao planejado. A OP termina quando o cartão da próxima passa na máquina, ou em Ordens → concluir">quantidade atingida</span>';
+// na encerrada, como e quando terminou; nas outras, a previsão
+function fimDaOp(o) {
+  if (!['concluida', 'cancelada'].includes(o.status)) return previsaoOp(o);
+  const chip = `<span class="chip${o.status === 'concluida' ? ' chip-ok' : ''}">${esc(o.status_rotulo.toLowerCase())}</span>`;
+  if (!o.encerrada_ms) return chip;
+  const fim = new Date(o.encerrada_ms), ano = fim.getFullYear() === new Date().getFullYear() ? {} : {year: 'numeric'};
+  return `<span style="white-space:nowrap;">${chip} ${fim.toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', ...ano, hour:'2-digit', minute:'2-digit'})}</span>`;
+}
 function previsaoOp(o) {
   if (!o.previsao_ms) return o.status === 'em_producao' && o.restante ? '<span class="hint">sem ritmo ainda</span>' : '';
   const kg = o.unidade === 'KG';
@@ -653,7 +666,13 @@ async function acaoOp(acao, o) {
   if (acao === 'mp') return abrirMp(o);
   if (acao === 'pesagem') return abrirPesagem({ordem: o});
   if (acao === 'inspecao') return abrirInspecao(o);
-  const pergunta = {concluir: 'Concluir', cancelar: 'Cancelar', pausar: 'Pausar'}[acao];
+  if (acao === 'concluir') {
+    const falta = !o.restante ? '' : o.conjunto ? num(o.restante) + ' conjunto(s)' : fmtQtd(o.restante, o.unidade, true);
+    try { if (await concluirOp({id: o.id, numero: o.numero, maquinas: o.exec_maquinas, falta, conjunto: o.conjunto})) ordensAba(); }
+    catch (e) { alert(e.message); }
+    return;
+  }
+  const pergunta = {cancelar: 'Cancelar', pausar: 'Pausar'}[acao];
   if (pergunta && !confirm(`${pergunta} a OP ${o.numero}?`)) return;
   try { await post(`/api/mes/ordens/${o.id}/${acao}`); ordensAba(); } catch (e) { alert(e.message); }
 }
@@ -887,6 +906,6 @@ async function situacao() {
   } catch {}
 }
 mostrar(aba); situacao();
-setInterval(() => { if (aba === 'geral') carregar(); situacao(); }, 30000);
+setInterval(() => { if (aba === 'geral' || aba === 'ordens') carregar(); situacao(); }, 30000);
 </script>
 {% endblock %}

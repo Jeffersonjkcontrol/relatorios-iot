@@ -1,5 +1,5 @@
 // Codigo compartilhado entre todas as paginas
-// API publica: window.app.{currentPlatform, jget, setDatalist, debounced, fmtQtd, fmtTotais, temKg}
+// API publica: window.app.{currentPlatform, jget, setDatalist, debounced, fmtQtd, fmtTotais, temKg, concluirOp}
 
 (function () {
   const STORAGE_THEME = 'theme';
@@ -103,6 +103,21 @@
   }
   const temKg = lista => (lista || []).some(t => ehKg(t.unidade));
 
+  /* Concluir a OP pela tela (Fábrica → Ordens e PCP): pergunta antes e devolve true se concluiu.
+     maquinas: onde ela roda agora; falta: o que ainda não foi feito, já com a unidade. */
+  async function concluirOp({id, numero, maquinas, falta, conjunto}) {
+    const texto = [`Concluir a OP ${numero}?`];
+    if (falta) texto.push(`Ela ainda não fez a quantidade planejada: resta fazer ${falta}.`);
+    if (conjunto) texto.push('É uma OP de conjunto: todas as peças dela terminam juntas.');
+    if (maquinas) texto.push(`Ela está em produção em: ${maquinas}${maquinas.includes(', ') ? ', e termina em todas' : ''}.`,
+      'Se a máquina continuar rodando com o cartão desta OP, o próximo ciclo reabre a OP. Nesse caso, passe antes o cartão da próxima.');
+    if (!confirm(texto.join('\n\n'))) return false;
+    const r = await fetch(`/api/mes/ordens/${id}/concluir`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    return true;
+  }
+
   function debounced(fn, ms = 400) {
     let t;
     return function (...args) {
@@ -121,6 +136,7 @@
     fmtQtd,
     fmtTotais,
     temKg,
+    concluirOp,
   };
 
   document.addEventListener('DOMContentLoaded', () => {

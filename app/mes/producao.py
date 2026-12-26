@@ -177,13 +177,14 @@ def estado_maquinas() -> list[dict]:
             daqui = unidades.arredondar(max(0, op["feitas_aqui"] - op["refugo_aqui"]), un)
             if abs(daqui - boas) < 0.01:                   # em kg, a mesma soma pode arredondar para lados opostos
                 daqui = boas
+            pct, atingida = unidades.progresso(boas, op["quantidade"])
             item["op"] = {
                 "id": op["id"], "numero": op["numero"], "inicio_ms": op["inicio_ms"],
                 "produto": op["produto_descricao"] or op["produto_codigo"],
                 "quantidade": op["quantidade"], "boas": boas, "unidade": un, "sigla": unidades.sigla(un),
-                "pct": round(min(100, boas / op["quantidade"] * 100), 1) if op["quantidade"] else None,
+                "pct": pct, "atingida": atingida,          # as boas chegaram à quantidade planejada
                 "ciclo_padrao_s": op["ciclo_padrao_s"],
-                # `boas` e `pct` são da OP inteira; aqui, o que esta máquina fez dela
+                # `boas`, `pct` e `atingida` são da OP inteira; aqui, o que esta máquina fez dela
                 "aqui": {"boas": daqui, "refugo": unidades.arredondar(op["refugo_aqui"], un)},
             }
         out.append(item)

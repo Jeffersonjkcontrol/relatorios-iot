@@ -50,6 +50,7 @@
     .qtd .pct { font-size: 1.15em; margin-left: .5em; }
     .barra { height: .4em; background: #312e81; border-radius: .2em; overflow: hidden; }
     .barra i { display: block; height: 100%; background: #818cf8; }
+    .feita { background: #047857; color: #fff; font-weight: 700; text-align: center; line-height: 1.25; border-radius: .2em; }
     .quem { line-height: 1.25; }
     .numeros { display: flex; white-space: nowrap; }
     .numeros div { flex: 1 1 auto; }
@@ -139,7 +140,8 @@
     return `<div class="op corta">${op ? `<b>OP ${esc(op.numero)}</b> ${esc(op.produto)}` : 'Sem OP'}</div>`
       + (feito ? `<div class="qtd"${aperta(feito.length + de.length, !comMeta ? 22 : dividida ? 14 : 18)}><span class="corta"><b>${feito}</b> ${de}</span>
           ${comMeta ? `<b class="pct">${Math.floor(op.pct)}%${dividida ? ' <small>da OP</small>' : ''}</b>` : ''}</div>` : '')
-      + (comMeta ? `<div class="barra"><i style="width:${op.pct}%"></i></div>` : '');
+      + (!comMeta ? '' : op.atingida ? '<div class="feita corta">✓ Quantidade atingida</div>'
+        : `<div class="barra"><i style="width:${op.pct}%"></i></div>`);
   }
 
   function numeros(m) {

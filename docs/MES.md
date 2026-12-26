@@ -175,16 +175,37 @@ completa o cadastro** — a produção contada é mantida.
 
 Estados: planejada → liberada → em produção ⇄ pausada → concluída (ou cancelada).
 
-- Outra OP apontada na mesma máquina: a anterior fica **pausada**, ou **concluída**
-  se já atingiu a quantidade planejada.
 - A mesma OP pode rodar em mais de uma máquina ao mesmo tempo. O cartão de cada uma
   mostra as peças e o refugo **dela**; o total da OP, com a meta, aparece à parte.
 - A OP só sai de "em produção" quando sai de todas as máquinas. Se uma delas parou de
   publicar com a OP aberta, desmarque-a em Configurações → Coleta MES: a OP segue nas outras.
-- OP pausada que não volta à máquina em 7 dias é encerrada sozinha (`auto_concluir_dias`).
 - Cartão batido de novo reabre uma OP concluída.
 - Cartão errado: bater em seguida o da OP certa, que volta para a máquina na hora. As
   peças feitas entre um e outro ficam na OP do cartão errado.
+
+### Quando a OP termina
+
+Chegar à quantidade planejada **não encerra** a OP. Ela segue em produção e contando, com o
+aviso **quantidade atingida** na lista de ordens, no cartão da máquina (Fábrica, Ao vivo e TV)
+e no PCP. Só peça boa conta: um refugo lançado depois pode tirar o aviso. A OP sem quantidade,
+como a que nasceu do cartão, só avisa depois que completarem o cadastro. O percentual chega a
+100% só com a quantidade feita; antes disso, o máximo é 99,9%.
+
+Ela passa a **concluída** quando:
+
+- o cartão de outra OP passa na máquina e a quantidade já foi atingida
+  (`auto_concluir_na_troca`). Se ainda falta, ela fica **pausada**
+- alguém clica em **concluir**, em Fábrica → Ordens ou no PCP (permissão *Executar OP*). A
+  tela pergunta antes, com o que falta e as máquinas em que a OP roda: ela termina em todas.
+  Se a máquina continuar rodando com o cartão dessa OP, o próximo ciclo reabre a OP; passe
+  antes o cartão da próxima
+- alguém inicia outra OP na máquina pela tela, com a opção **Concluir a OP que está lá**
+- ficou pausada pela troca de cartão e não voltou à máquina em 7 dias (`auto_concluir_dias`)
+
+Fábrica → Ordens → **Encerradas** mostra cada OP com a situação (concluída ou cancelada) e o
+dia e a hora em que terminou, da última para a primeira. Na que saiu pela troca de cartão ou
+pelos 7 dias, vale a hora em que ela deixou a máquina. A lista de ordens se atualiza sozinha a
+cada 30 s.
 
 ### Unidade: peças ou kg
 
@@ -238,7 +259,7 @@ Conjuntos completos: 3.900
 - **Iniciar** sem escolher máquina abre a OP em todas as máquinas das peças. Cada
   peça também começa sozinha quando o seu molde cicla — mesmo com a OP já rodando
   nas outras máquinas. O cartão de outra OP numa das máquinas tira a OP só dela;
-  **pausar** e **concluir**, na lista de OPs, valem para todas.
+  **pausar**, na lista de OPs, e **concluir**, ali ou no PCP, valem para todas.
 - Qual peça recebe cada contagem: a do molde que a máquina informa; sem molde no
   contexto, a peça planejada para aquela máquina. Por isso duas peças do mesmo
   conjunto não podem ficar na mesma máquina.
@@ -471,7 +492,8 @@ O cartão mostra:
 - o **motivo** da parada
 - a **OP** e o produto, com as peças boas, a meta e a barra de quanto já saiu. Se a
   mesma OP roda em mais de uma máquina, "1.145 pç aqui" é o que esta fez, e "53% da OP"
-  e a barra são da OP inteira
+  e a barra são da OP inteira. Com a quantidade feita, a faixa verde **✓ Quantidade
+  atingida** entra no lugar da barra
 - o **operador**: o último crachá, que vale por 24 h
 - o último **ciclo**, a produção de **hoje** e o **término** previsto, em rosa quando
   passa da entrega
@@ -595,6 +617,9 @@ num calendário.
   máquina); depois as demais pela prioridade, que o PCP define arrastando os
   cartões (ou ▲ ▼ / "mover para…"). Mudar de fila troca a máquina da OP e fica
   no histórico dela como *replanejada*.
+- O cartão da OP que está rodando tem o botão **concluir** (permissão *Executar OP*), o mesmo
+  de Fábrica → Ordens. A OP que já fez o planejado aparece com **quantidade atingida** e não
+  ocupa mais tempo na fila (ver *Quando a OP termina*, seção 3).
 - Duração: OP rodando pelo ritmo real (o mesmo da previsão de término); as
   próximas por `3600 ÷ ciclo padrão × cavidades` (do molde, se tiver) — na
   **extrusora**, kg que faltam ÷ vazão nominal do produto nela (sem vazão própria,
@@ -1099,7 +1124,7 @@ Documentação interativa em `/docs` (com login).
 | GET | `/api/v1/status` | situação da coleta |
 | POST | `/api/v1/ordens` | cria/atualiza uma OP ou uma lista, pelo número |
 | GET | `/api/v1/ordens?status=em_producao` | lista OPs |
-| GET | `/api/v1/ordens/{numero}` | uma OP com a produção contada; `unidade` = PC ou KG (quantidades em kg com até 3 casas) |
+| GET | `/api/v1/ordens/{numero}` | uma OP com a produção contada; `pct` só chega a 100 com a quantidade feita; `unidade` = PC ou KG (quantidades em kg com até 3 casas) |
 | GET | `/api/v1/apontamentos?desde=&ate=&ordem=` | produção por lote (últimas 24 h se sem datas) |
 | GET | `/api/v1/paradas?desde=&ate=` | paradas com motivo |
 | GET | `/api/v1/lotes/{codigo}` | genealogia do lote |
@@ -1168,7 +1193,7 @@ app/mes/
   tempo.py             fuso, dia fabril, turnos
   cadastros.py         máquinas, produtos, moldes, matérias-primas, turnos, refugo
   ordens.py            OPs: estados, execuções, auditoria
-  unidades.py          peça × kg: validação, arredondamento, formato, totais por unidade
+  unidades.py          peça × kg: validação, arredondamento, formato, progresso da OP, totais por unidade
   ritmo.py             ritmo nominal (peças ou kg por hora) e tempo ideal — conta única
   conjunto.py          OP de vários moldes (ordem_moldes): conjuntos completos
   lotes.py             atribuição de produção a OP e lote

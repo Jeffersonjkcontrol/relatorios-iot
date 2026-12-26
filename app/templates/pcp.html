@@ -41,6 +41,7 @@
   .op-card .hint { font-size: 11px; }
   .op-card .acoes { display: flex; gap: 4px; align-items: center; margin-top: 4px; }
   .op-card .acoes button { padding: 0 6px; min-height: 0; line-height: 20px; }
+  .op-card .acoes .btn-secondary { height: 28px; padding: 0 10px; font-size: var(--fs-sm); }
   .op-card .acoes select { font-size: 11px; padding: 1px 4px; height: auto; max-width: 140px; margin-left: auto; }
 </style>
 
@@ -74,7 +75,7 @@
 
 <div class="card">
   <h2 class="card-titulo">Filas por máquina</h2>
-  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está rodando fica no topo e não muda de lugar. Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde. Na extrusora, <em>ordenar por cor</em> põe a fila do claro ao escuro pelo tom do produto (Configurações → Produtos); voltar para uma cor mais clara soma a purga (<em>PCP: purga</em>).</p>
+  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está rodando fica no topo e não muda de lugar{% if pode.op_executar and pcp_estado == 'ativo' %}; <em>concluir</em> encerra essa OP{% endif %}. Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde. Na extrusora, <em>ordenar por cor</em> põe a fila do claro ao escuro pelo tom do produto (Configurações → Produtos); voltar para uma cor mais clara soma a purga (<em>PCP: purga</em>).</p>
   <p class="status" id="filas-msg"></p>
   <div class="filas" id="filas"></div>
 </div>
@@ -83,7 +84,8 @@
 {% block scripts %}
 <script>
 const PODE_MUDAR = {{ 'true' if pode.op_planejar and pcp_estado == 'ativo' else 'false' }};
-const { jget } = window.app;
+const PODE_CONCLUIR = {{ 'true' if pode.op_executar and pcp_estado == 'ativo' else 'false' }};
+const { jget, fmtQtd, concluirOp } = window.app;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = (n, casas = 0) => n == null ? '—' : Number(n).toLocaleString('pt-BR', {maximumFractionDigits: casas});
@@ -183,14 +185,17 @@ function gantt() {
 function cartao(b) {
   const cls = classe(b), mover = PODE_MUDAR && !b.rodando;
   const chips = (b.rodando ? '<span class="chip chip-ok">rodando</span>' : '') + (b.atrasada ? '<span class="chip chip-critico">atrasa</span>' : '') +
-    (b.aviso && b.aviso !== 'sem máquina' ? `<span class="chip chip-alerta">${esc(b.aviso)}</span>` : '') +
+    (b.aviso && b.aviso !== 'sem máquina' ? `<span class="chip ${b.restante === 0 ? 'chip-ok' : 'chip-alerta'}">${esc(b.aviso)}</span>` : '') +
     (b.purga ? '<span class="chip chip-alerta" title="Volta para uma cor mais clara: a troca antes dela leva a purga">purga</span>' : '');
+  const quanto = [b.restante && 'faltam ' + fmtQtd(b.restante, b.unidade, true), b.horas != null && num(b.horas, 1) + ' h',
+    b.fim_ms && 'fim ' + quando(b.fim_ms), b.prazo && 'prazo ' + dataBR(b.prazo)].filter(Boolean).join(' · ');
   const opcoes = '<option value="">mover para…</option>' + dados.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('') + '<option value="sem">sem máquina</option>';
   return `<li class="op-card ${cls}" data-id="${b.ordem_id}" data-rodando="${b.rodando ? 1 : 0}" draggable="${mover}" title="${esc(dica(b))}">
     <div class="l1"><strong>${esc(b.numero)}</strong>${b.peca ? ` <span class="chip" title="Peça do conjunto">${esc(b.peca)}</span>` : ''}${chips}</div>
     <div>${esc(b.produto)}${corChip(b) ? ' ' + corChip(b) : ''}</div>
-    <div class="hint">${b.restante != null ? `faltam ${b.unidade === 'KG' ? num(b.restante, 3) + ' kg' : num(b.restante) + ' pç'}` : ''}${b.horas != null ? ` · ${num(b.horas, 1)} h` : ''}${b.fim_ms ? ` · fim ${quando(b.fim_ms)}` : ''}${b.prazo ? ` · prazo ${dataBR(b.prazo)}` : ''}${b.cliente ? `<br>${esc(b.cliente)}${b.pedido ? ' · ' + esc(b.pedido) : ''}` : ''}</div>
-    ${mover ? `<div class="acoes"><button type="button" class="btn-ghost" data-sobe title="Subir">▲</button><button type="button" class="btn-ghost" data-desce title="Descer">▼</button>${b.peca ? '' : `<select data-mover>${opcoes}</select>`}</div>` : ''}</li>`;
+    <div class="hint">${[quanto, b.cliente && esc(b.cliente) + (b.pedido ? ' · ' + esc(b.pedido) : '')].filter(Boolean).join('<br>')}</div>
+    ${mover ? `<div class="acoes"><button type="button" class="btn-ghost" data-sobe title="Subir">▲</button><button type="button" class="btn-ghost" data-desce title="Descer">▼</button>${b.peca ? '' : `<select data-mover>${opcoes}</select>`}</div>` : ''}
+    ${b.rodando && PODE_CONCLUIR ? `<div class="acoes"><button type="button" class="btn-secondary" data-concluir="${b.ordem_id}">concluir</button></div>` : ''}</li>`;
 }
 
 function filas() {
@@ -201,6 +206,7 @@ function filas() {
     ${PODE_MUDAR && c.extr && c.ops.filter(b => !b.rodando).length > 1 ? `<button type="button" class="btn-link" data-ordenar-cor="${c.id}" style="align-self:flex-start; margin:0 4px 6px;" title="Do claro ao escuro pelo tom do produto, a partir da cor que está rodando">ordenar por cor (claro → escuro)</button>` : ''}
     <ol>${c.ops.map(cartao).join('') || '<li class="hint" style="padding:6px;">vazia</li>'}</ol></div>`).join('');
   document.querySelectorAll('[data-ordenar-cor]').forEach(bt => bt.onclick = () => ordenarCor(+bt.dataset.ordenarCor));
+  document.querySelectorAll('[data-concluir]').forEach(bt => bt.onclick = () => concluir(+bt.dataset.concluir));
   if (!PODE_MUDAR) return;
   document.querySelectorAll('.op-card[draggable="true"]').forEach(li => {
     li.addEventListener('dragstart', ev => { arrastando = li; li.classList.add('arrastando'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', li.dataset.id); });
@@ -226,6 +232,16 @@ function filas() {
     f.addEventListener('dragleave', ev => { if (!f.contains(ev.relatedTarget)) f.classList.remove('alvo'); });
     f.addEventListener('drop', ev => { ev.preventDefault(); f.classList.remove('alvo'); if (arrastando) gravar(f); });
   });
+}
+
+async function concluir(ordemId) {
+  const b = dados.maquinas.flatMap(m => m.ops).find(x => x.ordem_id === ordemId && x.rodando);
+  const falta = b.restante && !b.peca ? fmtQtd(b.restante, b.unidade, true) : '';      // no conjunto, `restante` é só o desta peça
+  try {
+    if (!await concluirOp({id: ordemId, numero: b.numero, maquinas: b.maquinas, falta, conjunto: !!b.peca})) return;
+    $('filas-msg').textContent = `OP ${b.numero} concluída: está em Fábrica → Ordens, na aba Encerradas.`;
+  } catch (e) { $('filas-msg').textContent = 'Não concluiu: ' + e.message; }
+  carregar();
 }
 
 async function ordenarCor(maquinaId) {

@@ -91,6 +91,16 @@ def arredondar(valor, unidade):
     return round(valor, 3)
 
 
+def progresso(boas, quantidade) -> tuple[float | None, bool]:
+    """(% feito, chegou à quantidade planejada?). Sem quantidade: (None, False).
+    100% só quando ela foi atingida: 4.999 de 5.000 é 99,9%."""
+    if not quantidade or quantidade < 0:
+        return None, False
+    if boas >= quantidade:
+        return 100.0, True
+    return min(99.9, round(boas / quantidade * 100, 1)), False
+
+
 def fmt(valor, unidade, com_sigla: bool = True) -> str:
     """Número no padrão brasileiro com a sigla: 1.234 pç · 1.234,5 kg."""
     if valor is None:

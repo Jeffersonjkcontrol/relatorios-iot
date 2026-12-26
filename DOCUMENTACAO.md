@@ -289,7 +289,7 @@ O ciclo maior que 3 vezes o ideal conta como parada.
 
 Um cartão por máquina com o que está nela agora, atualizado a cada 10 segundos:
 
-- **OP** e produto, com as peças boas, a meta e a barra de quanto já saiu. Se a mesma OP roda em mais de uma máquina, o número grande é o que **esta máquina** fez, e a linha de baixo é a **OP inteira**, com a meta, o percentual e a barra
+- **OP** e produto, com as peças boas, a meta e a barra de quanto já saiu. Se a mesma OP roda em mais de uma máquina, o número grande é o que **esta máquina** fez, e a linha de baixo é a **OP inteira**, com a meta, o percentual e a barra. Com a quantidade feita, a barra fica verde e aparece **quantidade atingida**
 - **Operador**: o último crachá, que vale por 24 h, e desde quando
 - **Hoje**: a produção do dia fabril
 - **Ciclo**: o último, o típico dos últimos 30 minutos (com ↑ ou ↓ quando está mudando) e o padrão. O típico é a mediana, porque o primeiro ciclo depois de uma parada vem com a parada inteira dentro
@@ -1238,9 +1238,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.22.5 — Dezembro/2026
+**Versão da documentação:** 1.22.6 — Dezembro/2026
 
 ### Changelog
+
+- **1.22.6** — **Quantidade atingida**: a OP que fez a quantidade planejada agora avisa na lista de ordens e no cartão da máquina (Fábrica, Ao vivo e TV), com a barra em verde. Antes a barra só parava em 100%, e 99,96% já aparecia como 100%. A OP continua contando até o cartão da próxima passar na máquina ou alguém concluir. **Encerradas com o dia**: a aba diz se a OP foi concluída ou cancelada e quando, da última para a primeira. **Concluir no PCP**: o botão fica no cartão da OP que está rodando. A pergunta, lá e em Ordens, passa a dizer o que falta, em que máquinas a OP roda e que o próximo ciclo reabre a OP se a máquina continuar com o cartão dela. A lista de ordens se atualiza sozinha a cada 30 s. Detalhes em [docs/MES.md](docs/MES.md) (Quando a OP termina)
 
 - **1.22.5** — **A OP conta do zero**: no primeiro cartão de OP de um painel que já vinha contando sem OP, tudo o que ele tinha no contador entrava na OP nova. Agora essas peças ficam na produção da máquina, sem OP, e só as feitas desde que o MES a acompanha. As que já tinham entrado a mais saem sozinhas na atualização; quantas foram fica no histórico da OP, que a IA consulta. A contagem também ficou certa quando o operador passa de novo o cartão da mesma OP, passa um cartão de molde no meio dela ou troca de OP com o painel sem rede. **Cartão errado corrigido em seguida**: o da OP certa, passado menos de 2 minutos depois, podia ser ignorado, e a máquina seguia na OP errada. **Memorial do OEE**: o tempo ideal aparecia já cortado pelo limite de 100% da performance, e a conta escrita não fechava. Agora ele mostra o tempo inteiro e, quando o limite entra, quanto valeu na conta
 
