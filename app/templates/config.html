@@ -196,7 +196,7 @@
 <section class="aba hidden" id="aba-produtos">
   <div class="card">
     <h2 class="card-titulo">Produtos</h2>
-    <p class="config-desc">O ciclo padrão e as cavidades valem para as OPs do produto — é a referência da Performance no OEE. A unidade diz como a produção é contada: peças (inteiras) ou quilos (até 3 casas); depois que o produto tem OP, pedido, estoque ou ficha técnica, ela não muda. Salvar com um código existente atualiza o produto.{% if mod_extr != 'desligado' %} Cor e tom servem à extrusora: o PCP ordena a fila do claro ao escuro pelo tom (0 = natural ou mais claro, 9 = preto) e soma a purga quando a fila volta para uma cor mais clara.{% endif %}</p>
+    <p class="config-desc">O ciclo padrão e as cavidades valem para as OPs do produto — é a referência da Performance no OEE. Na OP de conjunto, valem os de cada molde. A unidade diz como a produção é contada: peças (inteiras) ou quilos (até 3 casas); depois que o produto tem OP, pedido, estoque ou ficha técnica, ela não muda. Salvar com um código existente atualiza o produto.{% if mod_extr != 'desligado' %} Cor e tom servem à extrusora: o PCP ordena a fila do claro ao escuro pelo tom (0 = natural ou mais claro, 9 = preto) e soma a purga quando a fila volta para uma cor mais clara.{% endif %}</p>
     <form class="linha-form" id="form-prod" style="grid-template-columns: 130px 1fr 120px 110px 90px 100px 180px{% if mod_extr == 'desligado' %} auto{% endif %};">
       <label>Código<input name="codigo" required></label>
       <label>Descrição<input name="descricao" required minlength="2"></label>

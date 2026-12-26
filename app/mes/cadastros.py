@@ -388,7 +388,8 @@ def registrar_manutencao_molde(molde_id: int) -> None:
 
 def excluir_molde(molde_id: int) -> None:
     with get_conn() as c:
-        em_ops = c.execute("SELECT COUNT(*) FROM ordens WHERE molde_id = ?", (molde_id,)).fetchone()[0]
+        em_ops = c.execute("SELECT 1 FROM ordens WHERE molde_id = ? LIMIT 1", (molde_id,)).fetchone() \
+            or c.execute("SELECT 1 FROM ordem_moldes WHERE molde_id = ? LIMIT 1", (molde_id,)).fetchone()
         em_ciclos = c.execute("SELECT 1 FROM ciclos WHERE molde_id = ? LIMIT 1", (molde_id,)).fetchone() \
             or c.execute("SELECT 1 FROM contagens WHERE molde_id = ? LIMIT 1", (molde_id,)).fetchone()
         if em_ops or em_ciclos:

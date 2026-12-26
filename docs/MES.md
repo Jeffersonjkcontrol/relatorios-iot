@@ -298,7 +298,11 @@ Conjuntos completos: 3.900
   **pausar**, na lista de OPs, e **concluir**, ali ou no PCP, valem para todas.
 - Qual peça recebe cada contagem: a do molde que a máquina informa; sem molde no
   contexto, a peça planejada para aquela máquina. Por isso duas peças do mesmo
-  conjunto não podem ficar na mesma máquina.
+  conjunto não podem ficar na mesma máquina. Trocar a máquina de uma peça vale dali em
+  diante: o que já foi contado fica com o molde gravado na hora.
+- **Ciclo e cavidades** são os do molde de cada peça: no PCP, na previsão, nos custos, no
+  OEE, em Produção por operador e no Ao vivo. O ciclo padrão do produto não entra:
+  cadastre o de cada molde em **Configurações → Moldes**.
 - **Previsão**: a OP termina quando a peça mais lenta terminar. No **PCP**, cada
   peça entra na fila da sua máquina (quantidade em peças = conjuntos × peças por
   conjunto, ciclo e cavidades do molde); arrastar muda só a prioridade — a máquina
@@ -494,9 +498,12 @@ recebeu por último, e quando.
   ideal dela só vale até o tempo que ela rodou.
 - **Qualidade** = (peças − refugo) ÷ peças.
 
-O ciclo padrão vem da OP. **Sem ciclo padrão cadastrado**, a referência é o ciclo
-que a própria máquina sustentou no período (percentil 20) e a Performance sai
-marcada com `*` (estimada). Máquina sem produção no período não entra no OEE da fábrica.
+O ciclo padrão vem da OP, do molde ou do produto, nesta ordem. Na **OP de conjunto**,
+cada máquina usa o ciclo e as cavidades do molde que ela roda; o ciclo do produto não
+entra, porque um número só não vale para peças diferentes. **Sem ciclo padrão cadastrado**,
+a referência é o ciclo que a própria máquina sustentou no período (percentil 20) e a
+Performance sai marcada com `*` (estimada). Máquina sem produção no período não entra no
+OEE da fábrica.
 
 As **cavidades** são as da OP, do molde ou do produto. A OP que nasce do cartão não tem
 nenhum dos três: valem as que o painel informava (`cavidade`) na hora de cada contagem e,
@@ -660,8 +667,8 @@ que estão fora do MES. Ver a seção `/live` em [DOCUMENTACAO.md](../DOCUMENTAC
 
 O menu **Moldes** mostra cada molde em cada injetora, em 7, 30 ou 90 dias ou 12 meses:
 
-- **Ciclo projetado**: o ciclo padrão do cadastro do molde; sem ele, o da OP ou o do
-  produto.
+- **Ciclo projetado**: o ciclo padrão do cadastro do molde; sem ele, o da OP ou, na OP
+  de um molde só, o do produto.
 - **Ciclo real**: a mediana dos ciclos. A média não serve, porque o primeiro ciclo
   depois de uma parada vem com a parada dentro.
 - **Produção**: uma OP na injetora; sem OP, cada dia. O tempo dela vai do primeiro ciclo
@@ -1337,7 +1344,7 @@ app/mes/
   cadastros.py         máquinas, produtos, moldes, matérias-primas, turnos, refugo
   ordens.py            OPs: estados, execuções, auditoria
   unidades.py          peça × kg: validação, arredondamento, formato, progresso da OP, totais por unidade
-  ritmo.py             ritmo nominal (peças ou kg por hora) e tempo ideal — conta única
+  ritmo.py             ritmo nominal (peças ou kg por hora), tempo ideal e o molde de cada contagem — conta única
   conjunto.py          OP de vários moldes (ordem_moldes): conjuntos completos
   lotes.py             atribuição de produção a OP e lote
   ingestao.py          pontos da plataforma -> ciclos, contagens, paradas

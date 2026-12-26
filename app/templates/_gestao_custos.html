@@ -118,7 +118,7 @@ async function verCusto(id) {
   $('co-padrao').innerHTML = `<table class="moldes-table"><thead><tr><th>Item</th><th class="num">Por ${un}</th><th class="num">Custo unit.</th><th class="num">Valor por ${un}</th></tr></thead><tbody>` +
     d.ficha.map(m => `<tr><td><code>${esc(m.mp_codigo)}</code> ${esc(m.mp_descricao)}${m.perda_pct ? ` (+${num(m.perda_pct, 1)}% perda)` : ''}</td><td class="num">${num(m.por_peca, 6)} ${esc(m.unidade)}</td>
       <td class="num">${brl(m.custo_unitario, 4)}</td><td class="num">${peca(m.valor_peca)}</td></tr>`).join('') +
-    `<tr><td>Hora-máquina ${d.ritmo_h ? `(${KG(d.unidade) ? num(d.ritmo_h, 1) + ' kg' : num(d.ritmo_h, 0) + ' peças'}/h)` : KG(d.unidade) ? '(sem vazão nominal)' : '(sem ciclo padrão)'}</td><td></td><td class="num">${brl(d.custo_hora_padrao)}/h</td><td class="num">${peca(d.padrao_maquina_peca)}</td></tr>` +
+    `<tr><td>Hora-máquina ${d.conjunto ? '(soma dos moldes do conjunto)' : d.ritmo_h ? `(${KG(d.unidade) ? num(d.ritmo_h, 1) + ' kg' : num(d.ritmo_h, 0) + ' peças'}/h)` : KG(d.unidade) ? '(sem vazão nominal)' : '(sem ciclo padrão)'}</td><td></td><td class="num">${d.conjunto ? '' : brl(d.custo_hora_padrao) + '/h'}</td><td class="num">${peca(d.padrao_maquina_peca)}</td></tr>` +
     `<tr><td><strong>Total</strong></td><td></td><td></td><td class="num"><strong>${peca(d.padrao_peca)}</strong></td></tr></tbody></table>`;
   $('dlg-custo-op').showModal();
 }

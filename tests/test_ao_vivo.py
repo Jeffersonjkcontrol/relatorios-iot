@@ -202,6 +202,22 @@ def test_maquina_do_mes_mostra_meta_producao_do_dia_e_previsao(tela):
     assert p.consultas == []                                                   # os ciclos dela já estão no banco
 
 
+def test_no_conjunto_o_ciclo_padrao_e_o_do_molde_de_cada_maquina(tela):
+    p = tela.plataforma
+    ordem("4711", moldes=[
+        {"molde_id": cadastros.salvar_molde({"codigo": codigo, "descricao": codigo, "ciclo_padrao_s": ciclo}),
+         "maquina_id": cadastros.obter_maquina_por_codigo(maquina)["id"]}
+        for codigo, ciclo, maquina in (("89-0001", 30, "inj01"), ("89-0002", 40, "inj02"))])
+    for label in ("inj01", "inj02"):
+        p.publicar(label, "op_rfid", (t(8), 1, OP))
+        p.publicar(label, "ciclo", (t(8, 1), 35000, OP))
+    tela.coletar(t(8, 2))
+    assert {label: c["ciclo"]["padrao_s"] for label, c in tela(t(8, 2)).items()} == {"inj01": 30, "inj02": 40}
+    p.publicar("inj02", "ciclo", (t(8, 3), 35000, {**OP, "molde": MOLDE}))      # o painel diz que o 89-0001 está nela
+    tela.coletar(t(8, 4))
+    assert tela(t(8, 4))["inj02"]["ciclo"]["padrao_s"] == 30
+
+
 def test_o_que_chegou_depois_da_coleta_vai_por_cima(tela):
     p = tela.plataforma
     ordem("4711"), ordem("4712")

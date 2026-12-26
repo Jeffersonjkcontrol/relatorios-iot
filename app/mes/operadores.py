@@ -27,7 +27,7 @@ from app.mes import cadastros, tempo, unidades
 from app.mes.cadastros import _opcional
 from app.mes.db import agora_ms, get_conn
 from app.mes.producao import _legenda, descrever_motivo
-from app.mes.ritmo import SQL_CAVIDADES
+from app.mes.ritmo import SQL_CAVIDADES, SQL_CICLO, sql_molde
 
 HORA_MS = 3600 * 1000
 TETO_MS = 12 * HORA_MS            # período no posto nunca passa disso
@@ -110,12 +110,11 @@ def _medir(c: sqlite3.Connection, p: dict, legenda: dict) -> None:
                COALESCE(SUM(CASE WHEN x.ciclo_s IS NULL AND x.un = 'PC' THEN x.pecas END), 0) AS sem_padrao
         FROM (SELECT k.pecas, {_TIPO} AS un,
                      {SQL_CAVIDADES} AS cav,
-                     CASE WHEN {_TIPO} = 'PC'
-                          THEN COALESCE(o.ciclo_padrao_s, m.ciclo_padrao_s, pr.ciclo_padrao_s) END AS ciclo_s
+                     CASE WHEN {_TIPO} = 'PC' THEN {SQL_CICLO} END AS ciclo_s
               FROM contagens k JOIN maquinas q ON q.id = k.maquina_id
               LEFT JOIN ordens o ON o.id = k.ordem_id
               LEFT JOIN produtos pr ON pr.id = o.produto_id
-              LEFT JOIN moldes m ON m.id = COALESCE(o.molde_id, k.molde_id)
+              LEFT JOIN moldes m ON m.id = {sql_molde("k")}
               WHERE k.maquina_id = ? AND k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0) x""",
         (mid, s, e)).fetchone()
     refugo, refugo_kg = c.execute(

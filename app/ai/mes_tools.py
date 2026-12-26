@@ -459,10 +459,12 @@ def t_ordem(user, numero: str) -> dict:
     insp = _inspecoes_por_op()
     d = _resumo_op(o, insp.get(o["id"]))
     d.update({"origem": o.get("origem_rotulo"), "observacao": o.get("observacao"), "prioridade": o.get("prioridade"),
-              "ciclo_padrao_s": o.get("ciclo_efetivo_s"), "cavidades": o.get("cavidades_efetivas"),
               "criada_ms": o.get("criado_ms"), "liberada_ms": o.get("liberada_ms")})
-    if o.get("linhas"):
+    if not o.get("linhas"):
+        d.update({"ciclo_padrao_s": o.get("ciclo_efetivo_s"), "cavidades": o.get("cavidades_efetivas")})
+    else:                                      # cada peça tem o ciclo e as cavidades do molde dela
         d["conjunto"] = [{"molde": l.get("molde_codigo"), "maquina": l.get("maquina_nome"),
+                          "ciclo_padrao_s": l.get("ciclo_s"), "cavidades": l.get("cavidades"),
                           "pecas_por_conjunto": l.get("pecas_por_conjunto"), "restante_pecas": l.get("restante_pecas"),
                           "previsao_ms": l.get("previsao_ms")} for l in o["linhas"]]
     d["execucoes"] = ordens.execucoes(o["id"])

@@ -4,9 +4,9 @@ A base são os lotes (OP × máquina × dia × turno): já trazem as peças, o r
 quando os ciclos brutos saem (`retencao.py`). A conta é leve, e o histórico não se perde.
 
 - Molde do lote: o da OP como ela está hoje (completar a OP leva junto o que ela já tinha produzido); na OP de
-  conjunto, o da peça daquela máquina. Vale o que a máquina informou quando a OP não tem molde ou quando ele
+  conjunto, o da peça que a máquina fazia. Vale o que a máquina informou quando a OP não tem molde ou quando ele
   é outro (o código do lote traz o molde).
-- Ciclo projetado: o ciclo padrão do molde; sem ele, o da OP ou o do produto.
+- Ciclo projetado: o ciclo padrão do molde; sem ele, o da OP ou o do produto (na OP de conjunto, só o do molde).
 - Ciclo real: o típico (mediana), porque o primeiro ciclo depois de uma parada vem com a parada dentro.
 - Produção: uma OP numa máquina; sem OP, um dia. O tempo dela vai do primeiro ciclo à última peça, enquanto a
   OP estava na máquina, sem o setup, as paradas planejadas e as de mais de 4 h sem motivo (noite, fim de semana).
@@ -27,7 +27,7 @@ from statistics import NormalDist
 
 from app.cadastros import motivos_info
 from app.fonte import MaquinaDesconhecida
-from app.mes import cadastros, ordens, producao, unidades
+from app.mes import cadastros, ordens, producao, ritmo, unidades
 from app.mes.db import agora_ms, get_conn
 from app.mes.producao import HORA_MS
 
@@ -39,7 +39,7 @@ SEMANA_A_PARTIR_DE = 31             # dias no período: até aqui, o ciclo ao lo
 
 # A tela e o PDF explicam a conta com estas palavras
 COMO_LER = [
-    ("Ciclo projetado", "o ciclo padrão do cadastro do molde; sem ele, o da OP ou o do produto."),
+    ("Ciclo projetado", "o ciclo padrão do cadastro do molde; sem ele, o da OP ou, na OP de um molde só, o do produto."),
     ("Ciclo real", "o ciclo típico (mediana) de todas as produções do período. Uma parada no meio não muda esse número."),
     ("Produção", "uma OP na injetora; sem OP, cada dia. O tempo vai do primeiro ciclo à última peça, sem contar o setup, as "
                  "paradas planejadas e as paradas de mais de 4 horas sem motivo."),
@@ -55,15 +55,11 @@ _LOTES = f"""
     SELECT l.maquina_id, l.ordem_id, o.numero, o.status, l.dia, l.inicio_ms, l.fim_ms, l.pecas,
            l.refugo, l.ciclos, COALESCE(l.ciclo_tipico_ms, l.ciclo_medio_ms) / 1000 AS ciclo_s,
            m.id AS molde_id, m.codigo, m.descricao, COALESCE(o.cavidades, m.cavidades) AS cavidades,
-           COALESCE(m.ciclo_padrao_s, o.ciclo_padrao_s, pr.ciclo_padrao_s) AS projetado_s
+           COALESCE(m.ciclo_padrao_s, o.ciclo_padrao_s, {ritmo.SQL_CICLO_PRODUTO}) AS projetado_s
     FROM lotes l JOIN maquinas q ON q.id = l.maquina_id
     LEFT JOIN ordens o ON o.id = l.ordem_id
     LEFT JOIN produtos pr ON pr.id = o.produto_id
-    LEFT JOIN moldes m ON m.id = COALESCE(CASE
-        WHEN o.id IS NULL OR l.codigo LIKE '%.%.%.%.%' THEN NULL
-        WHEN EXISTS (SELECT 1 FROM ordem_moldes WHERE ordem_id = o.id)      -- o.molde_id é só o primeiro do conjunto
-        THEN (SELECT j.molde_id FROM ordem_moldes j WHERE j.ordem_id = o.id AND j.maquina_id = l.maquina_id)
-        ELSE o.molde_id END, l.molde_id)
+    LEFT JOIN moldes m ON m.id = CASE WHEN l.codigo LIKE '%.%.%.%.%' THEN l.molde_id ELSE {ritmo.sql_molde("l")} END
     WHERE q.ativo = 1 AND q.tipo <> 'extrusora' AND {unidades.sql_tipo("pr", ordem="o")} = 'PC'
       AND l.inicio_ms >= ? AND l.inicio_ms < ?
     ORDER BY l.inicio_ms"""

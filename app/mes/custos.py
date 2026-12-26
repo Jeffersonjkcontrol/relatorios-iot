@@ -158,8 +158,10 @@ def _calcular(c: sqlite3.Connection, o: dict, custo_maq: dict[int, tuple[str, fl
                          "por_peca": m["quantidade"], "perda_pct": m["perda_pct"], "custo_unitario": m["custo_unitario"],
                          "valor_peca": round(m["quantidade"] * (1 + (m["perda_pct"] or 0) / 100) * m["custo_unitario"], 6)
                          if m["custo_unitario"] is not None else None} for m in mats]
-        out["ritmo_h"] = nominal.arredondar_h(ritmo, unidade)
-        out["custo_hora_padrao"] = hora_std
+        # no conjunto, cada peça tem o ritmo e a máquina dela: `padrao_maquina_peca` é a soma
+        out["conjunto"] = bool(o.get("linhas"))
+        out["ritmo_h"] = None if out["conjunto"] else nominal.arredondar_h(ritmo, unidade)
+        out["custo_hora_padrao"] = None if out["conjunto"] else hora_std
     return out
 
 

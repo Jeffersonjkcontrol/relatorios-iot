@@ -119,6 +119,12 @@ def molde_na_maquina(c: sqlite3.Connection, ordem_id: int, maquina_id: int) -> t
     return True, None
 
 
+def peca_na_maquina(lista: list[dict], maquina_id: int, molde_codigo: str | None = None) -> dict | None:
+    """A linha que roda nesta máquina: a do molde que ela informou, senão a planejada para ela."""
+    return next((l for l in lista if molde_codigo and l["molde_codigo"] == molde_codigo),
+                next((l for l in lista if l["maquina_id"] == maquina_id), None))
+
+
 def maquinas(c: sqlite3.Connection, ordem_id: int) -> list[int]:
     return [r[0] for r in c.execute(
         "SELECT DISTINCT maquina_id FROM ordem_moldes WHERE ordem_id = ? AND maquina_id IS NOT NULL "

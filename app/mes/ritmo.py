@@ -17,6 +17,10 @@ No que já foi produzido (OEE e operador), as cavidades de cada contagem são as
 cadastro: OP, molde ou produto. A OP que nasce do cartão não tem nenhum dos três:
 valem as que o painel informava naquela hora e, sem elas, as da máquina
 (`SQL_CAVIDADES`, a mesma ordem que a ingestão usa para contar peças).
+
+O molde é o da OP (`sql_molde`). Na OP de conjunto cada máquina roda uma peça, com
+o molde dela: valem o ciclo e as cavidades desse molde, nunca os do primeiro da
+lista, que é o que fica em `ordens.molde_id`.
 """
 from __future__ import annotations
 
@@ -24,11 +28,24 @@ import sqlite3
 
 from app.mes import unidades
 
-# Para uma consulta com contagens k, máquina q, ordem o, produto pr e molde m
+# Para uma consulta com contagens k, máquina q, ordem o, produto pr e molde m (o de `sql_molde`)
+SQL_CONJUNTO = "EXISTS (SELECT 1 FROM ordem_moldes WHERE ordem_id = o.id)"
+# O ciclo do produto não serve para o conjunto: um número só não vale para peças de moldes diferentes
+SQL_CICLO_PRODUTO = f"CASE WHEN NOT {SQL_CONJUNTO} THEN pr.ciclo_padrao_s END"
+SQL_CICLO = f"COALESCE(o.ciclo_padrao_s, m.ciclo_padrao_s, {SQL_CICLO_PRODUTO})"
 SQL_CAVIDADES = """MAX(1, COALESCE(o.cavidades, m.cavidades, pr.cavidades,
     (SELECT CASE WHEN ROUND(s.valor) BETWEEN 1 AND 128 THEN CAST(ROUND(s.valor) AS INTEGER) END FROM sinais s
       WHERE s.maquina_id = k.maquina_id AND s.variavel = 'cavidade' AND s.ts_ms <= k.ref_ms
       ORDER BY s.ts_ms DESC LIMIT 1), q.cavidades_padrao, 1))"""
+
+
+def sql_molde(x: str = "k") -> str:
+    """O molde de cada linha de `x` (contagens ou lotes) da ordem o. No conjunto, a mesma regra do
+    `conjunto.py`: o que ficou gravado nela, se for de uma das peças; senão, o da peça desta máquina."""
+    return f"""COALESCE(CASE WHEN {SQL_CONJUNTO} THEN COALESCE(
+        (SELECT molde_id FROM ordem_moldes WHERE ordem_id = o.id AND molde_id = {x}.molde_id),
+        (SELECT molde_id FROM ordem_moldes WHERE ordem_id = o.id AND maquina_id = {x}.maquina_id))
+        ELSE o.molde_id END, {x}.molde_id)"""
 
 
 def vazao_h(c: sqlite3.Connection, maquina_id: int | None, produto_id: int | None, unidade) -> float | None:

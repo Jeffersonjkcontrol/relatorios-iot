@@ -2,9 +2,12 @@
 molde na sua máquina. A OP conta conjuntos completos (a peça mais atrasada manda)."""
 import pytest
 
-from apoio import MOLDE, MOLDE_B, P, ingerir, t, um
-from app.mes import apontamentos, cadastros, conjunto, expedicao, ordens, pcp, previsao
+from apoio import C, MOLDE, MOLDE_B, P, ingerir, t, um
+from app.ai import mes_tools
+from app.mes import (apontamentos, cadastros, conjunto, custos, expedicao, moldes, operadores, ordens, pcp, previsao,
+                     producao)
 from test_fase1 import chave, cliente, como  # noqa: F401 (fixtures)
+from test_ia_mes import GESTOR
 
 
 @pytest.fixture()
@@ -140,6 +143,106 @@ def test_pcp_poe_cada_peca_na_fila_da_sua_maquina(banco, cena):
     o = ordens.obter(oid)
     assert o["maquina_id"] == inj1["id"] and o["prioridade"] == 20
     assert oid in [x["id"] for x in ordens.listar(maquina_id=inj2["id"])]
+
+
+# ------------------------------------------ cada máquina com o ciclo do molde dela
+@pytest.fixture()
+def rodar(banco, cena, monkeypatch):
+    """`rodar(maquina, ciclos, cavidades, seg)`: a OP 77 do cartão, das 8h às 9h, um ciclo a cada `seg` segundos.
+    `rodar.cadastrar()`: ela é o conjunto da cena."""
+    for m in (producao, operadores, moldes):
+        monkeypatch.setattr(m, "agora_ms", lambda: t(12))
+
+    def f(maquina, ciclos, cavidades, seg, **contexto):
+        ctx, vezes = {"op_rfid": "77", **contexto}, [(i, t(8) + i * seg * 1000) for i in range(1, ciclos + 1)]
+        ingerir(banco, maquina, op=[C(t(8), 1, op_rfid="77")], ciclo=[C(ts, seg * 1000, **ctx) for _, ts in vezes],
+                contador=[C(t(8), 0, **ctx), *[C(ts, i * cavidades, **ctx) for i, ts in vezes]])
+        with banco.get_conn() as c:
+            c.execute("INSERT INTO sinais (maquina_id, variavel, ts_ms, codigo) VALUES (?, 'funcionario', ?, ?)",
+                      (maquina["id"], t(8), maquina["codigo"]))      # um operador em cada máquina
+
+    def cadastrar():
+        dados = {"numero": "77", "produto_id": cena["pid"], "quantidade": 100, "moldes": [
+            {"molde_id": cena["tampa"], "maquina_id": cena["inj1"]["id"], "pecas_por_conjunto": 1},
+            {"molde_id": cena["alca"], "maquina_id": cena["inj2"]["id"], "pecas_por_conjunto": 2}]}
+        o = ordens.obter_por_numero("77")
+        return ordens.atualizar(o["id"], dados, "ana") if o else ordens.criar(dados, "ana")
+
+    f.cadastrar = cadastrar
+    return f
+
+
+def desempenho():
+    """{máquina: (tempo ideal, performance no OEE, desempenho do operador que estava nela)}"""
+    feito = {o["codigo"]: o["desempenho"] for o in operadores.relatorio(t(8), t(9))["operadores"]}
+    return {m["codigo"]: (m["ideal_s"], m["performance"], feito.get(m["codigo"]))
+            for m in producao.oee(t(8), t(9))["maquinas"]}
+
+
+@pytest.mark.parametrize("cadastrada", ["antes", "depois"])
+def test_oee_e_operador_com_o_ciclo_do_molde_de_cada_maquina(cena, rodar, cadastrada):
+    if cadastrada == "antes":
+        rodar.cadastrar()
+    rodar(cena["inj1"], ciclos=90, cavidades=2, seg=40)
+    rodar(cena["inj2"], ciclos=72, cavidades=1, seg=50)
+    if cadastrada == "depois":                                          # a OP nasceu do cartão e foi completada
+        rodar.cadastrar()
+    # tampa: 90 ciclos que levariam 30 s, em 1 hora; alça: 72 de 40 s, e não 36 (2 cavidades) de 30 s
+    assert desempenho() == {"inj01": (2700, 0.75, 0.75), "inj02": (2880, 0.8, 0.8)}
+
+
+def test_vale_o_molde_que_a_maquina_informou_se_for_do_conjunto(cena, rodar):
+    rodar.cadastrar()
+    rodar(cena["inj1"], ciclos=72, cavidades=1, seg=50, molde=MOLDE_B)                  # a alça, na máquina da tampa
+    rodar(cena["inj2"], ciclos=72, cavidades=1, seg=50, molde="Outro|#99-0009|#20seg")   # não é de nenhuma peça
+    assert desempenho() == {"inj01": (2880, 0.8, 0.8), "inj02": (2880, 0.8, 0.8)}
+
+
+def test_trocar_as_maquinas_das_pecas_nao_muda_o_que_ja_foi_feito(cena, rodar):
+    rodar.cadastrar()
+    rodar(cena["inj1"], ciclos=90, cavidades=2, seg=40)
+    rodar(cena["inj2"], ciclos=72, cavidades=1, seg=50)
+    ordens.atualizar(ordens.obter_por_numero("77")["id"], {"moldes": [
+        {"molde_id": cena["tampa"], "maquina_id": cena["inj2"]["id"], "pecas_por_conjunto": 1},
+        {"molde_id": cena["alca"], "maquina_id": cena["inj1"]["id"], "pecas_por_conjunto": 2}]}, "ana")
+    assert desempenho() == {"inj01": (2700, 0.75, 0.75), "inj02": (2880, 0.8, 0.8)}
+    assert {m["codigo"]: [(x["maquina"], x["pecas"]) for x in m["linhas"]] for m in moldes.analisar()["moldes"]} == {
+        "89-0001": [("Injetora 01", 180)], "89-0002": [("Injetora 02", 72)]}
+
+
+def test_o_ciclo_do_produto_nao_serve_para_as_pecas_do_conjunto(cena, rodar):
+    """O molde da alça sem ciclo: o OEE sai estimado pelo ritmo da máquina, como já dizem o PCP e os custos."""
+    m = cadastros.obter_molde(cena["alca"])
+    cadastros.salvar_molde({**m, "ciclo_padrao_s": None}, m["id"])
+    cadastros.salvar_produto({"codigo": "BALDE", "descricao": "Balde completo", "ciclo_padrao_s": 90}, cena["pid"])
+    rodar.cadastrar()
+    rodar(cena["inj1"], ciclos=90, cavidades=2, seg=40)
+    rodar(cena["inj2"], ciclos=72, cavidades=1, seg=50)
+    assert desempenho() == {"inj01": (2700, 0.75, 0.75), "inj02": (3600, 1.0, None)}
+    assert {m["codigo"]: m["ciclo_estimado"] for m in producao.oee(t(8), t(9))["maquinas"]} == {"inj01": False, "inj02": True}
+    assert {m["codigo"]: m["ciclo_projetado_s"] for m in moldes.analisar()["moldes"]} == {"89-0001": 30, "89-0002": None}
+    # a mesma OP com um molde só: aí o ciclo do produto é o dela
+    ordens.atualizar(ordens.obter_por_numero("77")["id"], {"moldes": [], "molde_id": cena["alca"]}, "ana")
+    assert desempenho()["inj02"][0] == 72 * 90
+
+
+def test_ficha_e_custo_da_op_nao_mostram_o_ciclo_do_primeiro_molde_como_o_da_op(cena):
+    d = mes_tools.t_ordem(GESTOR, ordens.obter(cena["oid"])["numero"])
+    assert "ciclo_padrao_s" not in d and "cavidades" not in d
+    assert [(x["molde"], x["ciclo_padrao_s"], x["cavidades"]) for x in d["conjunto"]] == [("89-0001", 30, 2), ("89-0002", 40, 1)]
+    custos.salvar_parametros({"maquinas": [{"id": cena["inj1"]["id"], "custo_hora": 120},
+                                           {"id": cena["inj2"]["id"], "custo_hora": 90}]})
+    d = custos.da_ordem(cena["oid"])
+    assert (d["conjunto"], d["ritmo_h"], d["custo_hora_padrao"]) == (True, None, None)
+    assert d["padrao_maquina_peca"] == 120 / 240 + 2 * 90 / 90           # 1 tampa a 240/h e 2 alças a 90/h
+
+
+def test_molde_de_um_conjunto_nao_pode_ser_excluido(cena):
+    with pytest.raises(ValueError, match="desative-o"):
+        cadastros.excluir_molde(cena["alca"])
+    ordens.atualizar(cena["oid"], {"moldes": [], "molde_id": cena["tampa"]}, "ana")
+    cadastros.excluir_molde(cena["alca"])                               # saiu da OP e nunca produziu
+    assert cadastros.obter_molde(cena["alca"]) is None
 
 
 def test_expedicao_usa_o_lote_da_peca_principal_em_conjuntos(banco, cena):

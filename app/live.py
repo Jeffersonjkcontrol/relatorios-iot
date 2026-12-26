@@ -21,7 +21,7 @@ import httpx
 from app.cadastros import motivos_info, resolve_map
 from app.clients import make_client
 from app.config import settings
-from app.mes import cadastros, config, molde_ctx, ordens, previsao, producao
+from app.mes import cadastros, config, conjunto, molde_ctx, ordens, previsao, producao
 from app.mes.coletor import descrever_falha
 from app.mes.db import agora_ms, get_conn
 from app.mes.extrusao import RPM_MIN_PADRAO, SEM_DADOS_MS
@@ -118,7 +118,11 @@ def _maquinas_do_mes(agora: int) -> dict[str, dict]:
         m["ciclos"] = ciclos.get(m["id"], [])
         o = por_id.get(m["op"]["id"]) if m["op"] else None
         if o:
-            m["op"] |= {"ciclo_padrao_s": o["ciclo_efetivo_s"],
+            padrao = o["ciclo_efetivo_s"]
+            if o["conjunto"]:                  # cada máquina roda uma peça: o ciclo é o do molde dela
+                peca = conjunto.peca_na_maquina(o["linhas"], m["id"], (m["molde"] or {}).get("codigo"))
+                padrao = peca["ciclo_s"] if peca else None
+            m["op"] |= {"ciclo_padrao_s": padrao,
                         "previsao_ms": o.get("previsao_ms"), "atrasada": o.get("atrasada", False)}
     return {m["codigo"].lower(): m for m in maquinas}
 

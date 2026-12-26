@@ -11,10 +11,11 @@ OEE = Disponibilidade × Performance × Qualidade, por máquina e período:
                      (tempo ideal no ritmo nominal — `ritmo.py`: peças ÷ cavidades
                      × ciclo padrão; na extrusora, kg ÷ vazão nominal do produto)
 - Qualidade        = (quantidade − refugo) / quantidade
-O ciclo padrão vem da OP ou do molde; sem cadastro, usa-se como referência o
-ciclo que a própria máquina sustentou no período (percentil 20) e o resultado
-sai marcado como estimado. Na extrusora sem vazão nominal, a referência é o kg/h
-que ela sustentou (percentil 80 dos minutos produzindo), também estimado.
+O ciclo padrão vem da OP ou do molde (na OP de conjunto, o molde da peça que a
+máquina roda); sem cadastro, usa-se como referência o ciclo que a própria máquina
+sustentou no período (percentil 20) e o resultado sai marcado como estimado. Na
+extrusora sem vazão nominal, a referência é o kg/h que ela sustentou (percentil 80
+dos minutos produzindo), também estimado.
 
 Peças e kg nunca se somam: cada total sai por unidade (`pecas`, `kg` e a lista
 `totais` para mostrar "12.340 pç · 3.420,5 kg"). A unidade é a do produto da OP;
@@ -352,12 +353,11 @@ def oee(ini_ms: int, fim_ms: int, maquina_id: int | None = None) -> dict:
         maquinas = c.execute(f"SELECT q.* FROM maquinas q WHERE q.ativo = 1{filtro} ORDER BY q.nome", args_m).fetchall()
         prod = c.execute(f"""
             SELECT k.maquina_id, k.ordem_id, SUM(k.pecas) AS pecas, {_TIPO} AS unidade, o.produto_id,
-                   {nominal.SQL_CAVIDADES} AS cav,
-                   COALESCE(o.ciclo_padrao_s, m.ciclo_padrao_s, pr.ciclo_padrao_s) AS ciclo_s
+                   {nominal.SQL_CAVIDADES} AS cav, {nominal.SQL_CICLO} AS ciclo_s
             FROM contagens k JOIN maquinas q ON q.id = k.maquina_id
             LEFT JOIN ordens o ON o.id = k.ordem_id
             LEFT JOIN produtos pr ON pr.id = o.produto_id
-            LEFT JOIN moldes m ON m.id = COALESCE(o.molde_id, k.molde_id)
+            LEFT JOIN moldes m ON m.id = {nominal.sql_molde("k")}
             WHERE q.ativo = 1 AND k.ref_ms >= ? AND k.ref_ms < ? AND k.pecas > 0{filtro}
             GROUP BY k.maquina_id, k.ordem_id, cav, ciclo_s""", (ini_ms, ate, *args_m)).fetchall()
         refugo: dict[str, dict[int, float]] = {PC: {}, KG: {}}
