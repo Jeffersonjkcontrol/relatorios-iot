@@ -715,7 +715,7 @@ Programação transforma a fila de cada máquina num calendário:
 - A **extrusora só recebe OP em kg**: pela tela (nova OP, editar, mover no PCP), OP
   de produto em peças não vai para ela; a que vier do ERP aparece marcada
   "produto em peças numa extrusora", fora do Gantt.
-- Cores do Gantt: verde rodando, azul na fila, amarelo termina a menos de 24 h do
+- Cores do Gantt: verde rodando, azul na fila, laranja termina a menos de 24 h do
   prazo, vermelho termina depois do prazo (`data_fim_prev` da OP).
 - **Carga**: horas programadas nos próximos 7 dias ÷ horas de turno no período.
 

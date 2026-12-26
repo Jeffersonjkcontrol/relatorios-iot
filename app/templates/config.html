@@ -48,7 +48,7 @@
   <ul class="config-list">
     {% for p in platforms %}
     <li><strong>{{ p.label }}</strong> ·
-      {% if p.id in com_token %}<span style="color: var(--success);">chave configurada ✓</span>{% else %}<span style="color: var(--text-subtle);">sem chave</span>{% endif %}</li>
+      {% if p.id in com_token %}<span style="color: var(--success-text);">chave configurada ✓</span>{% else %}<span style="color: var(--text-subtle);">sem chave</span>{% endif %}</li>
     {% endfor %}
   </ul>
 </div>
@@ -61,7 +61,7 @@
     {% for pid, nome, chave in [('anthropic', 'Anthropic Claude', 'ANTHROPIC_API_KEY'), ('openai', 'OpenAI GPT', 'OPENAI_API_KEY'),
                                 ('google', 'Google Gemini', 'GOOGLE_API_KEY'), ('ollama', 'Ollama (local)', 'OLLAMA_BASE_URL')] %}
     <li><strong>{{ nome }}</strong> ·
-      {% if pid in provider_ids %}<span style="color: var(--success);">configurado ✓</span>{% else %}<span style="color: var(--text-subtle);">não configurado</span>{% endif %}
+      {% if pid in provider_ids %}<span style="color: var(--success-text);">configurado ✓</span>{% else %}<span style="color: var(--text-subtle);">não configurado</span>{% endif %}
       · <code>{{ chave }}</code></li>
     {% endfor %}
   </ul>
@@ -853,11 +853,11 @@
     try { st = await agente('/status', null, 2500); } catch (e) { recusa = e.message === 'AGENTE_RECUSA'; }
     const ponto = $('rf-ponto'), est = $('rf-estado'), det = $('rf-detalhe');
     $('rf-instalar').hidden = !!st || recusa; $('rf-recusa').hidden = !recusa;
-    if (recusa) { ponto.style.background = '#ef4444'; est.textContent = 'O agente RFID aberto não aceita este endereço'; det.textContent = location.host; return null; }
-    if (!st) { ponto.style.background = '#94a3b8'; est.textContent = 'Agente RFID não encontrado'; det.textContent = ''; return null; }
-    if (!st.leitor) { ponto.style.background = '#ef4444'; est.textContent = 'Leitor não conectado'; det.textContent = st.erro || 'Plugue o ACR122U no USB.'; return st; }
-    if (!st.cartao) { ponto.style.background = '#f59e0b'; est.textContent = 'Leitor pronto — aproxime um cartão'; det.textContent = st.leitor; return st; }
-    ponto.style.background = '#10b981'; est.textContent = 'Cartão no leitor'; det.textContent = 'nº ' + st.uid;
+    if (recusa) { ponto.style.background = 'var(--danger)'; est.textContent = 'O agente RFID aberto não aceita este endereço'; det.textContent = location.host; return null; }
+    if (!st) { ponto.style.background = 'var(--text-subtle)'; est.textContent = 'Agente RFID não encontrado'; det.textContent = ''; return null; }
+    if (!st.leitor) { ponto.style.background = 'var(--danger)'; est.textContent = 'Leitor não conectado'; det.textContent = st.erro || 'Plugue o ACR122U no USB.'; return st; }
+    if (!st.cartao) { ponto.style.background = 'var(--warning)'; est.textContent = 'Leitor pronto — aproxime um cartão'; det.textContent = st.leitor; return st; }
+    ponto.style.background = 'var(--success)'; est.textContent = 'Cartão no leitor'; det.textContent = 'nº ' + st.uid;
     return st;
   }
   setInterval(() => { if (rfAtivo && !rfLote) rfEstado(); }, 2000);

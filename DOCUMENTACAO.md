@@ -247,6 +247,8 @@ sudo systemctl restart relatorios-iot
 
 ## 5. Páginas do app
 
+As cores de todas as páginas vêm das listas no alto de `app/static/style.css`, uma para o tema claro e outra para o escuro (o botão no canto direito do menu alterna). Azul é para o que se clica; verde, laranja e vermelho são só para situação. A TV (`mes_tv.html`) e os PDFs (`app/reports/`) repetem os mesmos tons, e `tests/test_cores.py` avisa se eles saírem do tom ou se um texto ficar difícil de ler.
+
 ### 🏠 `/` — Relatórios
 
 Consulta histórica e exportação. Fluxo:
@@ -1238,9 +1240,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.24.0 — Dezembro/2026
+**Versão da documentação:** 1.25.0 — Dezembro/2026
 
 ### Changelog
+
+- **1.25.0** — **Cores novas**: o aplicativo usa agora as cores da marca JKControl, no tema claro e no escuro: menu azul-marinho, botões e links em azul e o turquesa do logo nos detalhes. Verde, laranja e vermelho ficam só para situação (produzindo, atenção e parada). Os cartões do OEE trocaram o fundo cheio por um tom claro, com o número colorido. A tela da TV e os PDFs seguem as mesmas cores. **Leitura**: nas 79 telas e janelas medidas, nenhum texto fica abaixo do contraste mínimo recomendado (WCAG AA), no claro nem no escuro; antes, no tema claro, era um em cada quatro. O cartão da máquina parada deixa de aparecer apagado em Fábrica → Visão geral. Os dados e o jeito de usar não mudam
 
 - **1.24.0** — **Ordens no PCP**: o PCP passa a ter duas abas. **Programação** é a tela de antes, com o Gantt e as filas. **Ordens** é onde se planeja a OP: Nova OP, completar, liberar, editar, cancelar e reabrir, junto com todas as outras ações. **Fábrica → Ordens** fica com o que se faz na máquina: iniciar, pausar, concluir, refugo, matéria-prima, pesagem e inspeção. Quem planeja tem ali o atalho **Planejar no PCP**. Sem o PCP na licença, com a licença dele vencida ou com o PCP escondido do menu, tudo continua em Fábrica → Ordens. As permissões e a API não mudam. **Todos os botões da OP à vista**: em tela de notebook, os últimos ficavam escondidos à direita; agora passam para a linha de baixo. Detalhes em [docs/MES.md](docs/MES.md) (Onde se planeja e onde se executa)
 

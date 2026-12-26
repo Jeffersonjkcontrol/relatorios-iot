@@ -94,7 +94,7 @@
         <tr><td><strong>{{ rotulo }}</strong></td><td class="hint">{{ desc }}</td>
           {% for p in configuraveis %}<td style="text-align:center;">
             <input type="checkbox" name="{{ p }}" value="{{ chave }}" {% if chave in matriz[p] %}checked{% endif %} style="height:auto; width:18px;"></td>{% endfor %}
-          <td style="text-align:center; color:var(--success);">✓</td></tr>
+          <td style="text-align:center; color:var(--success-text);">✓</td></tr>
       {% endfor %}
       </tbody>
     </table>

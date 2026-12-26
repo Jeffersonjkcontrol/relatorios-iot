@@ -7,8 +7,8 @@
   <link rel="icon" type="image/png" href="/static/favicon.png">
   <style>
     /* Tela para TV de chão de fábrica: lida de longe, sem interação. */
-    :root { --fundo: #0b1120; --cartao: #111827; --borda: #1f2937; --texto: #f1f5f9; --suave: #94a3b8;
-            --ok: #34d399; --parada: #f87171; --ociosa: #fbbf24; }
+    :root { --fundo: #08141e; --cartao: #0f1f2c; --borda: #223445; --texto: #ebf2f9; --suave: #93a6b6;
+            --ok: #37cc92; --parada: #f96360; --ociosa: #f4af38; }
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; background: var(--fundo); color: var(--texto);
                  font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; overflow: hidden; }
@@ -28,10 +28,10 @@
     .maq { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
            background: var(--cartao); border: 1px solid var(--borda); border-radius: .4em; }
     .maq.parada { background: #2a1215; border-color: #7f1d1d; }
-    .cabeca { padding: .3em .8em .4em; background: #334155; color: #e2e8f0; }
+    .cabeca { padding: .3em .8em .4em; background: #30465a; color: var(--texto); }
     .produzindo .cabeca { background: #047857; color: #fff; }
     .parada .cabeca { background: #dc2626; color: #fff; }
-    .ociosa .cabeca { background: #fbbf24; color: var(--fundo); }
+    .ociosa .cabeca { background: var(--ociosa); color: var(--fundo); }
     .nome { display: flex; align-items: center; height: 1.9em; font-weight: 700; }
     .situacao { display: flex; justify-content: space-between; font-size: 1.05em; line-height: 1.3; font-weight: 700; white-space: nowrap; }
     .situacao b { text-transform: uppercase; letter-spacing: .03em; }
@@ -48,8 +48,8 @@
     .qtd { display: flex; align-items: baseline; justify-content: space-between; line-height: 1.7; }
     .qtd b { font-size: 1.55em; line-height: 1; }
     .qtd .pct { font-size: 1.15em; margin-left: .5em; }
-    .barra { height: .4em; background: #312e81; border-radius: .2em; overflow: hidden; }
-    .barra i { display: block; height: 100%; background: #818cf8; }
+    .barra { height: .4em; background: #374d61; border-radius: .2em; overflow: hidden; }
+    .barra i { display: block; height: 100%; background: #64aaf7; }
     .feita { background: #047857; color: #fff; font-weight: 700; text-align: center; line-height: 1.25; border-radius: .2em; }
     .quem { line-height: 1.25; }
     .numeros { display: flex; white-space: nowrap; }

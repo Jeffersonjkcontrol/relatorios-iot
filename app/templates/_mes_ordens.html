@@ -181,7 +181,7 @@ function previsaoOp(o) {
 function celMaquinaOp(o) {
   if (!o.conjunto) return esc(o.exec_maquinas || o.maquina_nome || '') + (o.molde_codigo ? `<div class="hint">molde ${esc(o.molde_codigo)}</div>` : '');
   return o.linhas.map(l => `<div class="hint" style="white-space:nowrap;" title="${esc(l.molde_descricao || '')}: ${num(l.pecas)} peças, ${num(l.refugo)} refugo">
-    <span style="color:${l.rodando ? 'var(--ok, #2e7d32)' : 'inherit'}">${l.rodando ? '●' : '○'}</span>
+    <span style="color:${l.rodando ? 'var(--success)' : 'inherit'}">${l.rodando ? '●' : '○'}</span>
     ${esc(l.molde_codigo)}${l.pecas_por_conjunto > 1 ? ' ×' + l.pecas_por_conjunto : ''} · ${esc(l.maquina_nome || 'sem máquina')} ·
     ${num(l.boas)}${l.necessarias ? ' / ' + num(l.necessarias) : ''} pç${l.gargalo ? ' <span class="chip chip-alerta">gargalo</span>' : ''}</div>`).join('');
 }

@@ -66,7 +66,7 @@ def tabela(titulos: list[str], linhas: list[list], larguras: list[float], numero
     corpo = [[v if i in numeros else Paragraph(escape(v or "—"), letra) for i, v in enumerate(linha)] for linha in linhas]
     t = Table([titulos, *corpo], colWidths=[w * mm for w in larguras], repeatRows=1)
     t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4f46e5")),
+        ("BACKGROUND", (0, 0), (-1, 0), marca.AZUL),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), letra.fontSize),

@@ -53,11 +53,10 @@
   function fmtDate(ms) {
     return ms ? new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
   }
-  function desvioColor(p) {
-    if (p === null || p === undefined) return '';
-    if (Math.abs(p) < 5) return 'color: var(--success);';
-    if (Math.abs(p) < 15) return 'color: var(--warning);';
-    return 'color: var(--danger);';
+  function desvio(p) {
+    if (p === null || p === undefined) return '—';
+    const cor = Math.abs(p) < 5 ? 'chip-ok' : Math.abs(p) < 15 ? 'chip-alerta' : 'chip-critico';
+    return `<span class="chip ${cor}">${pct(p)}</span>`;
   }
 
   async function refresh() {
@@ -103,7 +102,7 @@
           <td class="num" title="${m.devices.map(d => d.label + ': ' + d.pecas).join(', ')}">${m.n_devices}</td>
           <td class="num">${fmtN(m.ciclo_esperado_s, 1)} s</td>
           <td class="num">${fmtN(m.ciclo_medio_s, 2)} s</td>
-          <td class="num" style="${desvioColor(m.desvio_pct)} font-weight: 600;">${pct(m.desvio_pct)}</td>
+          <td class="num">${desvio(m.desvio_pct)}</td>
           <td class="num">${fmtDate(m.last_ts_ms)}</td>
         </tr>
       `).join('') + '</tbody></table></div>';

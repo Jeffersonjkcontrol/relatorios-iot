@@ -1,4 +1,4 @@
-"""Logo JKControl nos PDFs (relatórios A4, romaneio e etiquetas).
+"""Logo e azul da marca nos PDFs (relatórios A4, romaneio e etiquetas).
 
 O arquivo é app/static/logo-jkcontrol.png (símbolo + CONTROL, fundo
 transparente). Sem o arquivo, os PDFs saem normalmente, só sem o logo.
@@ -8,9 +8,11 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from reportlab.lib import colors
 from reportlab.lib.units import mm
 
 LOGO = Path(__file__).resolve().parents[1] / "static" / "logo-jkcontrol.png"
+AZUL = colors.HexColor("#0862b8")  # o --primary da tela: cabeçalho das tabelas
 ALTURA_TOPO = 8.5 * mm          # nos relatórios A4: cabe na margem de cima (todas têm 12 mm ou mais)
 TOPO_DISTANCIA = 3 * mm         # do alto da folha até o alto do logo
 

@@ -11,10 +11,11 @@ from reportlab.platypus import KeepTogether, Paragraph, Table, TableStyle
 from app.mes import unidades
 from app.reports.comum import LETRA, NORMAL, SECAO, abertura, ficha, fmt_dur, fmt_pct, montar, tabela
 
-# As mesmas faixas e cores dos cartões da tela: até 60% vermelho, até 85% amarelo, daí para cima verde
-FAIXAS = [(0.85, "#10b981"), (0.60, "#f59e0b"), (0, "#ef4444")]
-SEM_VALOR = "#64748b"
-_NOME = ParagraphStyle("kpiNome", parent=NORMAL, fontSize=9, leading=11, textColor=colors.white, alignment=1)
+# As mesmas faixas e cores dos cartões da tela: até 60% vermelho, até 85% amarelo, daí para cima verde.
+# (fundo, borda, número): --kpi-*-bg, a borda do .kpi-* e --*-text do style.css
+FAIXAS = [(0.85, ("#eafbf1", "#b3e1d0", "#015034")), (0.60, ("#fff6e4", "#f0d0a6", "#6f400c")), (0, ("#fff2f1", "#f2bfbf", "#8d1b19"))]
+SEM_VALOR = ("#f8fbfd", "#dce4ea", "#354756")
+_NOME = ParagraphStyle("kpiNome", parent=NORMAL, fontSize=9, leading=11, textColor=colors.HexColor("#354756"), alignment=1)
 _VALOR = ParagraphStyle("kpiValor", parent=_NOME, fontName="Helvetica-Bold", fontSize=22, leading=26)
 _NOTA = ParagraphStyle("kpiNota", parent=_NOME, fontSize=7, leading=9)
 _LINHA = ParagraphStyle("Linha", parent=LETRA, spaceAfter=3)
@@ -26,10 +27,12 @@ def _pct(v: float | None) -> str:
 
 def _cartao(c: dict) -> Table:
     v = c["valor"]
-    cor = SEM_VALOR if v is None else next(cor for piso, cor in FAIXAS if v >= piso)
-    t = Table([[Paragraph(c["nome"].upper(), _NOME)], [Paragraph(_pct(v), _VALOR)], [Paragraph(escape(c["nota"]) or "&nbsp;", _NOTA)]],
+    fundo, borda, tinta = SEM_VALOR if v is None else next(cores for piso, cores in FAIXAS if v >= piso)
+    valor = Paragraph(f'<font color="{tinta}">{_pct(v)}</font>', _VALOR)
+    t = Table([[Paragraph(c["nome"].upper(), _NOME)], [valor], [Paragraph(escape(c["nota"]) or "&nbsp;", _NOTA)]],
               colWidths=[43.5 * mm], rowHeights=[9 * mm, 12 * mm, 11 * mm])
-    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(cor)), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(fundo)), ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor(borda)),
+                           ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                            ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
     return t
 
