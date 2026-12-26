@@ -62,6 +62,7 @@ COMO_FAZER = {
     NUCLEO: """- Menu Fábrica: abas Visão geral, Produção, Paradas, OEE, Ordens, Rastreabilidade e Saúde da contagem (mais as abas dos módulos liberados).
 - Apontar motivo de parada: Fábrica → Paradas, no campo "apontar…" da linha (permissão Apontar) — ou bater o cartão do motivo na máquina.
 - Criar (Nova OP), completar, liberar, editar, cancelar e reabrir OP: {onde_planejar} (permissão Planejar OP). Iniciar, pausar e concluir: Fábrica → Ordens, na própria OP (permissão Executar OP), ou pelo cartão da OP na máquina.
+- OP "sem cadastro": nasceu quando o cartão dela passou na máquina (gravar o cartão, em Configurações → Cartões RFID, não cria a OP). O produto e a quantidade entram no botão completar, ao lado do aviso "sem cadastro", em {onde_planejar}; o que a máquina já produziu continua na OP.
 - Apontar refugo: Fábrica → Ordens, abra a OP → Refugo, com o motivo (permissão Apontar).
 - Etiqueta do lote: Fábrica → Rastreabilidade, abra o lote → etiqueta em PDF com QR code.
 - Cadastros (produtos, moldes, matérias-primas, turnos, códigos de parada, funcionários, cartões): menu Configurações. Funcionários e códigos de parada também entram por arquivo CSV ou lista colada: Importar lista, na aba de cada um (permissão Legenda).
@@ -161,8 +162,7 @@ def instrucoes(user) -> str:
                         "JKControl pode liberá-lo. Não invente dados deles.")
     linhas += ["", "CONCEITOS"] + [CONCEITOS[k] for k in chaves if k in CONCEITOS]
     linhas += ["", "ONDE FICA / COMO FAZER (a IA só consulta; quem altera é a pessoa, na tela)"]
-    onde = "PCP → Ordens" if pcp.ordens_no_pcp() else "Fábrica → Ordens"
-    linhas += [COMO_FAZER[k].replace("{onde_planejar}", onde) for k in chaves if k in COMO_FAZER]
+    linhas += [COMO_FAZER[k].replace("{onde_planejar}", pcp.onde_planejar()) for k in chaves if k in COMO_FAZER]
     return "\n".join(linhas)
 
 

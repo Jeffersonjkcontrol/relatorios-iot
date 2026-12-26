@@ -147,6 +147,12 @@ def api_ordens(status: str = "", busca: str = "", incompletas: bool = False,
     return {"contagem": ordens.contagem_por_status(), "ordens": resultado}
 
 
+@router.get("/api/mes/ordens/por-numero")
+def api_ordem_por_numero(numero: str, user: User = Depends(require_user)):
+    """A OP desse número, ou null: a janela de completar também abre de fora da lista (Programação e cartão gravado)."""
+    return ordens.obter_por_numero(numero)
+
+
 @router.post("/api/mes/ordens/{ordem_id}/completar")
 def api_completar_ordem(ordem_id: int, dados: dict = Body(...), user: User = Depends(require_perm("op_planejar"))):
     """Preenche produto/quantidade/ciclo de uma OP que nasceu do cartão."""
@@ -604,7 +610,15 @@ def api_cartoes_opcoes(user: User = Depends(require_perm("cartoes"))):
         "ops": [{"codigo": o["numero"], "nome": o["produto_descricao"] or ""} for o in ops],
         "funcionario": legenda_de("funcionario"), "parada": legenda_de("motivo"),
         "url_agente": URL_AGENTE,
+        # o cartão de uma OP que o Nexus não tem: onde ela vai aparecer e, para quem planeja, onde cadastrar já
+        "onde_planejar": pcp.onde_planejar(),
+        "link_planejar": ("/pcp" if pcp.ordens_no_pcp() else "/mes") if pode(user, "op_planejar") else "",
     }
+
+
+def _cadastro_da_op(o: dict | None) -> str:
+    """Gravar o cartão não cria a OP: ela nasce quando ele passa na máquina. A tela avisa se falta cadastrar."""
+    return "nova" if o is None else "incompleta" if o["cadastro_incompleto"] else "completa"
 
 
 @router.post("/api/mes/cartoes/preparar")
@@ -617,6 +631,8 @@ def api_cartao_preparar(dados: dict = Body(...), user: User = Depends(require_pe
         if nome and r["tipo"] in ("funcionario", "parada"):
             _salvar_codigo("funcionario" if r["tipo"] == "funcionario" else "motivo",
                            {"codigo": r["conteudo"], "nome": nome})
+        if r["tipo"] == "op":
+            r["op"] = _cadastro_da_op(ordens.obter_por_numero(r["conteudo"]))
     except ValueError as e:
         raise _erro(e)
     return r
@@ -632,6 +648,8 @@ def api_cartao_interpretar(dados: dict = Body(...), user: User = Depends(require
     if r["tipo"] == "op":
         o = ordens.obter_por_numero(r["conteudo"])
         r["nome"] = (o["produto_descricao"] or f"sem produto cadastrado · {o['status_rotulo'].lower()}") if o else "OP ainda não vista no MES"
+        if r["conteudo"]:                          # cartão de OP sem número: não há o que cadastrar
+            r["op"] = _cadastro_da_op(o)
     r["gravacoes"] = cartoes.historico(uid=str(dados.get("uid") or ""), limite=5) if dados.get("uid") else []
     return r
 

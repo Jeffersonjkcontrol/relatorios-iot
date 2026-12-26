@@ -483,6 +483,7 @@ async function situacao() {
   } catch {}
 }
 mostrar(aba); situacao();
+{% if planeja %}opPedida();{% endif %}
 setInterval(() => { if (aba === 'geral' || aba === 'ordens') carregar(); situacao(); }, 30000);
 </script>
 {% endblock %}

@@ -162,16 +162,21 @@ atualizar:
 
 ## 3. Ordens de produção
 
-A OP é identificada pelo **número**. Ela pode nascer de três jeitos:
+A OP é identificada pelo **número**. Ela pode nascer de quatro jeitos:
 
 | Origem | Como |
 |---|---|
+| Tela | **Nova OP**, em PCP → Ordens (sem o PCP, em Fábrica → Ordens) |
 | Cartão na máquina | o operador bate o cartão da OP; se o MES não conhece o número, cria a OP na hora, sem produto nem quantidade ("sem cadastro") |
 | ERP | `POST /api/v1/ordens` |
 | CSV | Configurações → Integrações |
 
 Como o número é a chave, importar do ERP uma OP que já nasceu do cartão **só
 completa o cadastro** — a produção contada é mantida.
+
+**Gravar o cartão não cria a OP.** Ela nasce quando o cartão passa no leitor da máquina. Se a OP
+já foi criada com o mesmo número, pela tela ou pelo ERP, o cartão cai nela. A tela que grava o
+cartão avisa quando o Nexus ainda não tem a OP e oferece o cadastro na hora (seção 6i).
 
 Estados: planejada → liberada → em produção ⇄ pausada → concluída (ou cancelada).
 
@@ -199,6 +204,20 @@ executa não abre o PCP e trabalha em Fábrica → Ordens, como sempre.
 Sem o PCP na licença, com a licença dele vencida ou com o PCP escondido do menu
 (Configurações → Geral → Módulos), as duas partes ficam em **Fábrica → Ordens**. Criar OP não
 depende do módulo.
+
+### Completar a OP que nasceu do cartão
+
+A OP que nasceu do cartão aparece **sem cadastro** e com o botão azul **completar**, para quem
+tem a permissão *Planejar OP*:
+
+- em **Ordens**, ao lado do aviso *sem cadastro* (ou *sem quantidade*, se só falta ela). Em
+  Fábrica → Ordens, com o PCP em uso, o botão abre a janela no PCP
+- em **PCP → Programação**, na fila da máquina
+
+A janela pede o produto e a quantidade planejada. Um código de produto que ainda não existe é
+cadastrado junto. O que a máquina já produziu continua na OP, e o progresso e a previsão de
+término passam a aparecer. Ao salvar em Ordens, uma OP nova ou completada, a tela mostra a lista
+em que ela está.
 
 ### Quando a OP termina
 
@@ -697,9 +716,10 @@ Programação transforma a fila de cada máquina num calendário:
   na fila da …*.
 - O cartão da OP que está na máquina tem o botão **concluir** (permissão *Executar OP*), o mesmo
   da lista de ordens. A OP que já fez o planejado aparece com **quantidade atingida** e não
-  ocupa mais tempo na fila (ver *Quando a OP termina*, seção 3).
+  ocupa mais tempo na fila (ver *Quando a OP termina*, seção 3). A OP sem produto ou sem
+  quantidade, na máquina ou na fila, tem o botão **completar** (seção 3).
 - **Máquina sem nenhuma barra no Gantt**: a linha dela mostra o número da OP e o motivo, como
-  *quantidade atingida*, *sem quantidade* (informe a quantidade em Ordens) ou *sem ciclo padrão*.
+  *quantidade atingida*, *sem quantidade* (informe no botão **completar**, na fila) ou *sem ciclo padrão*.
 - Duração: a OP que está na máquina, pelo ritmo real (o mesmo da previsão de término); as
   próximas por `3600 ÷ ciclo padrão × cavidades` (do molde, se tiver) — na
   **extrusora**, kg que faltam ÷ vazão nominal do produto nela (sem vazão própria,
@@ -1136,6 +1156,9 @@ cartão (0, 3, 7…) nunca são gravados.
 Cada gravação é **lida de volta e conferida**. A tela também:
 - avisa ao gravar os códigos de parada 10 e 24 (bloqueiam a contagem) e 13 (não libera o relé);
 - cadastra na legenda o nome digitado para um código novo;
+- avisa, ao gravar ou ler o cartão de uma OP, se o Nexus ainda não tem essa OP ou se ela está sem
+  cadastro. Quem planeja tem ali o botão **Cadastrar a OP** (ou **Completar a OP**), que abre a
+  janela com o número do cartão já preenchido; quem só grava cartões vê onde ela vai aparecer;
 - **lê** um cartão e mostra o tipo, o conteúdo e o nome;
 - grava **em sequência** (marque vários códigos e vá trocando o cartão);
 - guarda o **histórico**: quem gravou, quando e o número de série do cartão.

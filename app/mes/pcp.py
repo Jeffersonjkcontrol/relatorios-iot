@@ -42,6 +42,11 @@ def ordens_no_pcp() -> bool:
     return modulos.visivel("pcp") and modulos.liberado("pcp", escrita=True)
 
 
+def onde_planejar() -> str:
+    """A tela da regra acima, pelo nome do menu."""
+    return "PCP → Ordens" if ordens_no_pcp() else "Fábrica → Ordens"
+
+
 def janelas_de_trabalho(ini_ms: int, fim_ms: int, turnos: list) -> list[tuple[int, int]]:
     """Intervalos [a, b) de trabalho entre ini e fim, pelos turnos (unidos e ordenados)."""
     if not turnos:
@@ -156,6 +161,7 @@ def programar(agora: int | None = None, dias_vista: int = 14) -> dict:
             b = {"ordem_id": o["id"], "numero": o["numero"], "status": o["status"],
                  "rodando": o["_rodando_ms"] is not None, "peca": o.get("_peca"),
                  "maquinas": o.get("exec_maquinas"),         # onde a OP roda agora (pode ser em mais de uma)
+                 "incompleta": o["cadastro_incompleto"],     # nasceu do cartão: falta o produto ou a quantidade
                  "produto": o["produto_descricao"] or o["produto_codigo"] or "",
                  "produto_codigo": o["produto_codigo"], "molde_codigo": o["molde_codigo"], "cliente": o["cliente"],
                  "pedido": o["pedido"], "quantidade": o["quantidade"], "boas": o["qtd_boas"],

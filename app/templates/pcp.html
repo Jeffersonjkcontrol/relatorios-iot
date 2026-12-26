@@ -52,8 +52,7 @@
   .op-card .l1 { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .op-card .hint { font-size: 11px; }
   .op-card .acoes { display: flex; gap: 4px; align-items: center; margin-top: 4px; }
-  .op-card .acoes button { padding: 0 6px; min-height: 0; line-height: 20px; }
-  .op-card .acoes .btn-secondary { height: 28px; padding: 0 10px; font-size: var(--fs-sm); }
+  .op-card .acoes .btn-ghost { padding: 0 6px; min-height: 0; line-height: 20px; }
   .op-card .acoes select { font-size: 11px; padding: 1px 4px; height: auto; max-width: 140px; margin-left: auto; }
   @media (max-width: 600px) { .gantt-nomes { flex-basis: 160px; } }
 </style>
@@ -99,7 +98,7 @@
 
 <div class="card">
   <h2 class="card-titulo">Filas por máquina</h2>
-  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está na máquina fica no topo e não muda de lugar{% if pode.op_executar and pcp_estado == 'ativo' %}; <em>concluir</em> encerra essa OP{% endif %}. Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde. Na extrusora, <em>ordenar por cor</em> põe a fila do claro ao escuro pelo tom do produto (Configurações → Produtos); voltar para uma cor mais clara soma a purga (<em>PCP: purga</em>).</p>
+  <p class="config-desc" id="filas-desc">De cima para baixo, a ordem em que as OPs vão rodar. A OP que está na máquina fica no topo e não muda de lugar{% if pode.op_executar and pcp_estado == 'ativo' %}; <em>concluir</em> encerra essa OP{% endif %}.{% if ordens_no_pcp %} <em>Completar</em> aparece na OP que ainda não tem produto ou quantidade, como a que nasceu do cartão passado na máquina.{% endif %} Troca de molde e cálculo do ciclo: Configurações → MES (<em>PCP: troca de molde</em>) e o cadastro do produto/molde. Na extrusora, <em>ordenar por cor</em> põe a fila do claro ao escuro pelo tom do produto (Configurações → Produtos); voltar para uma cor mais clara soma a purga (<em>PCP: purga</em>).</p>
   <p class="status" id="filas-msg"></p>
   <div class="filas" id="filas"></div>
 </div>
@@ -124,6 +123,7 @@ const PODE = {{ pode | tojson }};
 const QUALIDADE = '{{ (modulos.modulos|selectattr('id', 'equalto', 'qualidade')|first).estado }}';   // ativo | leitura | desligado
 const PODE_MUDAR = {{ 'true' if pode.op_planejar and pcp_estado == 'ativo' else 'false' }};
 const PODE_CONCLUIR = {{ 'true' if pode.op_executar and pcp_estado == 'ativo' else 'false' }};
+const PODE_COMPLETAR = {{ 'true' if ordens_no_pcp else 'false' }};     // a janela da OP vem com a aba Ordens
 const { jget, fmtQtd, concluirOp } = window.app;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -246,7 +246,8 @@ function gantt() {
   ms.forEach(m => m.ops.forEach(b => (ops[b.ordem_id] ??= []).push(b.restante)));
   const feitas = Object.values(ops).filter(r => r.every(x => x === 0)).length, semQtd = Object.values(ops).filter(r => r.every(x => x == null)).length;
   if (feitas) avisos.push(feitas > 1 ? `${feitas} OPs já fizeram a quantidade planejada e não ocupam mais tempo.` : '1 OP já fez a quantidade planejada e não ocupa mais tempo.');
-  if (semQtd) avisos.push(semQtd > 1 ? `${semQtd} OPs sem quantidade planejada ficam fora do gráfico: informe a quantidade em Ordens.` : '1 OP sem quantidade planejada fica fora do gráfico: informe a quantidade em Ordens.');
+  if (semQtd) avisos.push((semQtd > 1 ? `${semQtd} OPs sem quantidade planejada ficam` : '1 OP sem quantidade planejada fica') +
+    ` fora do gráfico: informe a quantidade ${PODE_COMPLETAR ? 'no botão completar, na fila da máquina, aqui embaixo' : 'em Ordens'}.`);
   if (dados.resumo.sem_maquina) avisos.push(`${dados.resumo.sem_maquina} OP(s) sem máquina: arraste para a fila de uma máquina.`);
   $('gantt-aviso').textContent = avisos.join(' ');
 }
@@ -259,13 +260,15 @@ function cartao(b, m) {
     (b.purga ? '<span class="chip chip-alerta" title="Volta para uma cor mais clara: a troca antes dela leva a purga">purga</span>' : '');
   const quanto = [b.restante && 'faltam ' + fmtQtd(b.restante, b.unidade, true), b.horas != null && num(b.horas, 1) + ' h',
     b.fim_ms && 'fim ' + hora(b.fim_ms) + (semProduzir(b) ? ' se voltar agora' : ''), b.prazo && 'prazo ' + dataBR(b.prazo)].filter(Boolean).join(' · ');
+  const botoes = (PODE_COMPLETAR && b.incompleta ? `<button type="button" class="btn-primary btn-mini" data-completar="${esc(b.numero)}" title="Falta o produto ou a quantidade planejada">completar</button>` : '') +
+    (b.rodando && PODE_CONCLUIR ? `<button type="button" class="btn-secondary btn-mini" data-concluir="${b.ordem_id}">concluir</button>` : '');
   const opcoes = '<option value="">mover para…</option>' + dados.maquinas.map(m => `<option value="${m.id}">${esc(m.nome)}</option>`).join('') + '<option value="sem">sem máquina</option>';
   return `<li class="op-card ${cls}" data-id="${b.ordem_id}" data-rodando="${b.rodando ? 1 : 0}" draggable="${mover}" title="${esc(dica(b))}">
     <div class="l1"><strong>${esc(b.numero)}</strong>${b.peca ? ` <span class="chip" title="Peça do conjunto">${esc(b.peca)}</span>` : ''}${chips}</div>
     <div>${esc(b.produto)}${corChip(b) ? ' ' + corChip(b) : ''}</div>
     <div class="hint">${[quanto, b.cliente && esc(b.cliente) + (b.pedido ? ' · ' + esc(b.pedido) : '')].filter(Boolean).join('<br>')}</div>
-    ${mover ? `<div class="acoes"><button type="button" class="btn-ghost" data-sobe title="Subir">▲</button><button type="button" class="btn-ghost" data-desce title="Descer">▼</button>${b.peca ? '' : `<select data-mover>${opcoes}</select>`}</div>` : ''}
-    ${b.rodando && PODE_CONCLUIR ? `<div class="acoes"><button type="button" class="btn-secondary" data-concluir="${b.ordem_id}">concluir</button></div>` : ''}</li>`;
+    ${botoes ? `<div class="acoes">${botoes}</div>` : ''}
+    ${mover ? `<div class="acoes"><button type="button" class="btn-ghost" data-sobe title="Subir">▲</button><button type="button" class="btn-ghost" data-desce title="Descer">▼</button>${b.peca ? '' : `<select data-mover>${opcoes}</select>`}</div>` : ''}</li>`;
 }
 
 // quando a fila da máquina acaba; sem nenhuma barra não há hora para dizer
@@ -283,6 +286,7 @@ function filas() {
     <ol>${c.maq && c.maq.op_de_outra_fila ? `<li class="hint" style="padding:6px;">${deOutraFila(c.maq.op_de_outra_fila)}</li>` : ''}${c.ops.map(b => cartao(b, c.maq)).join('') || (c.maq && c.maq.op_de_outra_fila ? '' : '<li class="hint" style="padding:6px;">vazia</li>')}</ol></div>`).join('');
   document.querySelectorAll('[data-ordenar-cor]').forEach(bt => bt.onclick = () => ordenarCor(+bt.dataset.ordenarCor));
   document.querySelectorAll('[data-concluir]').forEach(bt => bt.onclick = () => concluir(+bt.dataset.concluir));
+  document.querySelectorAll('[data-completar]').forEach(bt => bt.onclick = () => completar(bt.dataset.completar));
   if (!PODE_MUDAR) return;
   document.querySelectorAll('.op-card[draggable="true"]').forEach(li => {
     li.addEventListener('dragstart', ev => { arrastando = li; li.classList.add('arrastando'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', li.dataset.id); });
@@ -308,6 +312,11 @@ function filas() {
     f.addEventListener('dragleave', ev => { if (!f.contains(ev.relatedTarget)) f.classList.remove('alvo'); });
     f.addEventListener('drop', ev => { ev.preventDefault(); f.classList.remove('alvo'); if (arrastando) gravar(f); });
   });
+}
+
+async function completar(numero) {
+  try { await abrirOp(await opPorNumero(numero), numero); }
+  catch (e) { $('filas-msg').textContent = 'Não abriu a OP: ' + e.message; }
 }
 
 async function concluir(ordemId) {
@@ -365,6 +374,7 @@ async function carregar() {
   catch (e) { $('pcp-aviso').innerHTML = `<div class="card warnings">Não carregou: ${esc(e.message)}</div>`; }
 }
 mostrar(location.hash.slice(1));
+{% if ordens_no_pcp %}opPedida();{% endif %}
 setInterval(() => { if (aba === 'programacao' && !arrastando && document.visibilityState === 'visible' && !document.querySelector('.op-card select:focus')) carregar(); }, 60000);
 setInterval(() => { if (aba === 'ordens' && document.visibilityState === 'visible') carregar(); }, 30000);
 </script>

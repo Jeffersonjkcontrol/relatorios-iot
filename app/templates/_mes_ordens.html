@@ -3,7 +3,8 @@
    planeja: a tela tem também Nova OP, completar, liberar, editar, cancelar e reabrir. Com o PCP em uso
    (no_pcp) isso fica só nele, e a Fábrica executa. A regra está em app/mes/pcp.py, ordens_no_pcp.
    secao() e dialogos() vão no conteúdo; script() vai DENTRO do script da página, que já tem $, esc, num, hora,
-   dur, stat, post, jget, fmtQtd, concluirOp, PODE, QUALIDADE e a aba aberta em `aba`. #}
+   dur, stat, post, jget, fmtQtd, concluirOp, PODE, QUALIDADE, carregar() e a aba aberta em `aba`. Quem planeja
+   chama opPedida() no fim, depois de mostrar a aba. #}
 
 {% macro secao(planeja, link_pcp=False) %}
 <section class="aba hidden" id="aba-ordens">
@@ -149,7 +150,7 @@ async function ordensAba() {
   $('th-fim').textContent = st.startsWith('concluida') ? 'Encerramento' : 'Previsão de término';
   $('tab-ordens').innerHTML = d.ordens.map(o => `<tr>
     <td><strong>${esc(o.numero)}</strong>${o.inspecao && o.inspecao.atrasada ? ' <span class="chip chip-alerta" title="Plano: a cada ' + o.inspecao.intervalo_min + ' min">inspeção atrasada</span>' : ''}</td>
-    <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : '<span class="chip chip-alerta" title="Vista no cartão da máquina: falta completar o cadastro{{ ', em PCP → Ordens' if no_pcp and not planeja }}">sem cadastro</span>'}${o.conjunto ? ` <span class="chip" title="Produto completo feito com ${o.linhas.length} moldes">conjunto · ${o.linhas.length} moldes</span>` : ''}</td>
+    <td>${o.produto_codigo ? esc(o.produto_codigo) + ' — ' + esc(o.produto_descricao) : ''} ${faltaNaOp(o)}${o.conjunto ? ` <span class="chip" title="Produto completo feito com ${o.linhas.length} moldes">conjunto · ${o.linhas.length} moldes</span>` : ''}</td>
     <td>${celMaquinaOp(o)}</td><td class="num"${o.conjunto ? ' title="conjuntos completos com peças boas"' : ''}>${fmtQtd(o.qtd_boas, o.unidade)}${chipPesagem(o)}</td>
     <td class="num">${o.quantidade ? fmtQtd(o.quantidade, o.unidade) : '—'}</td>
     <td>${o.pct == null ? '' : `<div class="prog${o.atingida ? ' feita' : ''}" title="${o.pct}%"><i style="width:${o.pct}%"></i></div>${o.atingida && !o.encerrada_ms ? ATINGIDA : ''}`}</td>
@@ -159,6 +160,17 @@ async function ordensAba() {
     || '<tr><td colspan="9" class="hint" style="padding:var(--space-5); text-align:center;">Nenhuma ordem aqui.</td></tr>';
   ordensNaTela = Object.fromEntries(d.ordens.map(o => [o.id, o]));
   document.querySelectorAll('[data-acao]').forEach(b => b.onclick = () => acaoOp(b.dataset.acao, ordensNaTela[b.dataset.id]));
+}
+// a OP que nasceu do cartão, sem produto ou sem quantidade: o aviso e, para quem planeja, o botão ao lado dele.
+// Com o PCP em uso, o botão da Fábrica leva para lá
+const podeCompletar = o => o.cadastro_incompleto && PODE.op_planejar && !['concluida', 'cancelada'].includes(o.status);
+function faltaNaOp(o) {
+  if (!o.cadastro_incompleto) return '';
+  const aviso = o.produto_codigo ? '<span class="chip chip-alerta" title="Falta a quantidade planejada">sem quantidade</span>'
+    : '<span class="chip chip-alerta" title="Vista no cartão da máquina: falta completar o cadastro{{ ', em PCP → Ordens' if no_pcp and not planeja }}">sem cadastro</span>';
+  const botao = PLANEJA_OP ? `<button type="button" class="btn-primary btn-mini" data-acao="editar" data-id="${o.id}">completar</button>`
+    : `<a class="btn-primary btn-mini" href="/pcp?op=${encodeURIComponent(o.numero)}#ordens">completar</a>`;
+  return `<span style="display:inline-flex; align-items:center; gap:var(--space-2); white-space:nowrap;">${aviso}${podeCompletar(o) ? botao : ''}</span>`;
 }
 // OP de extrusora com pesagem: a balança × o kg que o k contou no mesmo intervalo
 const chipPesagem = o => !o.pesagens ? '' : `<div class="hint" style="white-space:nowrap;" title="${o.pesagens.n} pesagem(ns): ${fmtQtd(o.pesagens.kg_pesado, 'KG')} na balança × ${fmtQtd(o.pesagens.kg_estimado, 'KG')} contados pelo k no mesmo intervalo">pesado ${o.pesagens.diferenca_pct > 0 ? '+' : ''}${String(o.pesagens.diferenca_pct).replace('.', ',')}%</div>`;
@@ -201,7 +213,7 @@ function acoes(o) {
   if (PODE.apontar && ['em_producao', 'pausada'].includes(st)) a.push(b('mp', 'matéria-prima'));
   if (typeof abrirPesagem === 'function' && EXT_APONTA && o.extrusora_id && ['em_producao', 'pausada', 'concluida'].includes(st)) a.push(b('pesagem', 'pesagem'));
   if (QUALIDADE !== 'desligado' && ['em_producao', 'pausada', 'concluida'].includes(st)) a.push(b('inspecao', 'inspeção'));
-  if (PLANEJA_OP && !['concluida', 'cancelada'].includes(st)) p.push(b('editar', o.cadastro_incompleto ? 'completar' : 'editar'));
+  if (PLANEJA_OP && !['concluida', 'cancelada'].includes(st) && !o.cadastro_incompleto) p.push(b('editar', 'editar'));   // a incompleta tem o botão completar ao lado do aviso
   if (PLANEJA_OP && ['planejada', 'liberada'].includes(st)) p.push(b('cancelar', 'cancelar'));
   if (PLANEJA_OP && ['concluida', 'cancelada'].includes(st)) p.push(b('reabrir', 'reabrir'));
   return (p === a ? a : [...p, ...a]).join(' ');
@@ -341,24 +353,41 @@ $('form-ref').onsubmit = async ev => {
     ev.target.quantidade.value = ''; ev.target.observacao.value = ''; listarRefugos(ev.target.dataset.id); ordensAba();
   } catch (e) { $('ref-erro').textContent = e.message; }
 };
-document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => {
-  statusOp = b.dataset.st;
-  document.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('active', x === b));
-  ordensAba();
-});
+// abre a lista em que ficam as OPs dessa situação
+function verLista(status) {
+  const lista = [...document.querySelectorAll('[data-st]')].find(b => b.dataset.st.split(',').includes(status));
+  statusOp = lista.dataset.st;
+  document.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('active', b === lista));
+  return ordensAba();
+}
+document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => verLista(b.dataset.st.split(',')[0]));
 $('busca-op').oninput = window.app.debounced(ordensAba, 350);
 {% if planeja %}
 
 /* ---- nova OP, completar e editar ---- */
-async function abrirOp(o) {
+const opPorNumero = numero => jget('/api/mes/ordens/por-numero?numero=' + encodeURIComponent(numero));
+// ?op=123456, vindo do cartão recém-gravado ou da lista da Fábrica: completa a OP que já existe ou abre a nova
+// com o número do cartão. A que já está completa ou encerrada só aparece na lista
+async function opPedida() {
+  const numero = new URLSearchParams(location.search).get('op');
+  if (!numero) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  try {
+    const o = await opPorNumero(numero);
+    if (!o || podeCompletar(o)) return await abrirOp(o, numero);
+    $('busca-op').value = numero; verLista(o.status);
+  } catch (e) { alert('Não abriu a OP: ' + e.message); }
+}
+async function abrirOp(o, numero = '') {              // numero: o do cartão, para a OP que o Nexus ainda não tem
   await carregarBase();
   const f = $('form-op');
   f.reset(); $('dlg-erro').textContent = ''; f.dataset.id = o ? o.id : '';
   $('dlg-titulo').textContent = o ? (o.cadastro_incompleto ? 'Completar OP ' : 'Editar OP ') + o.numero : 'Nova OP';
-  $('dlg-dica').textContent = o && o.cadastro_incompleto ? 'Esta OP foi vista no cartão da máquina. Informe os dados que o PCP tem dela.' : '';
+  $('dlg-dica').textContent = o ? (o.cadastro_incompleto ? 'Esta OP foi vista no cartão da máquina. Informe os dados que o PCP tem dela.' : '')
+    : numero ? 'O cartão está gravado com este número. Quando ele passar na máquina, a produção entra nesta OP.' : '';
   $('lista-produtos').innerHTML = base.produtos.map(p => `<option value="${esc(p.codigo)}">${esc(p.descricao)}</option>`).join('');
   f.maquina_id.innerHTML = opcoesMaquina(o && o.maquina_id, true);
-  $('lbl-liberar').hidden = !!o; f.numero.disabled = !!o;
+  $('lbl-liberar').hidden = !!o; f.numero.disabled = !!o; f.numero.readOnly = !o && !!numero; f.numero.value = numero;
   if (o) for (const k of ['numero', 'produto_codigo', 'ciclo_padrao_s', 'cavidades', 'data_fim_prev', 'cliente', 'pedido'])
     f[k].value = o[k] ?? '';
   if (o && o.quantidade) f.quantidade.value = o.quantidade;
@@ -369,6 +398,7 @@ async function abrirOp(o) {
   $('op-sugestao').innerHTML = '';
   modoConjunto(); dicaMolde();
   $('dlg-op').showModal();
+  if (f.numero.readOnly) f.produto_codigo.focus();    // o número já veio do cartão
 }
 /* ---- molde da OP / conjunto de moldes ---- */
 const produtoDoForm = () => {
@@ -446,8 +476,10 @@ $('form-op').onsubmit = async ev => {
     }
   }
   try {
-    await post(id ? `/api/mes/ordens/${id}/editar` : '/api/mes/ordens', dados);
-    base = null; $('dlg-op').close(); ordensAba();
+    const r = await post(id ? `/api/mes/ordens/${id}/editar` : '/api/mes/ordens', dados);
+    base = null; $('dlg-op').close();
+    if (!id) $('busca-op').value = '';                // a OP nova aparece, seja qual for a busca que estava na lista
+    if (aba === 'ordens') verLista(r.status); else carregar();
   } catch (e) { $('dlg-erro').textContent = e.message; }
 };
 {% endif %}

@@ -1240,10 +1240,11 @@ Abrir issue em https://github.com/Jeffersonjkcontrol/relatorios-iot/issues ou co
 ✉️ jefferson.piccirillo@jkcontrol.com.br
 🌐 https://jkcontrol.com.br
 
-**Versão da documentação:** 1.25.1 — Dezembro/2026
+**Versão da documentação:** 1.25.2 — Dezembro/2026
 
 ### Changelog
 
+- **1.25.2** — **Completar a OP que nasceu do cartão**: o botão **completar** agora é azul e fica ao lado do aviso *sem cadastro*, em Ordens; antes era uma palavra cinza no meio das ações da linha. O mesmo botão aparece na fila da máquina, em PCP → Programação, e em Fábrica → Ordens leva ao PCP. **Gravar cartão**: gravar o cartão não cria a OP, que só nasce quando ele passa na máquina. A tela agora avisa quando o Nexus ainda não tem a OP e oferece o cadastro na hora, com o número já preenchido. **Nova OP**: ao salvar, a lista mostra a OP criada; antes a tela continuava em outra lista. Detalhes em [docs/MES.md](docs/MES.md) (Completar a OP que nasceu do cartão)
 - **1.25.1** — **PCP com a situação da máquina**: a fila de cada máquina mostra se ela está produzindo, parada (e há quanto tempo), ociosa ou sem dados, pela mesma regra da Fábrica e da TV. A OP só aparece como **rodando** enquanto a máquina produz; antes aparecia assim mesmo com a máquina parada. Com ela parada, a OP aparece como **na máquina**, com a barra só contornada no Gantt, e o fim previsto vale *se a máquina voltar agora*. **OP sem barra**: a que já fez a quantidade planejada, ou que não tem quantidade, agora aparece escrita na linha da máquina; antes a linha ficava vazia. A OP de conjunto conta uma vez só em **OPs abertas** e em **Terminam atrasadas**. O assistente de IA recebe as mesmas informações. **Fábrica e Ao vivo**: o nome comprido de máquina quebra de linha, e a situação não sai mais do cartão. Detalhes em [docs/MES.md](docs/MES.md) (PCP e pedidos de venda)
 - **1.25.0** — **Cores novas**: o aplicativo usa agora as cores da marca JKControl, no tema claro e no escuro: menu azul-marinho, botões e links em azul e o turquesa do logo nos detalhes. Verde, laranja e vermelho ficam só para situação (produzindo, atenção e parada). Os cartões do OEE trocaram o fundo cheio por um tom claro, com o número colorido. A tela da TV e os PDFs seguem as mesmas cores. **Leitura**: nas 79 telas e janelas medidas, nenhum texto fica abaixo do contraste mínimo recomendado (WCAG AA), no claro nem no escuro; antes, no tema claro, era um em cada quatro. O cartão da máquina parada deixa de aparecer apagado em Fábrica → Visão geral. Os dados e o jeito de usar não mudam
 

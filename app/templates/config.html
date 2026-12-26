@@ -883,7 +883,16 @@
     const achado = rfLista($('rf-tipo').value).find(o => o.codigo === $('rf-cod').value.trim().replace(/^0+(?=\d)/, ''));
     if (achado && $('rf-tipo').value !== 'op') $('rf-nome').value = achado.nome;
   };
-  const rfMsg = (html, erro) => { $('rf-resultado').innerHTML = `<div class="card" style="margin:0; ${erro ? 'background:var(--danger-soft); color:var(--danger-text);' : 'background:var(--success-soft); color:var(--success-text);'}">${html}</div>`; };
+  const rfMsg = (html, erro, depois = '') => { $('rf-resultado').innerHTML = `<div class="card" style="margin:0; ${erro ? 'background:var(--danger-soft); color:var(--danger-text);' : 'background:var(--success-soft); color:var(--success-text);'}">${html}</div>${depois}`; };
+  // cartão de uma OP que o Nexus ainda não tem, ou que está sem cadastro: quem planeja já resolve daqui
+  function rfFaltaOp(situacao, numero) {
+    if (!['nova', 'incompleta'].includes(situacao)) return '';
+    const nova = situacao === 'nova', onde = rfOpcoes.onde_planejar, link = rfOpcoes.link_planejar;
+    const texto = nova ? `<strong>O Nexus ainda não tem a OP ${esc(numero)}.</strong> Gravar o cartão não cria a OP: ela entra em ${onde}, sem cadastro, quando o cartão passar na máquina. ${link ? 'Se preferir, cadastre agora o produto e a quantidade.' : 'Quem planeja informa ali o produto e a quantidade.'}`
+      : `<strong>A OP ${esc(numero)} está sem cadastro no Nexus.</strong> Falta o produto ou a quantidade planejada.${link ? '' : ` Quem planeja completa em ${onde}.`}`;
+    const botao = link ? `<a class="btn-primary" href="${link}?op=${encodeURIComponent(numero)}#ordens">${nova ? 'Cadastrar a OP' : 'Completar a OP'}</a>` : '';
+    return `<div class="warnings" style="margin-top:var(--space-2); display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);"><span style="flex:1; min-width:240px;">${texto}</span>${botao}</div>`;
+  }
   const rfErro = e => ({
     AGENTE_FORA: 'O agente RFID não respondeu. Confira se a janela dele está aberta neste computador.',
     AGENTE_RECUSA: `O agente RFID está aberto, mas não aceita esta página pelo endereço ${location.host}. Feche a janela dele e baixe o novo, pelo link do topo.`,
@@ -904,7 +913,7 @@
     $('rf-gravar').disabled = true; $('rf-resultado').innerHTML = '<p class="hint">Gravando — mantenha o cartão parado sobre o leitor…</p>';
     try {
       const r = await rfGravarUm(tipo, conteudo, $('rf-nome').value, true);
-      if (r) { rfMsg(`<strong>Cartão gravado e conferido.</strong> ${esc(rfOpcoes.tipos[tipo])}: <code>${esc(r.conteudo)}</code>${r.nome ? ' — ' + esc(r.nome) : ''} · cartão nº ${esc(r.uid)}`); await cartoes(); }
+      if (r) { rfMsg(`<strong>Cartão gravado e conferido.</strong> ${esc(rfOpcoes.tipos[tipo])}: <code>${esc(r.conteudo)}</code>${r.nome ? ' — ' + esc(r.nome) : ''} · cartão nº ${esc(r.uid)}`, false, rfFaltaOp(r.op, r.conteudo)); await cartoes(); }
       else $('rf-resultado').innerHTML = '';
     } catch (e) { rfMsg(esc(rfErro(e)), true); }
     finally { $('rf-gravar').disabled = false; }
@@ -915,7 +924,7 @@
       const lido = await agente('/ler', {blocos: [1, 2, 4, 5]});
       const r = await envia('/api/mes/cartoes/interpretar', {blocos: lido.blocos, uid: lido.uid});
       const grav = r.gravacoes.length ? `<br><span class="hint">Gravado aqui em ${quando(r.gravacoes[0].ts_ms)} por ${esc(r.gravacoes[0].usuario)}</span>` : '';
-      rfMsg(`<strong>${esc(r.rotulo)}</strong>${r.conteudo ? `: <code>${esc(r.conteudo)}</code>` : ''}${r.nome ? ' — ' + esc(r.nome) : (r.tipo && r.tipo !== 'qualidade' ? ' <span class="chip chip-alerta">sem nome na legenda</span>' : '')}<br><span class="hint">Cartão nº ${esc(lido.uid)}</span>${grav}`, !r.tipo);
+      rfMsg(`<strong>${esc(r.rotulo)}</strong>${r.conteudo ? `: <code>${esc(r.conteudo)}</code>` : ''}${r.nome ? ' — ' + esc(r.nome) : (r.tipo && r.tipo !== 'qualidade' ? ' <span class="chip chip-alerta">sem nome na legenda</span>' : '')}<br><span class="hint">Cartão nº ${esc(lido.uid)}</span>${grav}`, !r.tipo, rfFaltaOp(r.op, r.conteudo));
     } catch (e) { rfMsg(esc(rfErro(e)), true); }
   };
 
